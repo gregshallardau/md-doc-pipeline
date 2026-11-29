@@ -142,6 +142,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Adjacent callouts and quotes stay separate in Word.** Two `:::` callouts (or `>` quotes) in a
+  row printed as one box in DOCX/DOTX, because Word joins paragraphs with the same border and
+  fill. A spacer now separates them, with the PDF's gap, and a change bar stays in its own box.
 - **Word honours class-qualified heading breaks.** Theme rules such as
   `.report-body h2.frontmatter { break-before: auto }` or `h3.chapter { break-before: page }`
   now apply in Word as in the PDF; before, every such heading followed the plain `h2` rule.

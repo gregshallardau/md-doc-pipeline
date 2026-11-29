@@ -4749,7 +4749,8 @@ td { padding: 5pt 9pt; }
 
 Both builders insert the same page breaks (`<!-- pagebreak -->` and any explicitly configured
 page-break rules in a custom theme), the same cover geometry, header bars, section bars
-and footers, and a spacer between adjacent tables. Exact line-for-line pagination is not
+and footers, and a spacer between adjacent tables and between adjacent quotes or callouts.
+Exact line-for-line pagination is not
 guaranteed because WeasyPrint and Word lay text out differently. The
 [Word and PDF parity](#word-and-pdf) page lists the known differences.
 
@@ -4816,6 +4817,9 @@ known to differ.
   `hr` spacing follow the theme (CSS margin collapsing is emulated in Word).
 - **Tables.** Column widths come from the PDF's own layout (or `col-widths`), zebra rows follow
   CSS counting, header rows repeat, adjacent tables stay separate.
+- **Quotes and callouts.** Back-to-back blockquotes or `:::` callouts stay separate boxes in
+  Word (it would otherwise join paragraphs with the same border and fill into one box), with
+  the same gap as the PDF.
 - **Forms.** `?[box]` and `?[row]` grids take their row heights from the PDF layout of the same
   markup; input boxes, choice lines, signatures and captions scale with the theme's font sizes
   and use the same theme-tinted colours.
