@@ -463,6 +463,16 @@ class TestCaptionListsInWord:
         assert styles["Table 2.1: Things"] == "Table Caption"
         assert "@@" not in xml
 
+    def test_only_real_captions_get_caption_styles(self, tmp_repo):
+        from tests.test_diagrams import CAPTIONS, NOT_CAPTIONS
+
+        doc = _build_docx(tmp_repo, "\n\n".join(CAPTIONS + NOT_CAPTIONS) + "\n", {})
+        styles = {p.text: p.style.name for p in doc.paragraphs}
+        for caption in CAPTIONS:
+            assert styles[caption] == f"{caption.split()[0]} Caption", caption
+        for text in NOT_CAPTIONS:
+            assert not styles[text].endswith("Caption"), text
+
     @pytest.mark.parametrize("name", ["tiers", "cards", "matrix", "process", "flow"])
     def test_each_diagram_is_embedded_as_a_picture(self, tmp_repo, name):
         doc = _build_docx(tmp_repo, f"::: {name}\n:::\n", {})

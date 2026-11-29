@@ -140,6 +140,48 @@ def test_table_captions_and_lists() -> None:
     assert out.count('class="list-of"') == 2
 
 
+#: Real captions: a complete number, then ``:`` or ``.``, then the title.
+CAPTIONS = [
+    "Figure 1.1: Title",
+    "Figure 1.1. Title",
+    "Table 5.1: Title",
+    "Table Q.1: Title",
+    "Table A.2: Title",
+    "Figure 3: Title",
+]
+#: Body text that merely starts with a numbered reference.
+NOT_CAPTIONS = [
+    "Figure 1.1 in the activity guides. Text.",
+    "Table 5.1 shows the ratios.",
+    "Figure 2 shows the layout.",
+    "Table 10.2.3 lists the rules.",
+]
+
+
+@pytest.mark.parametrize("caption", CAPTIONS)
+def test_captions_are_detected_and_listed(caption: str) -> None:
+    kind = caption.split()[0]
+    if kind == "Figure":
+        body = f"::: tiers\ncaption: '{caption}'\n:::\n"
+    else:
+        body = f"{caption}\n\n| A |\n|---|\n| 1 |\n"
+    out = expand_components(f"::: list-of\n{kind.lower()}s\n:::\n\n{body}")
+    assert f'class="{kind.lower()}-caption" id="cap-{kind.lower()}-' in out
+    assert 'href="#cap-' in out  # listed in ::: list-of
+
+
+@pytest.mark.parametrize("text", NOT_CAPTIONS)
+def test_body_text_starting_with_a_reference_is_not_a_caption(text: str) -> None:
+    kind = text.split()[0]
+    if kind == "Figure":
+        body = f"::: tiers\ncaption: '{text}'\n:::\n"
+    else:
+        body = f"{text}\n"
+    out = expand_components(f"::: list-of\n{kind.lower()}s\n:::\n\n{body}")
+    assert 'id="cap-' not in out and 'href="#cap-' not in out
+    assert 'class="table-caption"' not in out
+
+
 def test_list_of_needs_a_valid_kind() -> None:
     source = "::: list-of\nwidgets\n:::\n"
     assert expand_components(source) == source

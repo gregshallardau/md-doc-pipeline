@@ -607,7 +607,7 @@ crisp SVG in PDF and an embedded image in Word. Describe it in YAML:
 ```markdown
 ::: rings
 title: The framework
-caption: Figure 1 Components of the framework
+caption: "Figure 1: Components of the framework"
 rings:
   - {label: Context, fill: "#e5e7eb", text: "#1f2937"}
   - {label: Management, fill: "#1f4e79", text: "#ffffff"}
@@ -787,7 +787,12 @@ warn   proposal.md: line 31: '::: flow': unknown option 'colour' in flow.nodes[2
 
 ### Captions and lists
 
-A diagram's `caption:` and any line written as `Table 8.1: Support levels` on its own are captions. They are numbered by you, linked, and styled as captions. Two blocks list them:
+A diagram's `caption:` and any line written as `Table 8.1: Support levels` on its own are captions. They are numbered by you, linked, and styled as captions. Two blocks list them below.
+
+A caption is `Figure` or `Table`, a number, then `:` or `.` and a space, then the title:
+`Figure 1.1: Title`, `Figure 1.1. Title`, `Figure 3: Title`, `Table 5.1. Title`,
+`Table Q.1: Title`. The separator is required, so body text that starts with a reference,
+such as "Table 5.1 shows the ratios." or "Figure 1.1 in the guide …", stays ordinary text.
 
 ```markdown
 ::: list-of

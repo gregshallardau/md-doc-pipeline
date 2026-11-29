@@ -142,6 +142,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Body text is no longer taken for a caption.** A paragraph that starts with a dotted
+  reference, such as "Table 5.1 shows the ratios." or "Figure 1.1 in the guide …", was styled
+  as a caption in Word (and listed in the List of Figures / Tables), and in the PDF a table one
+  became a `table-caption` listed by `::: list-of`: the `.` inside the number counted as the
+  separator. A caption now needs `:` or `.` and a space after the complete number. A caption
+  written without one (`Figure 1.2 Components of …`) was only caught by accident before; add
+  the separator (`Figure 1.2: Components of …`).
 - **Adjacent callouts and quotes stay separate in Word.** Two `:::` callouts (or `>` quotes) in a
   row printed as one box in DOCX/DOTX, because Word joins paragraphs with the same border and
   fill. A spacer now separates them, with the PDF's gap, and a change bar stays in its own box.
