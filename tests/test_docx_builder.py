@@ -272,22 +272,43 @@ Outside
 
 
 class TestComponentsInWord:
+    KINDS = {
+        "warning": {"label": "Warning", "color": "#c0392b", "background": "#fdeceb"},
+        "tip": {"label": "Tip", "color": "#2e9e5b", "background": "#e7f4ec"},
+    }
+
     def test_callouts_are_shaded_with_coloured_rule(self, tmp_repo):
-        doc = _build_docx(tmp_repo, "::: must\nAct now.\n:::\n\n::: may\nOr not.\n:::\n", {})
+        doc = _build_docx(
+            tmp_repo,
+            "::: warning\nAct now.\n:::\n\n::: tip\nOr not.\n:::\n",
+            {"callouts": self.KINDS},
+        )
         xml = doc.element.xml.upper()
         assert 'W:FILL="FDECEB"' in xml and 'W:COLOR="C0392B"' in xml
-        assert 'W:FILL="E7F4EC"' in xml and "MUST" in xml
+        assert 'W:FILL="E7F4EC"' in xml and "WARNING" in xml
+
+    def test_neutral_callout_needs_no_config(self, tmp_repo):
+        doc = _build_docx(tmp_repo, "::: callout\nHeads up.\n:::\n", {})
+        para = next(p for p in doc.paragraphs if p.text == "Heads up.")
+        assert para._p.find(".//" + qn("w:left")).get(qn("w:color")) == "2563EB"
+        assert [p.text for p in doc.paragraphs if p.text.strip()] == ["Heads up."]  # no label
 
     def test_callout_style_rule_has_rule_but_no_fill_or_label(self, tmp_repo):
-        doc = _build_docx(tmp_repo, "::: must\nAct now.\n:::\n", {"callout_style": "rule"})
+        doc = _build_docx(
+            tmp_repo,
+            "::: warning\nAct now.\n:::\n",
+            {"callout_style": "rule", "callouts": self.KINDS},
+        )
         para = next(p for p in doc.paragraphs if p.text == "Act now.")
         assert para._p.find(".//" + qn("w:shd")) is None
         assert para._p.find(".//" + qn("w:left")).get(qn("w:color")) == "C0392B"
-        assert "MUST" not in doc.element.xml
+        assert "Warning" not in doc.element.xml
 
     def test_callouts_are_upright_and_rule_items_stay_tight(self, tmp_repo):
         doc = _build_docx(
-            tmp_repo, "::: should\nLead in:\n\n- one\n- two\n:::\n", {"callout_style": "rule"}
+            tmp_repo,
+            "::: tip\nLead in:\n\n- one\n- two\n:::\n",
+            {"callout_style": "rule", "callouts": self.KINDS},
         )
         paras = {p.text: p for p in doc.paragraphs}
         assert not any(r.italic for p in paras.values() for r in p.runs)
@@ -295,11 +316,15 @@ class TestComponentsInWord:
         assert (one.space_before or Pt(0)) == Pt(0)
 
     def test_callout_style_plain_is_body_text(self, tmp_repo):
-        doc = _build_docx(tmp_repo, "::: must\nAct now.\n:::\n", {"callout_style": "plain"})
+        doc = _build_docx(
+            tmp_repo,
+            "::: warning\nAct now.\n:::\n",
+            {"callout_style": "plain", "callouts": self.KINDS},
+        )
         para = next(p for p in doc.paragraphs if p.text == "Act now.")
         assert para._p.find(".//" + qn("w:shd")) is None
         assert para._p.find(".//" + qn("w:pBdr")) is None
-        assert "MUST" not in doc.element.xml
+        assert "Warning" not in doc.element.xml
 
     def test_rings_figure_is_embedded_as_picture(self, tmp_repo):
         doc = _build_docx(tmp_repo, "::: rings\ncaption: Figure 1.2 Test\n:::\n", {})

@@ -544,36 +544,54 @@ a picture bullet in Word. Set both from a theme with
 In Word the list becomes a real contents field; Word fills it in when the
 document is opened (accept the "update fields" prompt).
 
-### Requirement callouts (must / should / may)
+### Callouts
 
-For standards and guidance documents, mark a requirement with a fenced block.
-The block is shaded and ruled in red (`must`), orange (`should`) or green
-(`may`), carries a MUST / SHOULD / MAY label, and works in PDF, DOCX and DOTX:
+A fenced `::: callout` block sets a paragraph or list apart in a ruled, tinted
+box. It works in PDF, DOCX and DOTX with no configuration:
 
 ```markdown
-::: must
-Providers must identify and manage risks to participants.
-:::
-
-::: should
-Providers should consider diverse participant needs when planning.
-:::
-
-::: may
-Providers may use additional guidance where appropriate.
+::: callout
+Back up the database before you run the migration.
 :::
 ```
 
-The text and background pairs meet WCAG AA contrast. A theme can restyle the
-boxes through the `.callout`, `.callout-label` and `.callout-must` /
-`.callout-should` / `.callout-may` classes (PDF).
+No other kinds are built in. Declare your own with the `callouts` key (in a
+`_meta.yml` or frontmatter), one entry per kind, each with an optional label
+and colours:
+
+```yaml
+callouts:
+  warning: {label: WARNING, color: "#c0392b"}
+  tip:     {label: Tip, color: "#2e9e5b", background: "#e7f4ec"}
+  aside:   {color: "#6b7280"}          # no label
+```
+
+```markdown
+::: warning
+Do not restart the service during business hours.
+:::
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `label` | none | Text shown in bold above the body (`box` style only). |
+| `color` | `#2563eb` | Left rule colour (`#rgb` or `#rrggbb`). |
+| `background` | a light tint of `color` | Box fill. |
+| `label_color` | `color`, darkened to meet WCAG AA on the fill | Label text colour. |
+
+Names are letters, digits, `-` and `_`, starting with a letter; they cannot reuse
+a figure name (`rings`, `flow`, …) or `list-of`. Redeclare `callout` to recolour
+the neutral box. Like every config key, `callouts` is merged shallowly: a deeper
+`_meta.yml` that sets `callouts` replaces the parent's list, so repeat any kinds
+you still need. A theme can restyle the boxes through the `.callout`,
+`.callout-label` and `.callout-<kind>` classes (PDF).
 
 `callout_style` (config) chooses how every callout looks, in PDF, DOCX and DOTX;
 the Markdown stays the same:
 
 | `callout_style` | Look |
 |---|---|
-| `box` (default) | tinted box, coloured left rule and MUST / SHOULD / MAY label |
+| `box` (default) | tinted box, coloured left rule and the kind's label, if it has one |
 | `rule` | coloured left rule only: no fill, no label, body text colour |
 | `plain` | ordinary body text, no box (the block keeps its `callout` / `callout-plain` classes) |
 
@@ -6020,7 +6038,8 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `pdf_theme` | string | cascade | Theme file overriding the normal search for all formats. |
 | `dotx_field_type` | enum | `form` | `form` (fillable Word fields) or `merge` (MERGEFIELDs). |
 | `body_text_align` | enum | theme | Word body alignment: `justify`, `left`, `center`, `right`. |
-| `callout_style` | enum | `box` | How `::: must` / `should` / `may` callouts look (PDF/Word): `box`, `rule` or `plain`. |
+| `callout_style` | enum | `box` | How `:::` callouts look (PDF/Word): `box`, `rule` or `plain`. |
+| `callouts` | mapping | — | Callout kinds: name → `{label, color, background, label_color}`; `::: callout` is the only built-in. |
 | `preserve_blank_lines` | boolean | `true` | Each blank line beyond the first adds one line of vertical space (PDF/Word); `false` collapses them like plain Markdown. Code blocks are untouched. |
 | `preserve_line_breaks` | boolean | `false` | Keep single line breaks inside a paragraph or list item as line breaks (PDF/Word); off, Markdown joins them with a space (end a line with a backslash or two spaces for one break). |
 | `table_col_widths` | list | auto | Relative column widths for every table, e.g. `[30, 70]`; per table use `<!-- col-widths: 30, 70 -->`. |

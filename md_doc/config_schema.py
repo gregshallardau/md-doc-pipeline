@@ -138,6 +138,7 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "preserve_line_breaks",
         "css_vars",
         "callout_style",
+        "callouts",
         # slides (pptx)
         "pptx_template",
         "slide_size",

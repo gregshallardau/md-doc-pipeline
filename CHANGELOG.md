@@ -6,19 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
-- **Word honours class-qualified heading breaks.** Theme rules such as
-  `.report-body h2.frontmatter { break-before: auto }` or `h3.chapter { break-before: page }`
-  now apply in Word as in the PDF; before, every such heading followed the plain `h2` rule.
-- **Word TOC title stays with the contents.** The page break after the cover moves onto the
-  `toc_title` paragraph, which also takes the theme's `p.toctitle` style when there is one.
-- **`text-transform: uppercase`** in a `p.class` rule sets Word all-caps.
-
 ### Added
-- **`callout_style`.** One config key chooses how `::: must` / `should` / `may` callouts look in
-  PDF and Word: `box` (default, unchanged), `rule` (coloured left rule only) or `plain` (body
-  text, no box). Word callouts are now upright like the PDF, and an unfilled blockquote keeps
-  its paragraphs and list items tightly spaced.
+- **`callouts` and `callout_style`.** Callout kinds are now yours to declare: `::: callout` is a
+  neutral box that needs no config, and the `callouts` key adds any others with their own
+  label and colours (the label colour defaults to one that meets WCAG AA on the fill).
+  `callout_style` chooses how every callout looks in PDF and Word: `box` (default), `rule`
+  (coloured left rule only) or `plain` (body text, no box). Word callouts are now upright like
+  the PDF, and an unfilled blockquote keeps its paragraphs and list items tightly spaced.
+
 - **`::: flow` groups.** A new `groups` option draws a tinted, rounded, labelled frame behind a
   set of nodes (`label`, `nodes`, `fill`, `stroke`, `text`), under the arrows so no edge is
   hidden. Works in PDF, Word and PowerPoint.
@@ -141,7 +136,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `md-doc lint` reports unclosed `columns` / `grid` blocks and config files (fonts, attachments,
   ICC profiles) that cannot be found.
 
+### Removed
+- **Built-in `::: must` / `should` / `may` callouts.** They were specific to one kind of
+  document. To keep them, declare them in your `_meta.yml`:
+  `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
+
 ### Fixed
+- **Word honours class-qualified heading breaks.** Theme rules such as
+  `.report-body h2.frontmatter { break-before: auto }` or `h3.chapter { break-before: page }`
+  now apply in Word as in the PDF; before, every such heading followed the plain `h2` rule.
+- **Word TOC title stays with the contents.** The page break after the cover moves onto the
+  `toc_title` paragraph, which also takes the theme's `p.toctitle` style when there is one.
+- **`text-transform: uppercase`** in a `p.class` rule sets Word all-caps.
 - A diagram taller than a page no longer loses everything past the bottom margin (it pushed to a
   new page, leaving the one before blank, and was clipped there without a warning).
 - `::: cards`: a title that wraps no longer overprints the subtitle; it pushes the subtitle and

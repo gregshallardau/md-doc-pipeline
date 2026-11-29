@@ -1993,7 +1993,7 @@ class _DocxBuilder(HTMLParser):
                             value = "#" + "".join(c * 2 for c in value[1:])
                         self._bq_colors["background" if key == "background-color" else key] = value
             # Blockquote content is italic by default (CSS font-style: italic);
-            # callouts are provisions, set upright as in the PDF.
+            # callouts are set upright, as in the PDF.
             classes = (dict(attrs).get("class") or "").split()
             self._italic = "callout" not in classes
 
@@ -5100,7 +5100,7 @@ def build(
     body = collapse_select_markup(body)
     from ..components import expand_components
 
-    body = expand_components(body, "docx", config.get("callout_style"))
+    body = expand_components(body, "docx", config.get("callout_style"), config.get("callouts"))
     if output_format == "dotx":
         # Same source, fillable Word template: ?[...] → Word form fields.
         body = _convert_form_fields_for_dotx(body)
