@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Word honours class-qualified heading breaks.** Theme rules such as
+  `.report-body h2.frontmatter { break-before: auto }` or `h3.chapter { break-before: page }`
+  now apply in Word as in the PDF; before, every such heading followed the plain `h2` rule.
+- **Word TOC title stays with the contents.** The page break after the cover moves onto the
+  `toc_title` paragraph, which also takes the theme's `p.toctitle` style when there is one.
+- **`text-transform: uppercase`** in a `p.class` rule sets Word all-caps.
+
 ### Added
 - **`::: flow` groups.** A new `groups` option draws a tinted, rounded, labelled frame behind a
   set of nodes (`label`, `nodes`, `fill`, `stroke`, `text`), under the arrows so no edge is

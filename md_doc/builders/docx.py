@@ -1808,8 +1808,15 @@ class _DocxBuilder(HTMLParser):
                 first_h1 = tag == "h1" and not self._seen_h1
                 if tag == "h1":
                     self._seen_h1 = True
+                breaks = bool(self._theme.get(f"page_break_before_{tag}"))
+                by_class = self._theme.get("page_break_before_classes", {}).get(tag, {})
+                own = [
+                    by_class[c] for c in (dict(attrs).get("class") or "").split() if c in by_class
+                ]
+                if own:  # a class rule wins over the plain tag rule; a forced break wins
+                    breaks = any(own)
                 if (
-                    self._theme.get(f"page_break_before_{tag}")
+                    breaks
                     and not first_h1
                     and (len(self.doc.element.body) - self._body_baseline > 1)
                 ):

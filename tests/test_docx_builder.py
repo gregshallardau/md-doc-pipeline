@@ -293,6 +293,17 @@ class TestComponentsInWord:
         assert any(p.text == "Contents" for p in doc.paragraphs)
         assert doc.settings.element.find(qn("w:updateFields")) is not None
 
+    def test_toc_title_carries_the_page_break_after_the_cover(self, tmp_repo):
+        doc = _build_docx(
+            tmp_repo,
+            "# Title\n\n[TOC]\n\n## One\n\ntext\n",
+            {"toc_title": "Contents", "cover_page": True},
+        )
+        paras = doc.paragraphs
+        i = next(k for k, p in enumerate(paras) if p.text == "Contents")
+        assert paras[i].paragraph_format.page_break_before
+        assert not paras[i + 1].paragraph_format.page_break_before
+
     def test_bullet_style_sets_picture_bullet(self, tmp_repo):
         doc = _build_docx(
             tmp_repo, "- a\n- b\n", {"bullet_style": "leaf", "bullet_color": "#5ab379"}

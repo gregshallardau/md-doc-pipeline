@@ -394,6 +394,9 @@ def _parse_paragraph_rules(
             rule["bold"] = weight == "bold" or (weight.isdigit() and int(weight) >= 600)
         if props.get("font-style", "").strip().lower() in ("italic", "oblique"):
             rule["italic"] = True
+        transform = props.get("text-transform", "").strip().lower()
+        if transform:
+            rule["caps"] = transform == "uppercase"
         if "color" in props:
             color = first_color(props["color"])
             if color:
@@ -760,6 +763,21 @@ def _do_parse(css_path: Path) -> dict[str, Any]:
             if pb.strip() in ("always", "page"):
                 theme[f"page_break_before_{tag}"] = True
 
+    # Class-qualified overrides, e.g. `.report-body h2.frontmatter { break-before:
+    # auto }` (sections that run on) or `h3.chapter { break-before: page }`:
+    # theme["page_break_before_classes"]["h2"]["frontmatter"] = False.
+    class_breaks: dict[str, dict[str, bool]] = {}
+    for sel, props in blocks.items():
+        hm = re.fullmatch(r"(?:(?:\.report-body|body)\s+)?(h[1-4])\.([\w-]+)", sel.strip())
+        pb = (props.get("page-break-before") or props.get("break-before") or "").strip().lower()
+        if hm and pb:
+            if pb in ("always", "page"):
+                class_breaks.setdefault(hm.group(1), {})[hm.group(2)] = True
+            elif pb in ("auto", "avoid"):
+                class_breaks.setdefault(hm.group(1), {})[hm.group(2)] = False
+    if class_breaks:
+        theme["page_break_before_classes"] = class_breaks
+
     # h1 border-bottom
     h1_props = blocks.get("h1", {})
     if "border-bottom" in h1_props:
@@ -994,6 +1012,8 @@ def _apply_para_class_style(
         font.bold = rule["bold"]
     # Built-in styles such as Caption are italic by default; follow the CSS.
     font.italic = bool(rule.get("italic"))
+    if "caps" in rule:
+        font.all_caps = rule["caps"]
     if rule.get("color"):
         r, g, b = _hex_to_rgb(rule["color"])
         font.color.rgb = RGBColor(r, g, b)

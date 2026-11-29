@@ -77,8 +77,15 @@ def insert_word_toc_fields(doc: Any, config: dict[str, Any] | None) -> bool:
             run._r.getparent().remove(run._r)
         if title:
             heading = paragraph.insert_paragraph_before(title)
-            for run in heading.runs:
-                run.bold = True
+            if "toctitle" in [s.name for s in doc.styles]:
+                heading.style = doc.styles["toctitle"]  # the theme's p.toctitle rule
+            else:
+                for run in heading.runs:
+                    run.bold = True
+            # A page break (e.g. after the cover) belongs before the title.
+            if paragraph.paragraph_format.page_break_before:
+                paragraph.paragraph_format.page_break_before = False
+                heading.paragraph_format.page_break_before = True
         run = paragraph.add_run()
         for kind, text in (
             ("begin", None),
