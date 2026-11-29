@@ -568,6 +568,19 @@ The text and background pairs meet WCAG AA contrast. A theme can restyle the
 boxes through the `.callout`, `.callout-label` and `.callout-must` /
 `.callout-should` / `.callout-may` classes (PDF).
 
+`callout_style` (config) chooses how every callout looks, in PDF, DOCX and DOTX;
+the Markdown stays the same:
+
+| `callout_style` | Look |
+|---|---|
+| `box` (default) | tinted box, coloured left rule and MUST / SHOULD / MAY label |
+| `rule` | coloured left rule only: no fill, no label, body text colour |
+| `plain` | ordinary body text, no box (the block keeps its `callout` / `callout-plain` classes) |
+
+```yaml
+callout_style: plain   # _meta.yml or frontmatter
+```
+
 ### Concentric rings figure
 
 `::: rings` draws a concentric-ring diagram (a layered framework or model) as
@@ -6007,6 +6020,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `pdf_theme` | string | cascade | Theme file overriding the normal search for all formats. |
 | `dotx_field_type` | enum | `form` | `form` (fillable Word fields) or `merge` (MERGEFIELDs). |
 | `body_text_align` | enum | theme | Word body alignment: `justify`, `left`, `center`, `right`. |
+| `callout_style` | enum | `box` | How `::: must` / `should` / `may` callouts look (PDF/Word): `box`, `rule` or `plain`. |
 | `preserve_blank_lines` | boolean | `true` | Each blank line beyond the first adds one line of vertical space (PDF/Word); `false` collapses them like plain Markdown. Code blocks are untouched. |
 | `preserve_line_breaks` | boolean | `false` | Keep single line breaks inside a paragraph or list item as line breaks (PDF/Word); off, Markdown joins them with a space (end a line with a backslash or two spaces for one break). |
 | `table_col_widths` | list | auto | Relative column widths for every table, e.g. `[30, 70]`; per table use `<!-- col-widths: 30, 70 -->`. |

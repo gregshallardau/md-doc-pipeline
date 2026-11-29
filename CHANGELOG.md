@@ -15,6 +15,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`text-transform: uppercase`** in a `p.class` rule sets Word all-caps.
 
 ### Added
+- **`callout_style`.** One config key chooses how `::: must` / `should` / `may` callouts look in
+  PDF and Word: `box` (default, unchanged), `rule` (coloured left rule only) or `plain` (body
+  text, no box). Word callouts are now upright like the PDF, and an unfilled blockquote keeps
+  its paragraphs and list items tightly spaced.
 - **`::: flow` groups.** A new `groups` option draws a tinted, rounded, labelled frame behind a
   set of nodes (`label`, `nodes`, `fill`, `stroke`, `text`), under the arrows so no edge is
   hidden. Works in PDF, Word and PowerPoint.

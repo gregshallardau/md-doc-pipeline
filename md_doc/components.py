@@ -56,7 +56,8 @@ _FENCE_CLOSE_RE = re.compile(r"^:::[ \t]*$")
 COMPONENT_CSS = """\
 .callout { page-break-inside: avoid; break-inside: avoid; }
 .callout p.callout-label { font-size: 7.5pt; font-weight: 700; letter-spacing: 1pt; margin: 0 0 2pt 0; }
-.callout p { margin: 0 0 4pt 0; }
+blockquote.callout p { margin: 0 0 4pt 0; }
+.callout-rule { border-left-width: 1.5pt; border-left-style: solid; padding: 0 0 0 8pt; margin: 6pt 0 8pt 0; }
 figure.mddoc-figure { margin: 10pt 0 14pt 0; text-align: center; page-break-inside: avoid; break-inside: avoid; }
 figure.mddoc-figure svg { width: 100%; max-width: 135mm; height: auto; }
 p.figure-caption { font-size: 8.5pt; font-style: italic; text-align: center; margin: 2pt 0 12pt 0; }
@@ -68,8 +69,28 @@ p.table-caption { font-size: 8.5pt; font-style: italic; margin: 10pt 0 3pt 0; pa
 """
 
 
-def _callout_html(kind: str, body: str) -> str:
+#: ``callout_style`` values: ``box`` (tinted box with a MUST / SHOULD / MAY
+#: label — default), ``rule`` (a coloured left rule, no fill or label) and
+#: ``plain`` (text as written, no box).
+CALLOUT_STYLES = ("box", "rule", "plain")
+
+
+def _callout_html(kind: str, body: str, style: str = "box") -> str:
     label, bg, rule, label_color = CALLOUTS[kind]
+    if style == "rule":
+        return (
+            f'<blockquote class="callout callout-{kind} callout-rule" '
+            f'style="background:none;border-left-color:{rule};color:inherit" markdown="1">\n'
+            f"{body.strip()}\n\n"
+            "</blockquote>"
+        )
+    if style == "plain":
+        # plain: the provision keeps its semantic class but looks like body text.
+        return (
+            f'<div class="callout callout-{kind} callout-plain" markdown="1">\n\n'
+            f"{body.strip()}\n\n"
+            "</div>"
+        )
     return (
         f'<blockquote class="callout callout-{kind}" '
         f'style="background:{bg};border-left-color:{rule}" markdown="1">\n'
@@ -286,7 +307,7 @@ def _list_of_html(kind: str, captions: dict[str, list[tuple[str, str, str]]], fm
     return f'<div class="list-of"><ul>{items}</ul></div>' if items else ""
 
 
-def _expand(text: str, fmt: str) -> str:
+def _expand(text: str, fmt: str, callout_style: str = "box") -> str:
     captions = _collect_captions(text)
     lines = text.split("\n")
     out: list[str] = []
@@ -317,7 +338,7 @@ def _expand(text: str, fmt: str) -> str:
         body = "\n".join(lines[i + 1 : end])
         consumed = end - i + 1
         if name in CALLOUTS:
-            block = _callout_html(name, body)
+            block = _callout_html(name, body, callout_style)
         elif name == "list-of":
             kind = LIST_OF.get(body.strip().lower())
             if kind is None:
@@ -343,11 +364,19 @@ def _expand(text: str, fmt: str) -> str:
     return "\n".join(out)
 
 
-def expand_components(markdown: str, fmt: str = "pdf") -> str:
-    """Expand ``::: name`` blocks outside code fences. *fmt* is ``pdf`` or ``docx``."""
+def expand_components(markdown: str, fmt: str = "pdf", callout_style: str | None = None) -> str:
+    """Expand ``::: name`` blocks outside code fences. *fmt* is ``pdf`` or ``docx``.
+
+    *callout_style* is the ``callout_style`` config value (``box`` when unset or
+    unknown).
+    """
     if ":::" not in markdown:
         return markdown
-    return transform_outside_code(markdown, lambda body: _expand(body, fmt))
+    style = str(callout_style or "box").strip().lower()
+    if style not in CALLOUT_STYLES:
+        logger.warning("Unknown callout_style %r; using 'box'", callout_style)
+        style = "box"
+    return transform_outside_code(markdown, lambda body: _expand(body, fmt, style))
 
 
 # ---------------------------------------------------------------------------

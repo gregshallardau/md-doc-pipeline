@@ -1330,9 +1330,11 @@ class _DocxBuilder(HTMLParser):
                     edge.set(qn("w:space"), str(round(pad)))
                     edge.set(qn("w:color"), bg.lstrip("#").upper())
                     pBdr.append(edge)
-        else:
+        elif kind != "blockquote":
             fmt.space_before = Pt(margin_top + pad_top)
             fmt.space_after = Pt(margin_bottom + pad_bottom)
+        # An unfilled blockquote (callout_style: rule) keeps the tight spacing set
+        # above; _finish_blockquote restores its outer margins.
         if border_color:
             left = OxmlElement("w:left")
             left.set(qn("w:val"), "single")
@@ -1975,13 +1977,25 @@ class _DocxBuilder(HTMLParser):
             for declaration in (dict(attrs).get("style") or "").split(";"):
                 key, sep, value = declaration.partition(":")
                 key, value = key.strip().lower(), value.strip()
-                if sep and key in ("background", "background-color", "border-left-color"):
+                if (
+                    sep
+                    and key in ("background", "background-color")
+                    and value
+                    in (
+                        "none",
+                        "transparent",
+                    )
+                ):
+                    self._bq_colors["background"] = ""  # no fill (callout_style: rule)
+                elif sep and key in ("background", "background-color", "border-left-color"):
                     if re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", value):
                         if len(value) == 4:
                             value = "#" + "".join(c * 2 for c in value[1:])
                         self._bq_colors["background" if key == "background-color" else key] = value
-            # Blockquote content is italic by default (CSS font-style: italic)
-            self._italic = True
+            # Blockquote content is italic by default (CSS font-style: italic);
+            # callouts are provisions, set upright as in the PDF.
+            classes = (dict(attrs).get("class") or "").split()
+            self._italic = "callout" not in classes
 
         elif tag in ("strong", "b"):
             self._bold = True
@@ -5086,7 +5100,7 @@ def build(
     body = collapse_select_markup(body)
     from ..components import expand_components
 
-    body = expand_components(body, "docx")
+    body = expand_components(body, "docx", config.get("callout_style"))
     if output_format == "dotx":
         # Same source, fillable Word template: ?[...] → Word form fields.
         body = _convert_form_fields_for_dotx(body)

@@ -20,6 +20,26 @@ def test_callouts_expand_with_label_and_colours() -> None:
         assert ":::" not in out
 
 
+def test_callout_style_rule_keeps_rule_drops_fill_and_label() -> None:
+    for kind, (label, bg, rule, _label_colour) in CALLOUTS.items():
+        out = expand_components(f"::: {kind}\nProviders {kind} act.\n:::\n", "pdf", "rule")
+        assert "callout-rule" in out and f"border-left-color:{rule}" in out
+        assert "background:none" in out and bg not in out
+        assert label not in out and f"Providers {kind} act." in out
+
+
+def test_callout_style_plain_is_unboxed_text() -> None:
+    out = expand_components("::: should\nProviders should act.\n:::\n", "pdf", "PLAIN")
+    assert '<div class="callout callout-should callout-plain"' in out
+    assert "<blockquote" not in out and "SHOULD" not in out and "background" not in out
+    assert "Providers should act." in out
+
+
+def test_unknown_callout_style_falls_back_to_box() -> None:
+    out = expand_components("::: may\nx\n:::\n", "pdf", "fancy")
+    assert "<strong>MAY</strong>" in out
+
+
 def test_components_are_left_alone_inside_code_fences() -> None:
     source = "```markdown\n::: must\nexample\n:::\n```\n"
     assert expand_components(source) == source
