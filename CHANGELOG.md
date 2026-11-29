@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **LLM integration (off by default).** `llm: true` plus a connection in
+  `~/.config/md-doc/llm.yml` (OpenAI-compatible API, Anthropic API, or the `claude` / `codex`
+  CLI login) enables `md-doc ai ping|draft|review|fix|ask|agent|cache`. The agent reads the
+  project, writes files (diff and confirmation per write, writes confined to the target folder),
+  then lints and builds. Build-time `<!-- ai: … -->` directives, `<!-- /ai -->` blocks and
+  `{{ ai("…") }}` are generated during `md-doc build` and cached in `.md-doc/ai-cache/`;
+  `--ai-refresh` regenerates. Connection settings are read only from user-level sources, never
+  a project `_meta.yml`. See `docs/handbook.md#llm`.
+- **Folder briefs.** A `_brief.md` in any folder says what it is for (audience, tone, house
+  rules); briefs cascade from the root, `inherit: false` resets, `md-doc brief` shows them,
+  `md-doc new folder --brief` writes one, and every LLM request includes them.
 - **`::: flow` groups.** A new `groups` option draws a tinted, rounded, labelled frame behind a
   set of nodes (`label`, `nodes`, `fill`, `stroke`, `text`), under the arrows so no edge is
   hidden. Works in PDF, Word and PowerPoint.

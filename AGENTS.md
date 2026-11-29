@@ -43,8 +43,18 @@ uv run md-doc build workspace/ -j 8          # build up to 8 documents in parall
 uv run md-doc new folder clients/acme --in workspace/blueshift/  # new folder + _meta.yml
 uv run md-doc new doc proposal --in workspace/blueshift/clients/acme/  # new .md
 
-# Fields
+# Fields and folder briefs
 uv run md-doc fields workspace/blueshift/clients/acme/  # show available [[fields]]
+uv run md-doc brief workspace/blueshift/clients/acme/   # show the _brief.md cascade
+
+# LLM integration (off unless llm: true; connection in ~/.config/md-doc/llm.yml)
+uv run md-doc ai ping
+uv run md-doc ai draft notes.txt -o workspace/acme/report.md [--as deck|letter|form|template]
+uv run md-doc ai review workspace/acme/proposal.md     # suggestions as CriticMarkup
+uv run md-doc ai fix workspace/acme/                   # fix lint issues
+uv run md-doc ai ask workspace/acme "question"         # read-only
+uv run md-doc ai agent workspace/acme ["instruction"]  # full agent / interactive
+uv run md-doc build workspace/ --ai-refresh            # regenerate <!-- ai: --> directives
 
 # Theme
 uv run md-doc theme init workspace/acme/     # full branded theme
@@ -159,9 +169,17 @@ cover_page: false  # default — applies to pdf and dotx; set true to add a cove
    - `stateDiagram` / `stateDiagram-v2` — state diagrams with states, transitions, start/end markers
    - Diagram colours come from the document's merged theme CSS (`@import`s followed; the later declaration wins), via `mermaid.extract_theme_from_css`: primary/accent/text/muted/font from `h1`/`h2`/`body`/`h3`, or explicit `--mddoc-diagram-primary|accent|text|muted|font|surface|mode` custom properties; colours may be hex, `rgb()`, `hsl()`, names or `var()`. Chart series start from the brand colours (`--mddoc-diagram-palette` sets them; `default` keeps the validated palette). PDF, DOCX and PPTX all read the merged CSS (`docx_theme._load_css_with_imports`). Full guide: `docs/handbook.md#themes-diagram-colours`
 
-5. **Syncing** (`sync/`) — discovers `*.pdf`, `*.docx` (optionally `*.md`) outputs and uploads via the configured backend: `azure_files.py` (Azure File Share), `s3.py` (AWS S3), or `local.py`. Directory structure is preserved relative to the search root.
+5. **LLM integration** (`llm/`, `cli_ai.py`, off unless `llm: true`; guide: `docs/handbook.md#llm`) — stdlib-only.
+   - `settings.py` — `resolve_settings(project_config, overrides)`: defaults < `~/.config/md-doc/llm.yml` (`MD_DOC_LLM_CONFIG`) < project cascade < `MD_DOC_LLM_*` env < CLI flags. **Security rule:** `CONNECTION_KEYS` (`llm_provider`, `llm_base_url`, `llm_api_key_env`) are ignored with a warning when they come from a project `_meta.yml`/frontmatter (a cloned repo must not redirect the user's key or launch a CLI agent); keys are only ever an env-var *name*. `config_schema` errors on `*_api_key` keys.
+   - `providers.py` — one `complete(system, messages, tools) -> Reply` interface over neutral messages: `OpenAICompatible` (`/chat/completions`), `Anthropic` (`/v1/messages`), `ClaudeCodeCLI` (`claude -p --tools ""`), `CodexCLI` (`codex exec --sandbox read-only`). HTTP via `urllib` with retry on 429/5xx.
+   - `agent.py` — `ToolBox` (list/read/write/edit files, lint, build, config, brief, fields, handbook section) sandboxed to read the repo root and write only the target folder, text suffixes only, no hidden/`.env` paths; diff + confirm per write (`--yes`, `--dry-run`, `--read-only`). `run_tool_loop` drives HTTP models; Claude Code/Codex are delegated to (`cli_agent_command`) with edits limited to the folder and Bash to `md-doc`.
+   - `handbook.py` serves `docs/handbook.md` by section (packaged as `md_doc/data/handbook.md` via hatch `force-include`); `prompts.py` holds the system prompt (handbook authoring rules + contents + brief) and the draft/review/fix/ask presets.
+   - `generate.py` — `<!-- ai: prompt -->` (context=document|section|none), `<!-- ai: … -->…<!-- /ai -->` blocks and Jinja `{{ ai("…") }}`, expanded in `renderer.render` after Jinja. `render(ai="cache")` (default: lint, editor, previews) only reads `.md-doc/ai-cache/`; builds/export pass `ai="generate"`. Cache key = prompt + context + brief + metadata (not the model), so a committed cache rebuilds identically without LLM access.
+   - `_brief.md` (`config.load_brief`/`render_brief`, `md-doc brief`) — folder purpose/guidance, additive cascade, `inherit: false` resets; fed to every LLM call and part of the cache key; a build input (`_BUILD_DEP_NAMES`).
 
-6. **Registering** (`register.py`) — scans build outputs, resolves metadata from config cascade, writes `register.json` / `register.md` / `register.csv`.
+6. **Syncing** (`sync/`) — discovers `*.pdf`, `*.docx` (optionally `*.md`) outputs and uploads via the configured backend: `azure_files.py` (Azure File Share), `s3.py` (AWS S3), or `local.py`. Directory structure is preserved relative to the search root.
+
+7. **Registering** (`register.py`) — scans build outputs, resolves metadata from config cascade, writes `register.json` / `register.md` / `register.csv`.
 
 ### Merge field schema (`_merge_fields.yml`)
 

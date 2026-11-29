@@ -221,6 +221,8 @@ def render(
     extra_search_dirs: list[Path] | None = None,
     strict: bool = False,
     source_transform: Callable[[str, Path], str] | None = None,
+    ai: str = "cache",
+    ai_refresh: bool = False,
 ) -> str:
     """
     Render a Markdown file through Jinja2.
@@ -245,6 +247,13 @@ def render(
     source_transform:
         Optional in-memory source annotation for editor tooling. Applied to the
         document and loaded fragments without changing files or configuration.
+    ai:
+        How ``<!-- ai: … -->`` directives and ``{{ ai("…") }}`` are resolved:
+        ``"generate"`` calls the configured model on a cache miss (builds; needs
+        ``llm: true``), ``"cache"`` (default) only reads cached results, so lint,
+        previews and editors never make network calls.
+    ai_refresh:
+        With ``ai="generate"``, ignore cached results and regenerate.
 
     Returns
     -------
@@ -301,10 +310,22 @@ def render(
     # the variables of whichever folder the document lives in.
     env.globals.update(context)
 
+    # ``{{ ai("…") }}`` and ``<!-- ai: … -->``: nothing is loaded until a document uses them.
+    generator = None
+    if "ai" not in context:  # a config key named ``ai`` keeps its value
+        from .llm.generate import LazyGenerator, has_ai_directive
+
+        generator = LazyGenerator(doc_path, repo_root, config, mode=ai, refresh=ai_refresh)
+        env.globals["ai"] = generator
+        context["ai"] = generator
+
     if mark_blanks:
         body = mark_blank_lines(body)
     tmpl = env.from_string(body)
-    rendered_body = _separate_merged_tables(tmpl.render(**context))
+    rendered_body = tmpl.render(**context)
+    if generator is not None and has_ai_directive(rendered_body):
+        rendered_body = generator.get().expand(rendered_body)
+    rendered_body = _separate_merged_tables(rendered_body)
 
     return frontmatter + rendered_body
 

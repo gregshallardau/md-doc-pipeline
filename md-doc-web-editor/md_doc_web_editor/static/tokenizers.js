@@ -68,6 +68,9 @@
         'columns', 'column_gap', 'column_rule', 'image_fit', 'image_resolution',
         // Review markup (CriticMarkup)
         'review_markup', 'review_author', 'review_exports',
+        // LLM integration (connection keys belong in ~/.config/md-doc/llm.yml)
+        'llm', 'llm_provider', 'llm_base_url', 'llm_api_key_env', 'llm_model',
+        'llm_temperature', 'llm_max_tokens', 'llm_timeout', 'llm_cache', 'llm_agent_max_steps',
         // Client / engagement fields (common user-defined cascade keys)
         'client', 'client_abn', 'client_contact', 'account_manager',
         'support_email', 'alert_email',

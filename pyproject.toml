@@ -61,6 +61,10 @@ md-doc = "md_doc.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["md_doc"]
 
+# The handbook is the LLM agent's reference (md_doc/llm/handbook.py); ship it in the wheel.
+[tool.hatch.build.targets.wheel.force-include]
+"docs/handbook.md" = "md_doc/data/handbook.md"
+
 # The source archive carries the package, its tests, docs, examples and prompts, but not the
 # optional editors (they are separate packages with vendored front-end assets).
 [tool.hatch.build.targets.sdist]

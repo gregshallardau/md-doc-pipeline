@@ -192,6 +192,7 @@ _BUILD_DEP_NAMES = (
     "_theme.css",
     "_docx-theme.css",
     "_merge_fields.yml",
+    "_brief.md",
 )
 
 
@@ -287,6 +288,7 @@ def _build_document(
     force: bool,
     verbose: bool,
     review: str | None = None,
+    ai_refresh: bool = False,
 ) -> dict[str, Any]:
     """Build one document to all its formats. Pure/worker-safe: returns a result
     dict (no console I/O) so it can run in a process pool.
@@ -373,7 +375,9 @@ def _build_document(
         }
 
     try:
-        rendered_md = render(doc_path, repo_root=cascade_root, strict=strict)
+        rendered_md = render(
+            doc_path, repo_root=cascade_root, strict=strict, ai="generate", ai_refresh=ai_refresh
+        )
     except Exception as exc:
         msg = f"render failed: {type(exc).__name__}: {exc}"
         if verbose:
@@ -775,12 +779,53 @@ def doctor() -> None:
         except Exception:  # noqa: BLE001
             click.echo(f"  {_dim('·')} {label} — {_dim(note)}")
 
+    _doctor_llm()
+
     click.echo("")
     if ok:
         click.echo(_ok("✓ All required checks passed."))
     else:
         click.echo(_err("✗ Some required checks failed — see hints above."), err=True)
         sys.exit(1)
+
+
+def _doctor_llm() -> None:
+    """Report the LLM settings. Informational only: the integration is optional."""
+    import shutil
+
+    from .llm.settings import LLMError, resolve_settings, user_config_path
+
+    click.echo("\n" + _bold("LLM (optional)"))
+    try:
+        cwd = Path.cwd()
+        settings = resolve_settings(load_config(cwd) if cwd.exists() else {})
+    except LLMError as exc:
+        click.echo(f"  {_warn('!')} {exc}")
+        return
+    except Exception as exc:  # noqa: BLE001
+        click.echo(f"  {_warn('!')} could not read settings: {exc}")
+        return
+    cfg = user_config_path()
+    click.echo(
+        f"  {_dim('·')} user config {_info(str(cfg))}"
+        + ("" if cfg.exists() else _dim(" (not present)"))
+    )
+    if not settings.enabled:
+        click.echo(f"  {_dim('·')} off — set `llm: true` to enable (docs/handbook.md#llm)")
+        return
+    click.echo(f"  {_ok('✓')} on: {settings.label()}")
+    if settings.is_http:
+        env = settings.resolved_key_env()
+        has_key = bool(settings.api_key())
+        mark = _ok("✓") if has_key or settings.provider == "openai" else _warn("!")
+        state = "set" if has_key else "not set"
+        click.echo(f"  {mark} endpoint {settings.resolved_base_url()} · ${env} {state}")
+    else:
+        exe = "claude" if settings.provider == "claude-code" else "codex"
+        found = shutil.which(exe)
+        mark = _ok("✓") if found else _warn("!")
+        click.echo(f"  {mark} `{exe}` " + (f"at {found}" if found else "not found on PATH"))
+    click.echo(f"  {_dim('·')} run `md-doc ai ping` to test the connection")
 
 
 # ---------------------------------------------------------------------------
@@ -863,6 +908,15 @@ def doctor() -> None:
     help="Build this many documents in parallel (process pool). Default: 1 (sequential).",
 )
 @click.option(
+    "--ai-refresh",
+    is_flag=True,
+    default=False,
+    help=(
+        "Regenerate every <!-- ai: … --> directive and {{ ai() }} call instead of using "
+        "cached results (needs llm: true). Implies --force."
+    ),
+)
+@click.option(
     "--verbose", "-v", is_flag=True, default=False, help="Print full tracebacks on errors."
 )
 def build(
@@ -877,6 +931,7 @@ def build(
     force: bool,
     review: str | None,
     jobs: int,
+    ai_refresh: bool,
     verbose: bool,
 ) -> None:
     """Build all Markdown documents under ROOT to PDF and/or DOCX.
@@ -893,6 +948,8 @@ def build(
       md-doc build -w acme --format dotx
     """
     repo_root = _find_repo_root(Path.cwd())
+    if ai_refresh:
+        force = True
 
     if workspace is not None:
         root = _resolve_workspace_root(workspace, root, repo_root)
@@ -996,6 +1053,7 @@ def build(
             force=force,
             verbose=verbose,
             review=review.lower() if review else None,
+            ai_refresh=ai_refresh,
         )
 
     built_total = 0
@@ -1033,6 +1091,7 @@ def build(
                         force=force,
                         verbose=verbose,
                         review=review.lower() if review else None,
+                        ai_refresh=ai_refresh,
                     )
                     for d in docs
                 ]
@@ -1292,7 +1351,7 @@ def _run_export_build(
         click.echo(f"  {_info(doc_path.name)}  →  {_bold(', '.join(formats))}")
 
         try:
-            rendered_md = render(orig_path, repo_root=source, strict=False)
+            rendered_md = render(orig_path, repo_root=source, strict=False, ai="generate")
         except Exception as exc:
             click.echo(f"    {_err('ERROR')} render failed: {type(exc).__name__}: {exc}", err=True)
             if verbose:
@@ -1690,6 +1749,67 @@ def fields(directory: Path, workspace: str | None) -> None:
 
 
 # ---------------------------------------------------------------------------
+# brief
+# ---------------------------------------------------------------------------
+
+
+@main.command()
+@click.argument("path", default=".", type=click.Path(exists=True, path_type=Path))
+@click.option(
+    "--workspace",
+    "-w",
+    default=None,
+    help="Show the brief for a named remote workspace from workspace/remote-workspaces.yml.",
+)
+@click.option(
+    "--raw", is_flag=True, default=False, help="Print only the combined text (for piping)."
+)
+def brief(path: Path, workspace: str | None, raw: bool) -> None:
+    """Show the _brief.md cascade that applies at PATH.
+
+    Each folder can hold a _brief.md saying what it is for: audience, tone, house rules,
+    terminology. Briefs add up from the repo root down; `inherit: false` in a brief's
+    frontmatter drops the ones above it. People read them; `md-doc ai` sends them to
+    the model.
+
+    \b
+    Examples:
+      md-doc brief workspace/acme/clients/stormfront/
+      md-doc brief workspace/acme/proposal.md --raw
+    """
+    from .config import BRIEF_SIZE_WARNING, load_brief, render_brief
+
+    if workspace is not None:
+        path = _resolve_workspace_root(workspace, path, _find_repo_root(Path.cwd()))
+    path = Path(path).resolve()
+    layers = load_brief(path)
+    text = render_brief(layers)
+    if raw:
+        if text:
+            click.echo(text)
+        return
+    if not layers:
+        click.echo(_dim("No _brief.md at this level or above."))
+        click.echo(_dim("Create a _brief.md to describe what this folder is for."))
+        return
+    root = _find_repo_root(path if path.is_dir() else path.parent)
+    for layer in layers:
+        label = _rel(layer.path, root)
+        note = _dim("  (inherit: false — ignores the briefs above)") if not layer.inherit else ""
+        click.echo("\n" + _bold(label) + note)
+        click.echo(_dim("-" * len(label)))
+        click.echo(layer.text or _dim("(empty)"))
+    if len(text) > BRIEF_SIZE_WARNING:
+        click.echo(
+            "\n"
+            + _warn(
+                f"The combined brief is {len(text):,} characters (~{len(text) // 4:,} tokens); "
+                "long briefs crowd out the document in the model's context."
+            )
+        )
+
+
+# ---------------------------------------------------------------------------
 # refactor
 # ---------------------------------------------------------------------------
 
@@ -1812,7 +1932,13 @@ def new() -> None:
     type=click.Path(file_okay=False, path_type=Path),
     help="Parent directory to create the folder in (default: current directory).",
 )
-def new_folder(name: str, parent: Path) -> None:
+@click.option(
+    "--brief",
+    "brief_text",
+    default=None,
+    help="Also write a _brief.md saying what the folder is for (see `md-doc brief`).",
+)
+def new_folder(name: str, parent: Path, brief_text: str | None) -> None:
     """Create a new project folder NAME with a starter _meta.yml.
 
     NAME may be a relative path (e.g. clients/acme) — intermediate
@@ -1842,6 +1968,10 @@ def new_folder(name: str, parent: Path) -> None:
 
     click.echo(f"  {_ok('✓')} created  {_info(str(target))}/")
     click.echo(f"  {_ok('✓')} created  {_info(str(meta_path))}")
+    if brief_text is not None:
+        brief_path = target / "_brief.md"
+        brief_path.write_text(brief_text.strip() + "\n", encoding="utf-8")
+        click.echo(f"  {_ok('✓')} created  {_info(str(brief_path))}")
     if inherited_keys:
         click.echo(
             "\n" + _dim(f"Inherited from parent config: {', '.join(sorted(inherited_keys))}")
@@ -2202,3 +2332,8 @@ def extract(file_path: str, dest: str, force: bool) -> None:
     except ValueError as e:
         click.echo(f"{_err('ERROR')} {e}", err=True)
         sys.exit(1)
+
+
+from .cli_ai import ai as _ai_group  # noqa: E402  (registered last: it imports cli helpers)
+
+main.add_command(_ai_group)

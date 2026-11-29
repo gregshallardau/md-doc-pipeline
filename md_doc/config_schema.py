@@ -73,6 +73,9 @@ BOOL_KEYS: frozenset[str] = frozenset(
         "numbered_headings",
         "duplex",
         "header_first_page",
+        # LLM integration
+        "llm",
+        "llm_cache",
     }
 )
 
@@ -83,6 +86,9 @@ INT_KEYS: dict[str, tuple[int, int]] = {
     "pdf_bookmark_depth": (1, 6),
     "numbered_headings_depth": (1, 4),
     "columns": (2, 6),
+    "llm_max_tokens": (1, 1_000_000),
+    "llm_timeout": (1, 86_400),
+    "llm_agent_max_steps": (1, 1000),
 }
 
 # Keys whose value must be one of a fixed set (checked case-insensitively).
@@ -107,6 +113,7 @@ ENUM_KEYS: dict[str, set[str]] = {
     "review_markup": set(REVIEW_MODES),
     "header_layout": set(BAR_LAYOUTS),
     "footer_layout": set(BAR_LAYOUTS),
+    "llm_provider": {"openai", "anthropic", "claude-code", "codex"},
 }
 
 # Every documented key. Unknown keys outside this set trigger a warning.
@@ -243,9 +250,21 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "review_markup",
         "review_author",
         "review_exports",
+        # LLM integration (docs/handbook.md#llm)
+        "llm_provider",
+        "llm_base_url",
+        "llm_api_key_env",
+        "llm_model",
+        "llm_temperature",
+        "llm_max_tokens",
+        "llm_timeout",
+        "llm_agent_max_steps",
     }
     | BOOL_KEYS
 )
+
+#: Connection keys only read from the user's own settings, never from a project.
+USER_LEVEL_KEYS = frozenset({"llm_provider", "llm_base_url", "llm_api_key_env"})
 
 Issue = tuple[str, str]  # (severity, message)
 
@@ -266,6 +285,25 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
         return issues
 
     for key, value in config.items():
+        if isinstance(key, str) and (key == "api_key" or key.endswith("_api_key")):
+            issues.append(
+                (
+                    "error",
+                    f"'{key}' looks like a secret — never store API keys in config. Put the key "
+                    "in an environment variable and name it with llm_api_key_env in "
+                    "~/.config/md-doc/llm.yml.",
+                )
+            )
+            continue
+        if key in USER_LEVEL_KEYS:
+            issues.append(
+                (
+                    "warning",
+                    f"'{key}' is ignored in project config; set it in ~/.config/md-doc/llm.yml "
+                    "or an MD_DOC_LLM_* environment variable (docs/handbook.md#llm).",
+                )
+            )
+            continue
         if key not in KNOWN_KEYS:
             # Config keys double as Jinja variables, so arbitrary custom keys are
             # legitimate. Only flag a key that is a near-miss of a reserved
@@ -323,6 +361,13 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
                 or not (str(value).strip().lstrip("-").isdigit() and low <= int(str(value)) <= high)
             ):
                 issues.append(("error", f"'{key}' must be a whole number from {low} to {high}"))
+        elif key == "llm_temperature":
+            try:
+                ok = not isinstance(value, bool) and 0 <= float(value) <= 2
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                issues.append(("error", "'llm_temperature' must be a number from 0 to 2"))
         elif key == "pdf_zoom":
             try:
                 ok = not isinstance(value, bool) and 0.1 <= float(value) <= 10

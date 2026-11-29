@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -240,6 +241,83 @@ def load_merge_fields(doc_path: Path, repo_root: Path | None = None) -> dict[str
         merged = _merge(merged, layer)
 
     return merged
+
+
+BRIEF_FILENAME = "_brief.md"
+#: Frontmatter keys a ``_brief.md`` understands.
+BRIEF_KEYS = frozenset({"inherit", "title"})
+#: A resolved brief longer than this (characters, roughly 8k tokens) is flagged.
+BRIEF_SIZE_WARNING = 32_000
+
+
+@dataclass(frozen=True)
+class BriefLayer:
+    """One ``_brief.md`` in the cascade."""
+
+    path: Path
+    folder: str  # folder relative to the repo root ("." for the root)
+    text: str  # body, frontmatter removed and stripped
+    inherit: bool  # False: the layers above this one are dropped
+    meta: dict[str, Any]
+
+
+def _cascade_dirs(doc_path: Path, repo_root: Path | None) -> tuple[list[Path], Path]:
+    doc_path = Path(doc_path).resolve()
+    doc_dir = doc_path.parent if doc_path.is_file() else doc_path
+    root = _find_repo_root(doc_dir) if repo_root is None else Path(repo_root).resolve()
+    try:
+        rel = doc_dir.relative_to(root)
+        parts = [root] + [root / Path(*rel.parts[:i]) for i in range(1, len(rel.parts) + 1)]
+    except ValueError:
+        parts = [doc_dir]
+    return parts, root
+
+
+def load_brief(doc_path: Path, repo_root: Path | None = None) -> list[BriefLayer]:
+    """Return the ``_brief.md`` layers that apply at *doc_path*, shallowest first.
+
+    Briefs cascade additively from the repo root down to the document's folder.
+    A brief whose frontmatter says ``inherit: false`` drops every layer above it.
+    """
+    parts, root = _cascade_dirs(doc_path, repo_root)
+    layers: list[BriefLayer] = []
+    for directory in parts:
+        path = directory / BRIEF_FILENAME
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        meta: dict[str, Any] = {}
+        body = raw
+        match = re.match(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", raw, re.DOTALL)
+        if match:
+            body = raw[match.end() :]
+            try:
+                data = yaml.safe_load(match.group(1))
+                meta = data if isinstance(data, dict) else {}
+            except yaml.YAMLError as exc:
+                logger.warning("Ignoring malformed frontmatter in %s: %s", path, exc)
+        try:
+            folder = directory.relative_to(root).as_posix() or "."
+        except ValueError:
+            folder = directory.name
+        inherit = coerce_bool(meta.get("inherit"), True)
+        layer = BriefLayer(path, folder, body.strip(), inherit, meta)
+        if not inherit:
+            layers = []
+        layers.append(layer)
+    return layers
+
+
+def render_brief(layers: list[BriefLayer]) -> str:
+    """Join brief layers into one Markdown text, each under a heading naming its folder."""
+    chunks = []
+    for layer in layers:
+        if not layer.text:
+            continue
+        where = "the project root" if layer.folder == "." else f"`{layer.folder}/`"
+        chunks.append(f"### Brief for {where}\n\n{layer.text}")
+    return "\n\n".join(chunks)
 
 
 def get_output_formats(config: dict[str, Any]) -> list[str]:

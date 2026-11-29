@@ -420,6 +420,77 @@ def _check_pdf_assets(
             )
 
 
+def _check_ai_directives(
+    body: str,
+    first_line: int,
+    calls_ai: bool,
+    config: dict[str, Any],
+    doc_path: Path,
+    repo_root: Path,
+    issues: list[LintIssue],
+) -> None:
+    """``<!-- ai: … -->`` syntax, and results that will be missing when the LLM is off."""
+    from .llm.generate import cache_entries, has_ai_directive, parse_directives
+
+    directives: list[Any] = []
+    if has_ai_directive(body):
+        directives, problems = parse_directives(body)
+        for line, message in problems:
+            issues.append(LintIssue(doc_path, f"line {line + first_line - 1}: {message}", "error"))
+    if not directives and not calls_ai:
+        return
+    from .llm.settings import LLMError, resolve_settings
+
+    try:
+        enabled = resolve_settings(config).enabled
+    except LLMError as exc:
+        issues.append(LintIssue(doc_path, f"LLM settings: {exc}", "error"))
+        return
+    if enabled:
+        return
+    try:
+        rel = doc_path.relative_to(repo_root).as_posix()
+    except ValueError:
+        rel = str(doc_path)
+    if not any(e.get("doc") == rel for _p, e in cache_entries(repo_root)):
+        issues.append(
+            LintIssue(
+                doc_path,
+                "uses ai generation but the LLM is off and nothing is cached for this "
+                "document — those parts will render empty (block directives keep their "
+                "text). Set `llm: true` or build where the cache is available.",
+                "warning",
+            )
+        )
+
+
+def lint_brief_file(brief_path: Path) -> list[LintIssue]:
+    """Structural checks for a ``_brief.md``: frontmatter YAML/keys, empty body."""
+    from .config import BRIEF_KEYS
+
+    issues: list[LintIssue] = []
+    raw = brief_path.read_text(encoding="utf-8")
+    frontmatter_block, body = _strip_frontmatter(raw)
+    if frontmatter_block:
+        inner = re.sub(r"^---\s*\n|---\s*\n?$", "", frontmatter_block, flags=re.DOTALL)
+        try:
+            data = yaml.safe_load(inner)
+        except yaml.YAMLError as exc:
+            return [LintIssue(brief_path, f"Frontmatter YAML is invalid: {exc}", "error")]
+        if isinstance(data, dict):
+            for key in sorted(set(data) - BRIEF_KEYS):
+                issues.append(
+                    LintIssue(
+                        brief_path,
+                        f"Unknown _brief.md key '{key}' (known: {', '.join(sorted(BRIEF_KEYS))})",
+                        "warning",
+                    )
+                )
+    if not body.strip():
+        issues.append(LintIssue(brief_path, "_brief.md is empty", "warning"))
+    return issues
+
+
 def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     """
     Lint a single Markdown document and return all found issues.
@@ -524,7 +595,7 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
 
     # Undefined variables
     undeclared = _unguarded_undeclared(ast)
-    known_vars = set(config.keys())
+    known_vars = set(config.keys()) | {"ai"}  # ai(): build-time generation
     for var in sorted(undeclared - known_vars):
         issues.append(
             LintIssue(
@@ -581,6 +652,15 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
 
     _check_pdf_assets(config, doc_path, repo_root, issues)
     _check_review_markup_outside_code(body, config, doc_path, issues)
+    _check_ai_directives(
+        body,
+        body_start,
+        "ai" in meta.find_undeclared_variables(ast),
+        config,
+        doc_path,
+        repo_root,
+        issues,
+    )
 
     # ------------------------------------------------------------------
     # 3d. Adjacent tables without a blank line (silently merge into one)
@@ -876,6 +956,13 @@ def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list
 
     # Also lint every _meta.yml in the tree for structural issues (extra '---'
     # separators, non-mapping top-level, invalid YAML).
+    for brief_path in sorted(root.rglob("_brief.md")):
+        if any(part in {".git", ".venv", "node_modules"} for part in brief_path.parts):
+            continue
+        brief_issues = lint_brief_file(brief_path)
+        if brief_issues:
+            results[brief_path] = brief_issues
+
     for meta_path in sorted(root.rglob("_meta.yml")):
         if any(part in {".git", ".venv", "node_modules"} for part in meta_path.parts):
             continue

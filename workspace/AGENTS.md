@@ -155,6 +155,12 @@ client_ref: Client's internal reference number
 
 Run `md-doc fields [DIR]` to see all fields available at any folder level.
 
+### `_brief.md`
+What a folder is for: audience, tone, house rules, terminology, what must never be said.
+Briefs add up from the repo root down (deepest wins on conflict; `inherit: false` in a brief's
+frontmatter drops the ones above). **Before writing in a folder, run `md-doc brief <folder>` and
+follow it.** Briefs are never built and change no settings.
+
 ### `_theme.css`
 Optional shared base theme used by **both** PDF and Word. A typical project keeps the brand look here and makes `_pdf-theme.css` a thin file that starts with `@import '_theme.css';`. Pure look defaults (header bar, cover bar, section bar colours and sizes) can be set once as `--mddoc-*` custom properties in `:root`; any YAML key still overrides them (see the root `AGENTS.md`).
 
@@ -194,8 +200,9 @@ uv run md-doc build workspace/acme/ --format dotx
 uv run md-doc build workspace/ --force -j 8   # rebuild everything, 8 in parallel (default is incremental)
 uv run md-doc build my-doc/ --theme path/to/_pdf-theme.css  # one-off theme override
 
-# See available merge fields at a folder level
+# See available merge fields and the folder brief at a folder level
 uv run md-doc fields workspace/acme/clients/stormfront/
+uv run md-doc brief workspace/acme/clients/stormfront/
 
 # Scaffold a new folder or document
 uv run md-doc new folder clients/newcorp --in workspace/acme/
