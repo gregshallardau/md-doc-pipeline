@@ -2036,7 +2036,7 @@ def build(
     body = _expand_form_fields(collapse_select_markup(body), is_form)
     from ..components import expand_components
 
-    body = expand_components(body, "pdf")
+    body = expand_components(body, "pdf", config.get("callout_style"), config.get("callouts"))
 
     from ..math import markdown_html, render_math
     from ..toc import toc_extension_config

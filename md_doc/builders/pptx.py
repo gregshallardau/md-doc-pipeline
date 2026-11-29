@@ -952,7 +952,7 @@ def build(
 
     body = prepare_review_markup(_strip_frontmatter(rendered_md), config, "pptx")
     # ``::: name`` figures become embedded pictures, as in Word
-    body = expand_components(body, "docx")
+    body = expand_components(body, "docx", config.get("callout_style"), config.get("callouts"))
     title = config.get("title") or _extract_title(body) or out_path.stem
     author = str(config.get("author", ""))
     date = str(config.get("date", ""))

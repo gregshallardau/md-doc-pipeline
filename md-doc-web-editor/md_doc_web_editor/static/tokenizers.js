@@ -23,6 +23,7 @@
         // Output control
         'outputs', 'output_filename', 'output_dir', 'imported_from', 'imported_on',
         'pdf_forms', 'dotx_field_type', 'body_text_align', 'include_md_in_share',
+        'callout_style', 'callouts',
         // Cover page
         'cover_page', 'cover_label', 'cover_text_align', 'cover_background',
         'cover_logo', 'cover_bar_logo', 'cover_divider',

@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 from typing import Any, Iterable
 
+from .components import CALLOUT_STYLES
 from .config import is_boolish
 from .critic import MODES as REVIEW_MODES
 from .pdf_features import (
@@ -99,6 +100,7 @@ ENUM_KEYS: dict[str, set[str]] = {
     "bullet_style": {"leaf", "dot", "square", "diamond"},
     "slide_size": {"16:9", "4:3"},
     "slide_split": {"h1", "h2", "marker"},
+    "callout_style": set(CALLOUT_STYLES),
     "pdf_variant": set(PDF_VARIANTS),
     "chapter_break": set(CHAPTER_BREAKS),
     "heading_number_style": set(NUMBER_STYLES),
@@ -135,6 +137,8 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "preserve_blank_lines",
         "preserve_line_breaks",
         "css_vars",
+        "callout_style",
+        "callouts",
         # slides (pptx)
         "pptx_template",
         "slide_size",
