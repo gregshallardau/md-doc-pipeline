@@ -586,6 +586,10 @@ the neutral box. Like every config key, `callouts` is merged shallowly: a deeper
 you still need. A theme can restyle the boxes through the `.callout`,
 `.callout-label` and `.callout-<kind>` classes (PDF).
 
+Callout text is set upright in the body text colour in every format; ordinary `>` quotes
+keep the theme's quote style. A `>` quote written straight after a callout stays a separate
+quote.
+
 `callout_style` (config) chooses how every callout looks, in PDF, DOCX and DOTX;
 the Markdown stays the same:
 

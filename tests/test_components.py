@@ -162,3 +162,51 @@ def test_toc_config_options() -> None:
     assert "toctitle" in html and "Contents" in html
     assert 'href="#b"' in html and 'href="#c"' not in html
     assert page_number_css({}) and not page_number_css({"toc_page_numbers": False})
+
+
+def test_quote_after_a_callout_stays_outside_it() -> None:
+    import markdown
+
+    for style in ("box", "rule"):
+        source = "::: callout\nBoxed.\n:::\n\n> Quoted.\n"
+        html = markdown.markdown(expand_components(source, "pdf", style), extensions=["md_in_html"])
+        assert html.count("<blockquote") == 2, style
+        callout = html[: html.index("</blockquote>")]
+        assert "Boxed." in callout and "Quoted." not in callout, style
+
+
+def _rendered_styles(tmp_path, monkeypatch, body: str, config: dict) -> dict[str, tuple[str, str]]:
+    """(font-style, colour) of each text run in the PDF builder's own HTML."""
+    from weasyprint import HTML
+
+    from md_doc.builders import pdf
+
+    captured: dict[str, str] = {}
+    monkeypatch.setattr(pdf, "_write_pdf", lambda html, *a: captured.update(html=html))
+    (tmp_path / ".git").mkdir()
+    pdf.build(
+        f"# T\n\n{body}",
+        {"title": "T", **config},
+        tmp_path / "o.pdf",
+        repo_root=tmp_path,
+        doc_path=tmp_path / "d.md",
+    )
+    document = HTML(string=captured["html"], base_url=str(tmp_path)).render()
+    found = {}
+    for page in document.pages:
+        for box in page._page_box.descendants():
+            if getattr(box, "text", "").strip():
+                found[box.text.strip()] = (box.style["font_style"], box.style["color"])
+    return found
+
+
+def test_pdf_callouts_are_upright_like_word(tmp_path, monkeypatch) -> None:
+    styles = _rendered_styles(
+        tmp_path,
+        monkeypatch,
+        "Body.\n\n::: note\nBoxed.\n:::\n\n> Quoted.\n",
+        {"callouts": {"note": {"label": "NOTE", "color": "#2f6b62"}}},
+    )
+    assert styles["Boxed."][0] == "normal" and styles["NOTE"][0] == "normal"
+    assert styles["Quoted."][0] == "italic"  # ordinary quotes keep the theme's italic
+    assert styles["Boxed."][1] == styles["Body."][1] != styles["Quoted."][1]  # body colour

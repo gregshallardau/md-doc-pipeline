@@ -143,6 +143,8 @@ _FENCE_CLOSE_RE = re.compile(r"^:::[ \t]*$")
 #: can restyle anything here.
 COMPONENT_CSS = """\
 .callout { page-break-inside: avoid; break-inside: avoid; }
+/* Callouts are set upright in body-text colour (as in Word), not as a quote. */
+.report-body blockquote.callout { font-style: normal; color: inherit; }
 .callout p.callout-label { font-size: 7.5pt; font-weight: 700; letter-spacing: 1pt; margin: 0 0 2pt 0; }
 blockquote.callout p { margin: 0 0 4pt 0; }
 .callout-rule { border-left-width: 1.5pt; border-left-style: solid; padding: 0 0 0 8pt; margin: 6pt 0 8pt 0; }
@@ -163,6 +165,13 @@ p.table-caption { font-size: 8.5pt; font-style: italic; margin: 10pt 0 3pt 0; pa
 CALLOUT_STYLES = ("box", "rule", "plain")
 
 
+#: Closes a boxed callout. Python-Markdown appends a ``> quote`` to the block
+#: before it when that block is a ``<blockquote>``, so a quote written straight
+#: after a callout would land inside its box; a comment in between keeps them
+#: apart, and both builders ignore it.
+_CALLOUT_END = "\n\n<!-- /callout -->"
+
+
 def _callout_html(kind: str, body: str, style: str, spec: Callout) -> str:
     bg, rule = spec.background, spec.rule
     if style == "rule":
@@ -170,7 +179,7 @@ def _callout_html(kind: str, body: str, style: str, spec: Callout) -> str:
             f'<blockquote class="callout callout-{kind} callout-rule" '
             f'style="background:none;border-left-color:{rule};color:inherit" markdown="1">\n'
             f"{body.strip()}\n\n"
-            "</blockquote>"
+            f"</blockquote>{_CALLOUT_END}"
         )
     if style == "plain":
         # plain: the block keeps its kind's class but looks like body text.
@@ -189,7 +198,7 @@ def _callout_html(kind: str, body: str, style: str, spec: Callout) -> str:
         f'<blockquote class="callout callout-{kind}" '
         f'style="background:{bg};border-left-color:{rule}" markdown="1">\n'
         f"{label}{body.strip()}\n\n"
-        "</blockquote>"
+        f"</blockquote>{_CALLOUT_END}"
     )
 
 

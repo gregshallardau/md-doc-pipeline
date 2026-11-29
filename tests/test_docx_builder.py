@@ -395,6 +395,15 @@ class TestComponentsInWord:
         spacer = self._between(doc, "One.", "DECISION")[-1]
         assert barred(paras["One."]) and not barred(spacer) and not barred(paras["Two."])
 
+    def test_quote_after_a_callout_is_not_inside_its_box(self, tmp_repo):
+        doc = _build_docx(
+            tmp_repo, "::: decision\nBoxed.\n:::\n\n> Quoted.\n", {"callouts": self.DECISION}
+        )
+        paras = {p.text: p for p in doc.paragraphs}
+        boxed = paras["Boxed."]._p.find(".//" + qn("w:left")).get(qn("w:color"))
+        quoted = paras["Quoted."]._p.find(".//" + qn("w:left"))
+        assert boxed == "2F6B62" and (quoted is None or quoted.get(qn("w:color")) != "2F6B62")
+
     def test_rings_figure_is_embedded_as_picture(self, tmp_repo):
         doc = _build_docx(tmp_repo, "::: rings\ncaption: Figure 1.2 Test\n:::\n", {})
         assert doc.inline_shapes

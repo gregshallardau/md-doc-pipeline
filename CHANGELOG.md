@@ -142,6 +142,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **A quote after a callout stays outside it.** A `>` quote written straight after a `:::`
+  callout was pulled into the callout's box (PDF and Word), because Markdown continues the
+  previous blockquote.
+- **PDF callouts match Word.** Callout text inherited the theme's italic, muted quote style in
+  the PDF but was upright body text in Word; both are now upright in the body text colour.
 - **Body text is no longer taken for a caption.** A paragraph that starts with a dotted
   reference, such as "Table 5.1 shows the ratios." or "Figure 1.1 in the guide …", was styled
   as a caption in Word (and listed in the List of Figures / Tables), and in the PDF a table one
