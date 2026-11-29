@@ -945,6 +945,8 @@ class _DocxBuilder(HTMLParser):
         self._last_plain_p: Any = None
         self._bq_colors: dict[str, str] = {}
         self._bq_stack: list[Any] = []
+        # Last paragraph (w:p) of each finished blockquote, to spot back-to-back boxes.
+        self._bq_last_ps: list[Any] = []
         self._sup = False
         self._sub = False
         self._strike = False
@@ -1370,10 +1372,36 @@ class _DocxBuilder(HTMLParser):
         if not paras:
             return
         theme = self._theme
-        paras[0].paragraph_format.space_before = Pt(float(theme.get("blockquote_margin_top", 6.0)))
-        paras[-1].paragraph_format.space_after = Pt(
-            float(theme.get("blockquote_margin_bottom", 8.0))
-        )
+        margin_top = float(theme.get("blockquote_margin_top", 6.0))
+        margin_bottom = float(theme.get("blockquote_margin_bottom", 8.0))
+        paras[0].paragraph_format.space_before = Pt(margin_top)
+        paras[-1].paragraph_format.space_after = Pt(margin_bottom)
+        previous = paras[0]._p.getprevious()
+        if previous is not None and any(previous is p for p in self._bq_last_ps):
+            self._separate_boxes(previous, paras[0], max(margin_top, margin_bottom))
+        self._bq_last_ps.append(paras[-1]._p)
+
+    def _separate_boxes(self, last_p: Any, first: Any, gap: float) -> None:
+        """Put an unboxed spacer between two back-to-back blockquotes.
+
+        Word joins consecutive paragraphs with identical borders and shading into
+        one bordered block, whatever their spacing, so two adjacent callouts would
+        print as one box. The spacer breaks the run (as ``_add_table_spacer_if_needed``
+        does for tables) and carries the whole gap: the larger of the two margins,
+        as CSS collapses them, so both boxes' own outer spacing goes to zero.
+        """
+        from docx.text.paragraph import Paragraph
+
+        spacer = self.doc.add_paragraph(style="Normal")
+        _set_para_mark_size(spacer)
+        fmt = spacer.paragraph_format
+        fmt.space_before = Pt(0)
+        fmt.space_after = Pt(0)
+        fmt.line_spacing = Pt(gap)
+        fmt.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+        first._p.addprevious(spacer._p)
+        Paragraph(last_p, first._parent).paragraph_format.space_after = Pt(0)
+        first.paragraph_format.space_before = Pt(0)
 
     def _begin_page_with(self, para: Any) -> None:
         """Start a new page at *para*, keeping its top margin like the PDF does.

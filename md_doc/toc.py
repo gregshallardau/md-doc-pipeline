@@ -114,10 +114,6 @@ def insert_word_toc_fields(doc: Any, config: dict[str, Any] | None) -> bool:
     return found
 
 
-_FIG_RE = re.compile(r"^Figure\s+[A-Za-z]?\.?\d[\d.]*\s*[:.]")
-_TAB_RE = re.compile(r"^Table\s+[A-Za-z]?\.?\d[\d.]*\s*[:.]")
-
-
 def insert_word_caption_lists(doc: Any) -> bool:
     """Style Figure/Table captions and turn ``list-of`` markers into TOC fields."""
     from docx.enum.style import WD_STYLE_TYPE
@@ -126,7 +122,7 @@ def insert_word_caption_lists(doc: Any) -> bool:
     from docx.oxml.ns import qn
     from docx.shared import Pt
 
-    from .components import WORD_LIST_MARKER
+    from .components import CAPTION_RE, WORD_LIST_MARKER
 
     markers = {kind: WORD_LIST_MARKER.format(kind) for kind in ("FIGURE", "TABLE")}
     paragraphs = list(doc.paragraphs)
@@ -149,9 +145,11 @@ def insert_word_caption_lists(doc: Any) -> bool:
     ensure_style("Table Caption", False)
     for p in paragraphs:
         text = p.text.strip()
-        if _FIG_RE.match(text):
+        caption = CAPTION_RE.match(text)
+        kind = caption.group(1) if caption else ""
+        if kind == "Figure":
             p.style = doc.styles["Figure Caption"]
-        elif _TAB_RE.match(text):
+        elif kind == "Table":
             p.style = doc.styles["Table Caption"]
             p.paragraph_format.keep_with_next = True
     for p in paragraphs:

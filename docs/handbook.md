@@ -586,6 +586,10 @@ the neutral box. Like every config key, `callouts` is merged shallowly: a deeper
 you still need. A theme can restyle the boxes through the `.callout`,
 `.callout-label` and `.callout-<kind>` classes (PDF).
 
+Callout text is set upright in the body text colour in every format; ordinary `>` quotes
+keep the theme's quote style. A `>` quote written straight after a callout stays a separate
+quote.
+
 `callout_style` (config) chooses how every callout looks, in PDF, DOCX and DOTX;
 the Markdown stays the same:
 
@@ -607,7 +611,7 @@ crisp SVG in PDF and an embedded image in Word. Describe it in YAML:
 ```markdown
 ::: rings
 title: The framework
-caption: Figure 1 Components of the framework
+caption: "Figure 1: Components of the framework"
 rings:
   - {label: Context, fill: "#e5e7eb", text: "#1f2937"}
   - {label: Management, fill: "#1f4e79", text: "#ffffff"}
@@ -787,7 +791,12 @@ warn   proposal.md: line 31: '::: flow': unknown option 'colour' in flow.nodes[2
 
 ### Captions and lists
 
-A diagram's `caption:` and any line written as `Table 8.1: Support levels` on its own are captions. They are numbered by you, linked, and styled as captions. Two blocks list them:
+A diagram's `caption:` and any line written as `Table 8.1: Support levels` on its own are captions. They are numbered by you, linked, and styled as captions. Two blocks list them below.
+
+A caption is `Figure` or `Table`, a number, then `:` or `.` and a space, then the title:
+`Figure 1.1: Title`, `Figure 1.1. Title`, `Figure 3: Title`, `Table 5.1. Title`,
+`Table Q.1: Title`. The separator is required, so body text that starts with a reference,
+such as "Table 5.1 shows the ratios." or "Figure 1.1 in the guide …", stays ordinary text.
 
 ```markdown
 ::: list-of
@@ -4749,7 +4758,8 @@ td { padding: 5pt 9pt; }
 
 Both builders insert the same page breaks (`<!-- pagebreak -->` and any explicitly configured
 page-break rules in a custom theme), the same cover geometry, header bars, section bars
-and footers, and a spacer between adjacent tables. Exact line-for-line pagination is not
+and footers, and a spacer between adjacent tables and between adjacent quotes or callouts.
+Exact line-for-line pagination is not
 guaranteed because WeasyPrint and Word lay text out differently. The
 [Word and PDF parity](#word-and-pdf) page lists the known differences.
 
@@ -4816,6 +4826,9 @@ known to differ.
   `hr` spacing follow the theme (CSS margin collapsing is emulated in Word).
 - **Tables.** Column widths come from the PDF's own layout (or `col-widths`), zebra rows follow
   CSS counting, header rows repeat, adjacent tables stay separate.
+- **Quotes and callouts.** Back-to-back blockquotes or `:::` callouts stay separate boxes in
+  Word (it would otherwise join paragraphs with the same border and fill into one box), with
+  the same gap as the PDF.
 - **Forms.** `?[box]` and `?[row]` grids take their row heights from the PDF layout of the same
   markup; input boxes, choice lines, signatures and captions scale with the theme's font sizes
   and use the same theme-tinted colours.

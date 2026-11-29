@@ -143,6 +143,8 @@ _FENCE_CLOSE_RE = re.compile(r"^:::[ \t]*$")
 #: can restyle anything here.
 COMPONENT_CSS = """\
 .callout { page-break-inside: avoid; break-inside: avoid; }
+/* Callouts are set upright in body-text colour (as in Word), not as a quote. */
+.report-body blockquote.callout { font-style: normal; color: inherit; }
 .callout p.callout-label { font-size: 7.5pt; font-weight: 700; letter-spacing: 1pt; margin: 0 0 2pt 0; }
 blockquote.callout p { margin: 0 0 4pt 0; }
 .callout-rule { border-left-width: 1.5pt; border-left-style: solid; padding: 0 0 0 8pt; margin: 6pt 0 8pt 0; }
@@ -163,6 +165,13 @@ p.table-caption { font-size: 8.5pt; font-style: italic; margin: 10pt 0 3pt 0; pa
 CALLOUT_STYLES = ("box", "rule", "plain")
 
 
+#: Closes a boxed callout. Python-Markdown appends a ``> quote`` to the block
+#: before it when that block is a ``<blockquote>``, so a quote written straight
+#: after a callout would land inside its box; a comment in between keeps them
+#: apart, and both builders ignore it.
+_CALLOUT_END = "\n\n<!-- /callout -->"
+
+
 def _callout_html(kind: str, body: str, style: str, spec: Callout) -> str:
     bg, rule = spec.background, spec.rule
     if style == "rule":
@@ -170,7 +179,7 @@ def _callout_html(kind: str, body: str, style: str, spec: Callout) -> str:
             f'<blockquote class="callout callout-{kind} callout-rule" '
             f'style="background:none;border-left-color:{rule};color:inherit" markdown="1">\n'
             f"{body.strip()}\n\n"
-            "</blockquote>"
+            f"</blockquote>{_CALLOUT_END}"
         )
     if style == "plain":
         # plain: the block keeps its kind's class but looks like body text.
@@ -189,7 +198,7 @@ def _callout_html(kind: str, body: str, style: str, spec: Callout) -> str:
         f'<blockquote class="callout callout-{kind}" '
         f'style="background:{bg};border-left-color:{rule}" markdown="1">\n'
         f"{label}{body.strip()}\n\n"
-        "</blockquote>"
+        f"</blockquote>{_CALLOUT_END}"
     )
 
 
@@ -306,7 +315,12 @@ def framework_rings_svg(options: dict[str, Any] | None = None) -> str:
     )
 
 
-_CAPTION_RE = re.compile(r"^(Figure|Table)\s+([A-Za-z]?\.?\d[\d.]*)\s*[:.]\s*(.+?)\s*$")
+#: A caption number: ``3``, ``1.1``, ``10.2.3``, ``Q.1``, ``A2``.
+CAPTION_NUMBER = r"[A-Za-z]?\.?\d+(?:\.\d+)*"
+#: ``Figure 1.1: Title`` / ``Table 5.1. Title``. The number must be complete and
+#: followed by ``:`` or ``.`` and a space, so body text such as "Table 5.1 shows
+#: …" or "Figure 1.1 in the guide." is not a caption. Shared with ``toc.py``.
+CAPTION_RE = re.compile(rf"^(Figure|Table)\s+({CAPTION_NUMBER})\s*[:.]\s+(.+?)\s*$")
 
 
 def caption_id(kind: str, label: str) -> str:
@@ -314,7 +328,7 @@ def caption_id(kind: str, label: str) -> str:
 
 
 def _caption_p(caption: str, kind_class: str) -> str:
-    match = _CAPTION_RE.match(caption)
+    match = CAPTION_RE.match(caption)
     anchor = f' id="{caption_id(match.group(1), match.group(2))}"' if match else ""
     return f'<p class="{kind_class}"{anchor} style="text-align:center">{html.escape(caption)}</p>'
 
@@ -379,12 +393,12 @@ def _collect_captions(text: str) -> dict[str, list[tuple[str, str, str]]]:
                 (j for j in range(i + 1, len(lines)) if _FENCE_CLOSE_RE.match(lines[j])), len(lines)
             )
             caption = str(_parse_options("\n".join(lines[i + 1 : end])).get("caption", ""))
-            m = _CAPTION_RE.match(caption)
+            m = CAPTION_RE.match(caption)
             if m:
                 found["Figure"].append((caption_id("Figure", m.group(2)), m.group(2), caption))
             i = end + 1
             continue
-        m = _CAPTION_RE.match(lines[i].strip())
+        m = CAPTION_RE.match(lines[i].strip())
         if m and m.group(1) == "Table" and not lines[i].startswith(("|", "    ")):
             found["Table"].append((caption_id("Table", m.group(2)), m.group(2), lines[i].strip()))
         i += 1
@@ -408,7 +422,7 @@ def _expand(text: str, fmt: str, callout_style: str, callouts: dict[str, Callout
     while i < len(lines):
         opened = _FENCE_OPEN_RE.match(lines[i])
         if not opened:
-            m = _CAPTION_RE.match(lines[i].strip())
+            m = CAPTION_RE.match(lines[i].strip())
             if m and m.group(1) == "Table" and not lines[i].startswith(("|", "    ")):
                 out.append("")
                 out.append(

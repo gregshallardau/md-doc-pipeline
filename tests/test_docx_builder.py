@@ -326,6 +326,84 @@ class TestComponentsInWord:
         assert para._p.find(".//" + qn("w:pBdr")) is None
         assert "Warning" not in doc.element.xml
 
+    DECISION = {"decision": {"label": "DECISION", "color": "#2f6b62"}}
+    TWO_DECISIONS = "::: decision\nOne.\n:::\n\n::: decision\nTwo.\n:::\n"
+
+    @staticmethod
+    def _between(doc, first: str, second: str) -> list:
+        """Body paragraphs strictly between the ones whose text is *first* and *second*."""
+        paras = doc.paragraphs
+        i = next(k for k, p in enumerate(paras) if p.text == first)
+        j = next(k for k, p in enumerate(paras) if k > i and p.text == second)
+        return paras[i + 1 : j]
+
+    @staticmethod
+    def _unboxed(para) -> bool:
+        return (
+            para._p.find(".//" + qn("w:pBdr")) is None and para._p.find(".//" + qn("w:shd")) is None
+        )
+
+    @pytest.mark.parametrize("fmt", ["docx", "dotx"])
+    @pytest.mark.parametrize("style", ["box", "rule"])
+    def test_adjacent_callouts_stay_separate_boxes(self, tmp_repo, style, fmt):
+        doc = _build_docx(
+            tmp_repo,
+            self.TWO_DECISIONS,
+            {"callout_style": style, "callouts": self.DECISION},
+            fmt,
+        )
+        second = "DECISION" if style == "box" else "Two."
+        between = self._between(doc, "One.", second)
+        assert len(between) == 1 and self._unboxed(between[0])
+        # The gap is carried by the spacer alone: CSS collapses the two margins.
+        paras = doc.paragraphs
+        k = next(i for i, p in enumerate(paras) if p.text == "One.")
+        one, two = paras[k].paragraph_format, paras[k + 2].paragraph_format  # around spacer
+        assert (one.space_after or Pt(0)) == Pt(0) and (two.space_before or Pt(0)) == Pt(0)
+        spacer = between[0].paragraph_format
+        assert spacer.line_spacing == Pt(8)  # max(margin-bottom 8pt, margin-top 6pt)
+
+    def test_adjacent_plain_blockquotes_stay_separate(self, tmp_repo):
+        doc = _build_docx(tmp_repo, "> One.\n\n<!-- -->\n\n> Two.\n", {})
+        between = self._between(doc, "One.", "Two.")
+        assert len(between) == 1 and self._unboxed(between[0])
+
+    def test_single_callout_gets_no_spacer(self, tmp_repo):
+        doc = _build_docx(
+            tmp_repo, "::: decision\nOne.\n:::\n\nAfter.\n", {"callouts": self.DECISION}
+        )
+        assert self._between(doc, "One.", "After.") == []
+
+    def test_plain_callouts_get_no_box_and_no_spacer(self, tmp_repo):
+        doc = _build_docx(
+            tmp_repo, self.TWO_DECISIONS, {"callout_style": "plain", "callouts": self.DECISION}
+        )
+        assert self._between(doc, "One.", "Two.") == []
+        assert all(self._unboxed(p) for p in doc.paragraphs if p.text in ("One.", "Two."))
+
+    def test_change_bar_stops_at_the_spacer(self, tmp_repo):
+        doc = _build_docx(
+            tmp_repo,
+            "::: decision\n{++One.++}\n:::\n\n::: decision\nTwo.\n:::\n",
+            {"callouts": self.DECISION, "review_markup": "simple"},
+        )
+
+        def barred(p) -> bool:
+            return p._p.find(".//" + qn("w:pBdr") + "/" + qn("w:right")) is not None
+
+        paras = {p.text: p for p in doc.paragraphs}
+        spacer = self._between(doc, "One.", "DECISION")[-1]
+        assert barred(paras["One."]) and not barred(spacer) and not barred(paras["Two."])
+
+    def test_quote_after_a_callout_is_not_inside_its_box(self, tmp_repo):
+        doc = _build_docx(
+            tmp_repo, "::: decision\nBoxed.\n:::\n\n> Quoted.\n", {"callouts": self.DECISION}
+        )
+        paras = {p.text: p for p in doc.paragraphs}
+        boxed = paras["Boxed."]._p.find(".//" + qn("w:left")).get(qn("w:color"))
+        quoted = paras["Quoted."]._p.find(".//" + qn("w:left"))
+        assert boxed == "2F6B62" and (quoted is None or quoted.get(qn("w:color")) != "2F6B62")
+
     def test_rings_figure_is_embedded_as_picture(self, tmp_repo):
         doc = _build_docx(tmp_repo, "::: rings\ncaption: Figure 1.2 Test\n:::\n", {})
         assert doc.inline_shapes
@@ -393,6 +471,16 @@ class TestCaptionListsInWord:
         assert styles["Figure 1.1: Structure"] == "Figure Caption"
         assert styles["Table 2.1: Things"] == "Table Caption"
         assert "@@" not in xml
+
+    def test_only_real_captions_get_caption_styles(self, tmp_repo):
+        from tests.test_diagrams import CAPTIONS, NOT_CAPTIONS
+
+        doc = _build_docx(tmp_repo, "\n\n".join(CAPTIONS + NOT_CAPTIONS) + "\n", {})
+        styles = {p.text: p.style.name for p in doc.paragraphs}
+        for caption in CAPTIONS:
+            assert styles[caption] == f"{caption.split()[0]} Caption", caption
+        for text in NOT_CAPTIONS:
+            assert not styles[text].endswith("Caption"), text
 
     @pytest.mark.parametrize("name", ["tiers", "cards", "matrix", "process", "flow"])
     def test_each_diagram_is_embedded_as_a_picture(self, tmp_repo, name):
