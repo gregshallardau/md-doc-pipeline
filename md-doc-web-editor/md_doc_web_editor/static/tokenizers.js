@@ -135,6 +135,10 @@
                 [/\{%-?/, { token: 'delimiter.jinja', next: '@jinja_tag' }],
                 [/\{#/, { token: 'comment.jinja', next: '@jinja_comment' }],
 
+                // ── Build-time AI directives  <!-- ai: … -->  and  <!-- /ai --> ─
+                [/<!--\s*\/?ai(?=[\s:-]).*?-->/, 'directive.ai'],
+                [/<!--\s*ai(?=[\s:]).*$/, 'directive.ai'],
+
                 // ── CriticMarkup review marks (single-line forms) ──────────────
                 [/\{\+\+.*?\+\+\}/, 'insert.critic'],
                 [/\{--.*?--\}/, 'delete.critic'],
@@ -418,6 +422,7 @@
             { token: 'replace.critic',       foreground: '9a6700' },            // amber  {~~ ~> ~~}
             { token: 'highlight.critic',     foreground: '7a5c00', background: 'fff3a3' }, // {== ==}
             { token: 'comment.critic',       foreground: '5d6d7e', fontStyle: 'italic' }, // {>> <<}
+            { token: 'directive.ai',         foreground: '8b5cf6', fontStyle: 'bold' },  // <!-- ai: -->
             { token: 'type.mddoc.field',     foreground: '7c3aed', fontStyle: 'bold' }, // violet-600
 
             // ── ?[PDF form fields] ───────────────────────────────────────────────

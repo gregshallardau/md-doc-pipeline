@@ -122,6 +122,20 @@ def make_snapshot(workspace: Path, destination: Path, buffers: dict[str, str]) -
             raw = raw.replace(str(root).encode(), str(destination).encode())
         target.write_bytes(raw)
         fingerprint.update(str(rel).encode() + original)
+    # Build-time AI results (content-addressed, hidden folder) so previews show them.
+    cache = root / ".md-doc" / "ai-cache"
+    if cache.is_dir() and not cache.is_symlink():
+        for entry in sorted(cache.glob("*.json")):
+            if not entry.is_file() or entry.is_symlink():
+                continue
+            raw = entry.read_bytes()
+            size += len(raw)
+            if len(raw) > MAX_FILE_BYTES or size > MAX_SNAPSHOT_BYTES:
+                raise ValueError("Project exceeds the 128 MiB snapshot or 20 MiB file limit")
+            target = destination / ".md-doc" / "ai-cache" / entry.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            fingerprint.update(b".md-doc/ai-cache/" + entry.name.encode() + raw)
     for relative, content in sorted(buffers.items()):
         source = author_path(workspace, relative)
         if source.suffix.lower() not in TEXT_SUFFIXES:

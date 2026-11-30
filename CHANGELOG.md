@@ -15,6 +15,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{{ ai("…") }}` are generated during `md-doc build` and cached in `.md-doc/ai-cache/`;
   `--ai-refresh` regenerates. Connection settings are read only from user-level sources, never
   a project `_meta.yml`. See `docs/handbook.md#llm`.
+- **AI in the document studio.** With `llm: true`, the web editor gains an assistant panel
+  (ask, draft, review, fix lint), inline actions on a selection (shorten, proofread as
+  CriticMarkup, rewrite, explain), a preview badge that generates a document's `ai` directives,
+  and **Fix with AI** in diagnostics. Every request runs in a snapshot including unsaved buffers;
+  changes come back as diffs accepted into editor buffers, so nothing reaches disk until Save.
+  Settings show the AI status read-only, and the inspector gains a **Brief** tab (also with AI
+  off).
 - **Folder briefs.** A `_brief.md` in any folder says what it is for (audience, tone, house
   rules); briefs cascade from the root, `inherit: false` resets, `md-doc brief` shows them,
   `md-doc new folder --brief` writes one, and every LLM request includes them.

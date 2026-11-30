@@ -247,3 +247,83 @@ class TestCommands:
     def test_doctor_reports_llm(self, isolated_llm_env):
         result = CliRunner().invoke(main, ["doctor"])
         assert "LLM (optional)" in result.output and "off" in result.output
+
+
+class TestHooks:
+    """Hooks the web editor uses: structured events, cancellation, captured CLI output."""
+
+    def test_events_and_stop(self, project):
+        from md_doc.llm.agent import AgentCancelled
+
+        events: list[dict] = []
+        provider = ScriptedProvider([call("lint", path="other/x.md"), "Clean."])
+        run_tool_loop(
+            provider,
+            "",
+            "x",
+            _box(project),
+            max_steps=5,
+            echo=lambda _t: None,
+            on_event=events.append,
+        )
+        assert [e["type"] for e in events] == ["tool", "done"]
+        assert events[0]["name"] == "lint" and events[0]["path"] == "other/x.md"
+        assert events[0]["result"] == "clean: no issues"
+
+        with pytest.raises(AgentCancelled):
+            run_tool_loop(
+                ScriptedProvider([call("list_files")] * 3),
+                "",
+                "x",
+                _box(project),
+                max_steps=5,
+                echo=lambda _t: None,
+                should_stop=lambda: True,
+            )
+
+    def test_tool_error_event(self, project):
+        events: list[dict] = []
+        run_tool_loop(
+            ScriptedProvider([call("read_file", path="/etc/passwd"), "ok"]),
+            "",
+            "x",
+            _box(project),
+            max_steps=5,
+            echo=lambda _t: None,
+            on_event=events.append,
+        )
+        assert events[0]["type"] == "tool_error"
+
+    def test_cli_capture(self, project, tmp_path, monkeypatch):
+        from md_doc.llm.agent import run_cli_agent
+
+        _fake(
+            tmp_path,
+            monkeypatch,
+            "claude",
+            "import sys\nprint('edited', sys.stdin.read().strip())\n",
+        )
+        s = resolve_settings({}, {"llm": True, "llm_provider": "claude-code"})
+        seen = []
+        code, out = run_cli_agent(
+            s,
+            "SYS",
+            "do it",
+            AgentOptions(read_root=project, write_root=project / "acme"),
+            capture=True,
+            on_process=seen.append,
+        )
+        assert code == 0 and out.strip() == "edited do it" and len(seen) == 1
+
+
+def test_inline_prompts():
+    from md_doc.llm.prompts import inline_task
+
+    system, message = inline_task("custom", "Text", "use {{ var }} here")
+    assert "use {{ var }} here" in message and "<passage>\nText\n</passage>" in message
+    assert "{~~old~>new~~}" in inline_task("proofread", "x")[1]
+    assert "explain" in inline_task("explain", "x")[0].lower()
+    with pytest.raises(ValueError):
+        inline_task("rewrite", "x")
+    with pytest.raises(ValueError):
+        inline_task("nope", "x")

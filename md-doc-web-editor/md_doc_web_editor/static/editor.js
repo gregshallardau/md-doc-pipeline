@@ -52,6 +52,7 @@
     copy: "M8 8h13v13H8Z M16 8V3H3v13h5",
     edit: "m15 3 6 6-12 12H3v-6Z M12 6l6 6",
     clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M12 6v6l4 2",
+    sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z",
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -441,6 +442,7 @@
                 );
             });
             // Right-click inside a chart block: Edit chart…
+            window.Assistant?.bindEditor(state.editor);
             window.ChartWizard?.bindEditor(state.editor, () =>
               current() ? chartHost() : null,
             );
@@ -1650,6 +1652,7 @@
       $("preview-recovery-link")?.remove();
       setRenderState("Current", "");
       scheduleSourceScroll();
+      window.Assistant?.afterPreview();
       $("preview-time").textContent =
         "Updated " +
         new Date().toLocaleTimeString([], {
@@ -1705,6 +1708,12 @@
       const group = el("details", "lint-results");
       group.open = true;
       group.append(el("summary", "diagnostic-info", `Workspace checks · ${state.lintIssues.length} issue(s)`));
+      if (window.Assistant?.enabled()) {
+        const fix = el("button", "button small ai-fix", "Fix with AI");
+        fix.title = "Ask the AI assistant to fix these issues; you review the changes first";
+        fix.onclick = () => window.Assistant.fixWithAI();
+        group.append(fix);
+      }
       for (const issue of state.lintIssues) {
         const row = el("button", "diagnostic-info", `${issue.path}: ${issue.severity} — ${issue.message}`);
         row.title = "Open file";
@@ -1996,6 +2005,7 @@
       outline: "OUTLINE",
       shared: "SHARED CONTENT",
       git: "SOURCE CONTROL",
+      assistant: "AI ASSISTANT",
     };
     $("sidebar-title").textContent = titles[name];
     for (const id of [
@@ -2004,6 +2014,7 @@
       "outline-panel",
       "shared-panel",
       "git-panel",
+      "assistant-panel",
     ])
       $(id).hidden =
         (id === "md-doc-tree" && readStorage("rootCollapsed", false)) ||
@@ -2014,6 +2025,7 @@
             outline: "outline-panel",
             shared: "shared-panel",
             git: "git-panel",
+            assistant: "assistant-panel",
           }[name];
     $("file-filter").hidden = name !== "files";
     document
@@ -2023,6 +2035,7 @@
     if (window.innerWidth <= 850) $("workbench").classList.toggle("mobile-nav");
     if (name === "search") $("workspace-query").focus();
     if (name === "shared") openShared();
+    if (name === "assistant") window.Assistant?.renderPanel();
     if (name === "git") loadGit().catch((error) => toast(error.message, true));
     applyLayout();
   }
@@ -2393,6 +2406,16 @@
   function renderInspector() {
     const container = $("inspector-content");
     container.replaceChildren();
+    document
+      .querySelectorAll("[data-inspect]")
+      .forEach((b) =>
+        b.classList.toggle("active", b.dataset.inspect === state.inspectTab),
+      );
+    if (state.inspectTab === "brief") {
+      // Folder briefs apply with or without a rendered document (and with AI off).
+      window.Assistant?.renderBrief(container);
+      return;
+    }
     const data = state.inspection;
     if (!data) {
       container.append(
@@ -3596,6 +3619,8 @@
         },
       ],
     );
+    const aiSection = window.Assistant?.settingsSection();
+    if (aiSection) $("dialog-body").append(aiSection);
     $("settings-appearance").value = state.appearance;
     $("settings-refresh").value = state.auto ? "auto" : "manual";
     $("settings-delay").value = String(state.previewDelay);
@@ -3785,6 +3810,11 @@
     ];
     const items = [];
     if (commands) {
+      for (const [title, run] of window.Assistant?.commands() || []) {
+        const score = matchScore(title, query);
+        if (Number.isFinite(score))
+          items.push({ title, detail: "AI", icon: "sparkle", shortcut: "", score, run });
+      }
       for (const [title, action, shortcut] of commandList) {
         const score = matchScore(title, query);
         if (!Number.isFinite(score)) continue;
@@ -4782,6 +4812,22 @@
       $("connection-status").textContent = "Disconnected";
     }
     renderDiagnostics();
+    window.Assistant?.init({
+      $,
+      api,
+      el,
+      icon,
+      dialog,
+      toast,
+      state,
+      buffers,
+      dirty,
+      openFile,
+      sourceValue,
+      nav,
+      loadTree,
+      schedulePreview,
+    }).then(renderDiagnostics);
   }
   document.readyState === "loading"
     ? document.addEventListener("DOMContentLoaded", init)

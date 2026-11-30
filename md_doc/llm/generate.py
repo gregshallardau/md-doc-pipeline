@@ -166,6 +166,7 @@ class Generator:
         *,
         mode: str = "cache",
         refresh: bool = False,
+        events: list[dict[str, Any]] | None = None,
     ) -> None:
         from ..config import load_brief, render_brief
         from .settings import resolve_settings
@@ -183,6 +184,8 @@ class Generator:
         }
         self._provider: Any = None
         self.misses = 0
+        #: One record per directive / ai() call: kind, prompt, status (cached|missing|generated).
+        self.events = events if events is not None else []
 
     # -- cache ---------------------------------------------------------------
     def cache_dir(self) -> Path:
@@ -227,11 +230,14 @@ class Generator:
     # -- generation ----------------------------------------------------------
     def generate(self, prompt: str, context: str, *, kind: str) -> str | None:
         key = self.key(prompt, context)
+        record = {"kind": kind, "prompt": prompt, "status": "cached", "key": key}
+        self.events.append(record)
         if not self.refresh:
             cached = self._read(key)
             if cached is not None:
                 return cached
         if self.mode != "generate" or not self.settings.enabled:
+            record["status"] = "missing"
             self.misses += 1
             # A build with the switch off is worth a warning; lint and previews
             # (cache mode) are not — lint reports missing results itself.
@@ -255,6 +261,7 @@ class Generator:
         except LLMError as exc:
             raise GenerationError(f"ai {kind} {prompt[:60]!r}: {exc}") from exc
         text = _tidy(reply.text)
+        record["status"] = "generated"
         if self.settings.cache:
             self._write(key, prompt, context, text)
         return text

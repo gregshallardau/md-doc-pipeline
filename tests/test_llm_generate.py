@@ -227,3 +227,17 @@ class TestLintAndBuild:
         cleared = CliRunner().invoke(main, ["ai", "cache", "clear", str(llm_repo), "--yes"])
         assert "removed 3" in cleared.output
         assert not list((llm_repo / CACHE_DIR).glob("*.json"))
+
+
+def test_ai_events_report_status(llm_repo, doc, provider):
+    events: list[dict] = []
+    render(doc, repo_root=llm_repo, ai_events=events)
+    assert [e["status"] for e in events] == ["missing"] * 3
+    _on(llm_repo)
+    events = []
+    render(doc, repo_root=llm_repo, ai="generate", ai_events=events)
+    assert [e["status"] for e in events] == ["generated"] * 3
+    events = []
+    render(doc, repo_root=llm_repo, ai_events=events)
+    assert {e["kind"] for e in events} == {"call", "directive", "block"}
+    assert all(e["status"] == "cached" and len(e["key"]) == 64 for e in events)

@@ -95,6 +95,14 @@
             aria-label="Source control"
           >
             <span data-icon="git"></span></button
+          ><button
+            class="rail-button"
+            data-nav="assistant"
+            data-ai-only
+            title="AI assistant"
+            aria-label="AI assistant"
+          >
+            <span data-icon="sparkle"></span></button
           ><span class="rail-space"></span
           ><button
             class="rail-button"
@@ -200,9 +208,10 @@
           <div class="sidebar-content" id="outline-panel" hidden></div>
           <div class="sidebar-content" id="shared-panel" hidden></div>
           <div class="sidebar-content" id="git-panel" hidden></div>
+          <div class="sidebar-content ai-panel" id="assistant-panel" hidden></div>
           <div class="sidebar-footer">
             <span data-icon="shield"></span
-            ><span
+            ><span id="privacy-note"
               >On your machine.<br /><strong
                 >Your files stay yours.</strong
               ></span
@@ -543,6 +552,7 @@
                 class="switch-track"
               ></span
               >Auto preview</label
+            ><span id="ai-badge" class="ai-badge" hidden></span
             ><span id="preview-time">Rendered locally</span
             ><button
               class="icon-button small"
@@ -580,7 +590,8 @@
           <div class="inspector-tabs" role="tablist">
             <button class="active" data-inspect="properties">Properties</button
             ><button data-inspect="theme">Theme</button
-            ><button data-inspect="fields">Fields</button>
+            ><button data-inspect="fields">Fields</button
+            ><button data-inspect="brief">Brief</button>
           </div>
           <div id="inspector-content" class="inspector-content"></div>
         </aside>
@@ -665,6 +676,7 @@
     <script src="/static/tokenizers.js"></script>
     <script src="/static/chart-wizard.js"></script>
     <script src="/static/composition.js"></script>
+    <script src="/static/assistant.js"></script>
     <script src="/static/editor.js" defer></script>
   </body>
 </html>

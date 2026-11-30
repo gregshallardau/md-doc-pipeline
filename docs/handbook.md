@@ -5311,6 +5311,18 @@ warns about the document. A generation that *fails* while the LLM is on (bad key
 fails that document's build with the provider's error. `md-doc lint`, the web editor and other
 previews only ever read the cache; only `build` and `export` call the model.
 
+<a id="llm-editor"></a>
+
+### In the web editor
+
+The [document studio](../md-doc-web-editor/README.md#ai-assistant) offers the same features
+with the same settings: an assistant panel (ask, draft, review, fix), inline actions on a
+selection (shorten, proofread as suggestions, rewrite, explain), a **Brief** inspector tab, a
+preview badge that shows and generates a document's `ai` directives, and **Fix with AI** beside
+the lint results. The studio never lets the model write your files: each request runs in a
+snapshot that includes your unsaved buffers, and its changes come back as diffs you accept into
+the editor and then save as usual.
+
 <a id="llm-python"></a>
 
 ### From Python

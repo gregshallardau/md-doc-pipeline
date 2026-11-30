@@ -121,3 +121,45 @@ def ask_task(target: str, question: str) -> str:
         f"Answer this question about `{target}` (read the files you need; change nothing): "
         f"{question}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Inline actions on a selection (the web editor)
+# ---------------------------------------------------------------------------
+
+INLINE_SYSTEM = """\
+You edit a passage of an md-doc Markdown document. Return only the replacement passage: no
+preamble, no explanation, no surrounding code fence. Keep Markdown structure, Jinja
+(`{{ }}`, `{% %}`), `[[fields]]`, `?[...]` form fields and HTML comments exactly as they are.
+Keep every fact, figure, name and date; never invent content."""
+
+EXPLAIN_SYSTEM = """\
+You explain a passage of an md-doc Markdown document to its author: what it says, and any
+md-doc syntax in it (Jinja, `[[fields]]`, `?[...]` fields, CriticMarkup, directives). Be brief
+and concrete. Answer in plain prose."""
+
+#: action → (label, instruction). ``explain`` answers instead of replacing the text.
+INLINE_ACTIONS: dict[str, tuple[str, str]] = {
+    "rewrite": ("Rewrite", "Rewrite the passage following this instruction: {instruction}"),
+    "shorten": ("Shorten", "Make the passage noticeably shorter without losing any fact."),
+    "proofread": (
+        "Proofread as suggestions",
+        "Proofread the passage. Express every correction as CriticMarkup so the author can "
+        "accept or reject it: {~~old~>new~~} substitutions, {++added++}, {--removed--}, "
+        "and {==text==}{>>reason<<} for comments. Change nothing else.",
+    ),
+    "explain": ("Explain", "Explain this passage."),
+    "custom": ("Ask AI…", "{instruction}"),
+}
+
+
+def inline_task(action: str, text: str, instruction: str = "") -> tuple[str, str]:
+    """Return (system prompt without brief, user message) for an inline *action*."""
+    if action not in INLINE_ACTIONS:
+        raise ValueError(f"unknown action {action!r}")
+    if action in {"rewrite", "custom"} and not instruction.strip():
+        raise ValueError("this action needs an instruction")
+    _label, template = INLINE_ACTIONS[action]
+    ask = template.replace("{instruction}", instruction.strip())
+    system = EXPLAIN_SYSTEM if action == "explain" else INLINE_SYSTEM
+    return system, f"{ask}\n\n<passage>\n{text}\n</passage>"

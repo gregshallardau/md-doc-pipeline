@@ -223,6 +223,7 @@ def render(
     source_transform: Callable[[str, Path], str] | None = None,
     ai: str = "cache",
     ai_refresh: bool = False,
+    ai_events: list[dict[str, Any]] | None = None,
 ) -> str:
     """
     Render a Markdown file through Jinja2.
@@ -254,6 +255,9 @@ def render(
         previews and editors never make network calls.
     ai_refresh:
         With ``ai="generate"``, ignore cached results and regenerate.
+    ai_events:
+        Optional list that receives one ``{"kind", "prompt", "status", "key"}`` record per
+        directive or ``ai()`` call (status ``cached``, ``missing`` or ``generated``).
 
     Returns
     -------
@@ -315,7 +319,9 @@ def render(
     if "ai" not in context:  # a config key named ``ai`` keeps its value
         from .llm.generate import LazyGenerator, has_ai_directive
 
-        generator = LazyGenerator(doc_path, repo_root, config, mode=ai, refresh=ai_refresh)
+        generator = LazyGenerator(
+            doc_path, repo_root, config, mode=ai, refresh=ai_refresh, events=ai_events
+        )
         env.globals["ai"] = generator
         context["ai"] = generator
 

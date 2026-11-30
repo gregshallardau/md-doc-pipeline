@@ -712,6 +712,9 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     install_studio(
         app, fixed.root if fixed else discover(project_root)[0].root, build_root, builds, write_lock
     )
+    from .assistant import install_assistant
+
+    install_assistant(app, fixed.root if fixed else discover(project_root)[0].root, build_root)
     from .git_api import install_git
 
     install_git(app, fixed.root if fixed else discover(project_root)[0].root, write_lock)

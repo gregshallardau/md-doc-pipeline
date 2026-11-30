@@ -35,6 +35,10 @@ class AgentError(LLMError):
     pass
 
 
+class AgentCancelled(AgentError):
+    """The run was stopped by the user."""
+
+
 @dataclass
 class AgentOptions:
     read_root: Path  # the repo root: everything the agent may read
@@ -345,25 +349,52 @@ def run_tool_loop(
     max_steps: int,
     history: list[Message] | None = None,
     echo: Callable[[str], None] = print,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> tuple[str, list[Message]]:
-    """Drive the model until it answers without calling a tool, or *max_steps* is reached."""
+    """Drive the model until it answers without calling a tool, or *max_steps* is reached.
+
+    *on_event* receives structured progress (``text``, ``tool``, ``tool_error``, ``done``)
+    for interfaces other than the terminal; *should_stop* is checked between steps.
+    """
+
+    def emit(event: dict[str, Any]) -> None:
+        if on_event is not None:
+            on_event(event)
+
     messages: list[Message] = list(history or []) + [{"role": "user", "content": task}]
     tools = toolbox.tools()
     for _ in range(max_steps):
+        if should_stop is not None and should_stop():
+            raise AgentCancelled("stopped")
         reply = provider.complete(system, messages, tools)
         if not reply.tool_calls:
             messages.append({"role": "assistant", "content": reply.text or "(no reply)"})
+            emit({"type": "done", "text": reply.text})
             return reply.text, messages
         messages.append(
             {"role": "assistant", "content": reply.text, "tool_calls": reply.tool_calls}
         )
         if reply.text.strip():
             echo(reply.text.strip())
+            emit({"type": "text", "text": reply.text.strip()})
         for call in reply.tool_calls:
+            if should_stop is not None and should_stop():
+                raise AgentCancelled("stopped")
             echo(f"→ {_describe(call)}")
             result = toolbox.call(call.name, call.arguments)
-            if result.startswith("error:"):
+            failed = result.startswith("error:")
+            if failed:
                 echo(f"  {result}")
+            emit(
+                {
+                    "type": "tool_error" if failed else "tool",
+                    "name": call.name,
+                    "summary": _describe(call),
+                    "path": call.arguments.get("path"),
+                    "result": result[:300],
+                }
+            )
             messages.append(
                 {"role": "tool", "tool_call_id": call.id, "name": call.name, "content": result}
             )
@@ -428,7 +459,11 @@ def run_cli_agent(
     opts: AgentOptions,
     *,
     interactive: bool = False,
-) -> int:
+    capture: bool = False,
+    on_process: Callable[[subprocess.Popen[str]], None] | None = None,
+) -> int | tuple[int, str]:
+    """Hand *task* to the CLI agent. Streams to the terminal, or with *capture* returns
+    ``(exit code, output)``; *on_process* receives the process (so a caller can stop it)."""
     if opts.dry_run:
         task += (
             "\n\nDry run: do not create or change any file. Show the full content you would "
@@ -436,8 +471,21 @@ def run_cli_agent(
         )
     cmd, stdin = cli_agent_command(settings, system, opts, interactive=interactive, task=task)
     logger.debug("running %s", cmd[0])
-    proc = subprocess.run(cmd, cwd=opts.write_root, input=stdin, text=True, check=False)
-    return proc.returncode
+    if not capture:
+        proc = subprocess.run(cmd, cwd=opts.write_root, input=stdin, text=True, check=False)
+        return proc.returncode
+    popen = subprocess.Popen(
+        cmd,
+        cwd=opts.write_root,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    if on_process is not None:
+        on_process(popen)
+    out, _ = popen.communicate(stdin)
+    return popen.returncode, out or ""
 
 
 def build_system(opts: AgentOptions, target: Path, *, cli: bool) -> str:

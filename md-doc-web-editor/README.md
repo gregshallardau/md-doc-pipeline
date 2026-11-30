@@ -111,6 +111,49 @@ Drafts and session preferences are stored in this browser's local storage, scope
 
 External file changes are checked every second while the tab is visible, and when you return to the editor. Saved files refresh automatically in source and visual mode, including expanded templates and the pinned preview. Unsaved edits are preserved without repeated warning pop-ups; if both versions changed, saving offers a comparison before overwriting the disk file. Dependency changes refresh the pinned preview.
 
+## AI assistant
+
+The studio exposes the pipeline's optional [LLM integration](../docs/handbook.md#llm). It is off
+until `llm: true` and an endpoint are set in your own `~/.config/md-doc/llm.yml` (OpenAI-compatible
+API, Anthropic API, or your Claude Code / Codex login). The studio only *shows* those settings:
+**Studio settings → AI assistant** lists the provider, model, endpoint and whether the key variable
+is set (never the key), with **Test connection** and **Reload settings**. With AI off, every AI
+control is hidden except the Brief tab and an "(AI is off)" note on directive badges. When AI is on,
+the sidebar's privacy note names the host that AI requests go to, or says AI runs locally.
+
+**Nothing the assistant does is written to disk.** Every request runs in an isolated snapshot of
+the project that includes your unsaved buffers. The files it changes there come back as proposals:
+**Review AI changes** shows each one as a side-by-side diff against your current text, with
+*Accept this file*, *Accept all* and *Reject*. Accepting applies the text to the editor buffer as a
+single undoable edit and leaves it unsaved, so the normal Save (with its revision check and
+history) is the only write. A proposal is refused if you edited that file after asking; ask again.
+New files are created only for `.md`, `.yml` and `.css`. The one thing written directly is the
+generation cache (below).
+
+- **Assistant panel** (sparkle icon in the left rail, or *AI assistant* in the command bar): a
+  conversation with the authoring agent. *Ask* answers questions without changing anything,
+  *Draft* starts a new document in the folder, *Review* proofreads the open document as
+  CriticMarkup suggestions, and *Fix lint* repairs what the linter reports. Each step is listed
+  as it happens ("Read report.md", "Linted report.md — clean"); **Stop** cancels. The scope menu
+  limits changes to *This folder* (the open document's) or the *Whole workspace*; the assistant
+  can read the whole project either way. The **+** button starts a new conversation.
+- **Inline actions**: select text and right-click (or use the command bar) for **AI: Shorten**,
+  **Proofread as suggestions**, **Rewrite…**, **Explain** and **Ask AI about selection…**. The
+  result opens as a diff; **Apply** replaces the selection as one undo step. Explain only answers.
+- **Brief** inspector tab: the [`_brief.md`](../docs/handbook.md#authoring-briefs) cascade for the
+  open document's folder, root first, showing unsaved edits and `inherit: false`, each with
+  **Open**, plus **Create a brief for this folder**. Available with AI off.
+- **Build-time directives**: `<!-- ai: … -->` comments are highlighted. After each preview, a badge
+  in the preview footer shows whether the document's AI parts are cached; **Generate** (or
+  *Regenerate*) produces them and saves the results to `.md-doc/ai-cache/`, then refreshes the
+  preview. Previews only read that cache: they never call the model.
+- **Fix with AI** appears beside the results of **Check workspace** and hands the listed issues to
+  the assistant.
+
+AI requests send the files the assistant reads, and the folder briefs, to the configured endpoint.
+Limits: four AI requests at a time, 100 unsaved buffers, conversations kept in memory for the
+session, results kept 30 minutes.
+
 ## Shared content
 
 The **Shared content** panel (layers icon in the left rail, or *Find repeated text* in the command bar) finds text that appears word for word in several documents, such as a company blurb or legal wording, and moves it into one shared template. Scan the whole workspace or the open document's folder; *Sensitivity* sets the minimum number of documents and characters. Text that already matches a fragment in a `templates/` folder (reachable from that document) is listed first under *Matches an existing template* and can be swapped for an include of it, even when it appears in only one document. Each result shows a preview; *Hide* moves a match to the *Hidden* list at the bottom of the panel so it stops coming back (it is remembered in `.editor-ignored-matches.json` in the workspace root, and *Restore* brings it back). *Review and extract…* lets you name the template, choose where it is saved (by default the closest folder the selected documents share, or any parent folder up to the workspace root, since includes only resolve from there), see the full text, and choose which documents to change (documents with unsaved edits are disabled until saved). Each chosen copy becomes `{% include "name.md" %}`. Every document is rendered before and after, and nothing is written if any output would change. Previous versions are kept in `.editor-history`, and open tabs reload automatically. It is the editor front end of `md-doc refactor`; only identical text matches, so make a varying name or date a `{{ variable }}` first.
@@ -153,6 +196,11 @@ Limits: 128 MiB / 10,000 snapshot inputs, 20 MiB text files, 100 unsaved buffers
 | GET `/api/refactor/scan`, POST `/api/refactor/apply`, POST `/api/refactor/ignore` | Find text repeated across documents; extract a chosen run into a template (revision-checked, verified, rolled back on any output change) |
 | GET `/api/git/status`, `/api/git/diff` | Workspace source control inspection |
 | POST `/api/git/action` | Explicit stage, unstage, commit, branch or pull |
+| GET `/api/ai/status`, POST `/api/ai/ping` | AI settings (never the key) and a connection test |
+| POST `/api/ai/jobs`, GET/DELETE `/api/ai/jobs/{id}?after=N` | Run the assistant in a snapshot (`preset` agent/ask/review/fix, `scope`, `buffers`, `conversation`); poll steps, answer and file proposals; cancel |
+| POST `/api/ai/inline` | Shorten, proofread, rewrite, explain or custom action on selected text |
+| POST `/api/ai/directives`, POST `/api/ai/generate` | Cached/missing status of a document's AI directives; generate them into `.md-doc/ai-cache/` |
+| GET `/api/brief?path=…` | The `_brief.md` cascade for a document or folder |
 
 Snapshot job responses include effective configuration, provenance, theme, fields and includes. Editable inherited resources use scoped `project:` handles. Legacy config/CSS/includes and saved-file `/api/build` endpoints remain available for existing integrations. Browser mutations send `X-Editor-Token` from capabilities; cross-origin requests are rejected.
 
@@ -169,6 +217,7 @@ the existing artifact endpoint; the final `artifact` is the complete document.
 .venv/bin/pytest md-doc-web-editor/tests --no-cov
 npm ci --prefix tests/browser
 node tests/browser/studio.cjs
+node tests/browser/assistant.cjs   # AI assistant against a local mock endpoint
 ```
 
 The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, resizing, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts. Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.

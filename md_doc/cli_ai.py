@@ -104,7 +104,7 @@ def _run_task(
                 raise click.Abort()
         code = run_cli_agent(settings, system, task, opts, interactive=interactive)
         if code:
-            sys.exit(code)
+            sys.exit(int(code) if isinstance(code, int) else code[0])
         return
 
     from .llm.providers import get_provider

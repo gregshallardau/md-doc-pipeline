@@ -1,7 +1,7 @@
 {
   "private": true,
   "scripts": {
-    "test": "node studio.cjs && node remote.cjs"
+    "test": "node studio.cjs && node remote.cjs && node assistant.cjs"
   },
   "devDependencies": {
     "playwright": "1.56.1"
