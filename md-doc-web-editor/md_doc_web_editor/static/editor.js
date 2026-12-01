@@ -1083,8 +1083,177 @@
     }
     return state.buffers.get(path);
   }
+  // ── Workspace PDF / Word files in the preview pane ───────────────────────
+  // Clicking an already-built .pdf/.docx/.dotx in the tree shows it in the
+  // output preview instead of downloading it. PDF reuses the PDF.js viewer;
+  // Word files are drawn by the bundled docx-preview library.
+  const FILE_PREVIEW = /\.(pdf|docx|dotx)$/i;
+  let docxLibrary;
+  function loadDocxLibrary() {
+    // Monaco's AMD loader defines a global `define`; hide it so the UMD
+    // bundles register as globals (window.JSZip / window.docx) instead.
+    docxLibrary ||= (async () => {
+      const amd = window.define;
+      window.define = undefined;
+      try {
+        for (const name of ["jszip.min.js", "docx-preview.min.js"])
+          await new Promise((resolve, reject) => {
+            const script = el("script");
+            script.src = "/static/vendor/docx-preview-0.4.1/" + name;
+            script.onload = resolve;
+            script.onerror = () =>
+              reject(new Error("The Word preview library could not load."));
+            document.head.append(script);
+          });
+      } finally {
+        window.define = amd;
+      }
+      if (!window.docx?.renderAsync)
+        throw new Error("The Word preview library could not load.");
+      return window.docx;
+    })();
+    docxLibrary.catch(() => (docxLibrary = null));
+    return docxLibrary;
+  }
+  async function ensureViewer() {
+    if (!state.view) {
+      const module = await loadViewerModule();
+      state.view = new module.DocumentViewer((error) =>
+        toast("PDF viewer: " + error.message, true),
+      );
+    }
+    return state.view;
+  }
+  function docxPane() {
+    let pane = $("docx-preview");
+    if (!pane) {
+      pane = el("div", "docx-preview");
+      pane.id = "docx-preview";
+      pane.hidden = true;
+      $("pdf-container").after(pane);
+    }
+    return pane;
+  }
+  // Scale the Word pages like PDF.js does: follow the preview zoom selector.
+  function fitDocx() {
+    const pane = $("docx-preview");
+    const wrapper = pane?.querySelector(".docx-wrapper");
+    const page = wrapper?.querySelector("section.docx");
+    if (!page || pane.hidden) return;
+    wrapper.style.zoom = "";
+    const width = page.offsetWidth + 24,
+      height = page.offsetHeight + 24,
+      value = $("pdf-zoom").value;
+    const zoom =
+      value === "page-width"
+        ? pane.clientWidth / width
+        : value === "page-fit"
+          ? Math.min(pane.clientWidth / width, pane.clientHeight / height)
+          : Number(value) || 1;
+    wrapper.style.zoom = String(Math.max(0.1, zoom));
+  }
+  $("pdf-zoom")?.addEventListener("change", fitDocx);
+  if ($("md-doc-preview"))
+    new ResizeObserver(() => fitDocx()).observe($("md-doc-preview"));
+  function setPreviewKind(label, badge) {
+    const kind = document.querySelector(".preview-kind");
+    if (!kind) return;
+    kind.replaceChildren(
+      document.createTextNode(label + " "),
+      el("span", "exact-badge", badge),
+    );
+  }
+  function leaveFilePreview() {
+    if (!state.fileView) return;
+    state.fileView = null;
+    const pane = $("docx-preview");
+    if (pane) {
+      pane.hidden = true;
+      pane.replaceChildren();
+    }
+    setPreviewKind("PDF", "Final output");
+  }
+  async function previewFile(path) {
+    const url = workspaceUrl("/api/asset?path=" + encodeURIComponent(path));
+    const filename = path.split("/").pop();
+    const word = !/\.pdf$/i.test(path);
+    // Stop the Markdown preview so a finishing render cannot replace this file.
+    clearTimeout(state.timer);
+    const jobKey = crypto.randomUUID();
+    state.jobKey = jobKey;
+    if (state.job)
+      api("/api/jobs/" + state.job, { method: "DELETE" }).catch(() => {});
+    state.pinned = null;
+    state.revision++;
+    state.artifact = null;
+    state.artifactPath = null;
+    state.previewPages = [];
+    state.error = null;
+    state.fileView = { path, url, filename, word };
+    state.view?.invalidate();
+    $("preview-document").textContent = path;
+    $("preview-document").title = path;
+    setPreviewKind(word ? "Word" : "PDF", "Workspace file");
+    setRenderState("Loading", "updating");
+    const pane = docxPane();
+    try {
+      if (word) {
+        const docx = await loadDocxLibrary();
+        const response = await fetch(url);
+        if (!response.ok)
+          throw new Error(`Could not read ${filename} (${response.status})`);
+        const data = await response.blob();
+        if (state.jobKey !== jobKey) return;
+        // Cover the PDF viewer rather than hide it (PDF.js dislikes hidden containers).
+        $("pdf-thumbnails").hidden = true;
+        $("preview-empty").hidden = true;
+        pane.replaceChildren();
+        pane.hidden = false;
+        await docx.renderAsync(data, pane, null, {
+          className: "docx",
+          inWrapper: true,
+          breakPages: true,
+          ignoreLastRenderedPageBreak: true,
+          renderHeaders: true,
+          renderFooters: true,
+          renderFootnotes: true,
+          renderEndnotes: true,
+          renderComments: true,
+          renderChanges: true,
+          experimental: true,
+          useBase64URL: true,
+        });
+        $("pdf-total").textContent = "—";
+        fitDocx();
+      } else {
+        pane.hidden = true;
+        pane.replaceChildren();
+        const view = await ensureViewer();
+        if (state.jobKey !== jobKey) return;
+        const artifact = { url, filename, format: "pdf" };
+        await view.load(artifact);
+        if (state.jobKey !== jobKey) return;
+        state.artifact = artifact;
+        state.artifactPath = path;
+      }
+      if (state.jobKey !== jobKey) return;
+      setRenderState("Workspace file", "");
+      $("preview-time").textContent = filename;
+    } catch (error) {
+      if (state.jobKey === jobKey) reportError(error);
+    }
+  }
   async function openFile(path, line = null, dependency = false) {
     const file = state.files.find((file) => file.path === path);
+    if (file && FILE_PREVIEW.test(path)) {
+      if ($("preview-toggle").getAttribute("aria-pressed") !== "true") {
+        state.layout =
+          window.innerWidth <= 850 ? "preview" : state.lastPreviewLayout || "split";
+        applyLayout();
+      }
+      await previewFile(path);
+      return;
+    }
     if (file && ["pdf", "office", "image"].includes(file.type)) {
       window.open(
         workspaceUrl("/api/asset?path=" + encodeURIComponent(path)),
@@ -1146,7 +1315,8 @@
       (!state.pinned ||
         !/(^|\/)templates\//.test(path.replace(/^project:/, "")))
     ) {
-      if (state.pinned !== path) {
+      if (state.pinned !== path || state.fileView) {
+        leaveFilePreview();
         state.pinned = path;
         state.revision++;
         state.artifact = null;
@@ -3707,7 +3877,8 @@
     },
     "refresh-preview": () => schedulePreview(0, true),
     "download-preview": () => {
-      if (state.artifact) download(state.artifact);
+      if (state.fileView) download(state.fileView);
+      else if (state.artifact) download(state.artifact);
       else toast("Render a document before downloading.", true);
     },
     print: () => {

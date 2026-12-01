@@ -2410,3 +2410,23 @@ kbd {
 .tree-section-focus:hover {
   color: var(--accent);
 }
+/* Workspace .docx/.dotx shown in the output preview (docx-preview library). */
+.docx-preview {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--canvas);
+  z-index: 2;
+}
+.docx-preview .docx-wrapper {
+  background: transparent;
+  padding: 20px 12px 24px;
+}
+.docx-preview .docx-wrapper > section.docx {
+  box-shadow: 0 3px 15px #1a284b15;
+  margin-bottom: 18px;
+}
+.pdf-thumbnails:not([hidden]) ~ .docx-preview {
+  left: 115px;
+}
