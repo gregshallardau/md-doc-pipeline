@@ -583,6 +583,14 @@ def _cover_rule(theme: dict[str, Any], selector: str) -> dict[str, str]:
     return dict((theme.get("cover_css") or {}).get(selector) or {})
 
 
+def _cover_hidden(theme: dict[str, Any], selector: str) -> bool:
+    """True when the theme hides a cover element (``display: none`` / ``visibility: hidden``)."""
+    rule = _cover_rule(theme, selector)
+    return rule.get("display", "").strip().lower() == "none" or rule.get(
+        "visibility", ""
+    ).strip().lower() in ("hidden", "collapse")
+
+
 def _css_pt(value: str | None, default: float) -> float:
     """An absolute CSS length in pt, or *default*."""
     from ..docx_theme import _parse_pt
@@ -3302,7 +3310,7 @@ def _add_docx_cover_page(
     title = config.get("title", "")
     author = config.get("author", "")
     date_str = config.get("date", "")
-    label = str(config.get("cover_label", "Report"))
+    label = "" if _cover_hidden(theme, ".cover-label") else str(config.get("cover_label", "Report"))
     show_bar = bool(config.get("cover_bar", True))
     bar_pos = str(config.get("cover_bar_position", "top")).lower()
     bar_h = _cfg_mm(config.get("cover_bar_height"), 10.0)
@@ -3314,8 +3322,12 @@ def _add_docx_cover_page(
     stripe_text = str(config.get("cover_stripe_text") or "")
     meta_detail = str(config.get("cover_meta_detail") or "")
     text_on_bar = bool(config.get("cover_text_on_bar", False))
-    show_divider = bool(config.get("cover_divider", True))
-    show_footer = bool(config.get("cover_footer", True))
+    show_divider = bool(config.get("cover_divider", True)) and not _cover_hidden(
+        theme, ".cover-divider"
+    )
+    show_footer = bool(config.get("cover_footer", True)) and not _cover_hidden(
+        theme, ".cover-footer"
+    )
     show_footer_line = bool(config.get("cover_footer_line", True))
     footer_text = config.get("cover_footer_text") or (
         f"{author}  ·  Confidential" if author else ""
@@ -3323,8 +3335,12 @@ def _add_docx_cover_page(
     meta_label = str(config.get("cover_meta_label", "Prepared by"))
     meta_author = str(config.get("cover_meta_author", author))
     cover_subtitle = str(config.get("cover_subtitle") or "").strip()
+    if _cover_hidden(theme, ".cover-subtitle"):
+        cover_subtitle = ""
     cover_version = str(config.get("cover_version") or "").strip()
-    show_meta = bool(config.get("cover_meta", True))
+    if _cover_hidden(theme, ".cover-version"):
+        cover_version = ""
+    show_meta = bool(config.get("cover_meta", True)) and not _cover_hidden(theme, ".cover-meta")
     show_date = bool(config.get("cover_date", True))
 
     # Match the PDF cover: bar + title + divider use $primary (color_h1); the
@@ -3398,7 +3414,7 @@ def _add_docx_cover_page(
             _add_stripe_text(stripe_tbl.rows[0].cells[0], stripe_text, font_body)
         _tiny_spacer(doc)
 
-    bar_logo_val = config.get("cover_bar_logo")
+    bar_logo_val = None if _cover_hidden(theme, ".cover-bar-logo") else config.get("cover_bar_logo")
     bar_logo_path = (
         _resolve_asset(str(bar_logo_val), builder._doc_path, builder._repo_root)
         if bar_logo_val
@@ -3460,7 +3476,7 @@ def _add_docx_cover_page(
     pending_space_before = first_space_before_pt
 
     # 3. Optional cover logo above the label (PDF: .cover-logo before .cover-label).
-    logo_val = config.get("cover_logo")
+    logo_val = None if _cover_hidden(theme, ".cover-logo") else config.get("cover_logo")
     logo_path = (
         _resolve_asset(str(logo_val), builder._doc_path, builder._repo_root) if logo_val else None
     )

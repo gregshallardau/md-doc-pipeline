@@ -4748,6 +4748,9 @@ Word output is built with python-docx, not a browser, so it reads a defined subs
   `font-size`, `font-family`, `color`, `line-height`, `left`, `right`, `bottom`, `border-top`
   and `padding-top`; `cover_footer_color` still wins over its colour. A footer that wraps grows
   upward from `bottom` in both formats.
+- **Hidden cover parts.** `display: none` or `visibility: hidden` on `.cover-footer`,
+  `.cover-meta`, `.cover-label`, `.cover-subtitle`, `.cover-divider`, `.cover-version`,
+  `.cover-logo` or `.cover-bar-logo` leaves that part off the Word cover too.
 
 Cell and list spacing example, applied to both formats:
 
@@ -4882,7 +4885,8 @@ run does not label samples pass or fail; it is a review aid.
 - **Class-based styles** other than `p.class` paragraph styles (for example `.section-note`)
   are not translated to Word.
 - **Cover styling.** The Word cover follows the cover config keys, the theme's heading colours,
-  and the theme's `.cover-meta`, `.cover-meta strong` and `.cover-footer` rules (see
+  the theme's `.cover-meta`, `.cover-meta strong` and `.cover-footer` rules, and any cover
+  part the theme hides (see
   [What Word reads](#themes-what-word-reads)). Other `.cover-*` rules (label, title, subtitle, version) are not
   read, so their fonts and sizes can differ from a custom PDF cover.
 - **Footnote content** in Word keeps bold, italic, code and line breaks; links become plain text.

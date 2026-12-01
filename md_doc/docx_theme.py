@@ -640,7 +640,18 @@ def _do_parse(css_path: Path) -> dict[str, Any]:
     # falls back to the PDF default theme's values for anything unset).
     cover_css = {
         sel: dict(blocks[sel])
-        for sel in (".cover-meta", ".cover-meta strong", ".cover-footer")
+        for sel in (
+            ".cover-meta",
+            ".cover-meta strong",
+            ".cover-footer",
+            # Read for display / visibility only:
+            ".cover-label",
+            ".cover-subtitle",
+            ".cover-divider",
+            ".cover-version",
+            ".cover-logo",
+            ".cover-bar-logo",
+        )
         if sel in blocks
     }
     if cover_css:
