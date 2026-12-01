@@ -253,7 +253,7 @@ class TestHeaderBarLogoScalesWithBar:
                 "page_header_bar": True,
                 "page_header_bar_logo": "logo.png",
                 "page_header_bar_logo_position": "right",
-                "header_text": "Affinity",
+                "header_text": "Example Co",
             },
         )
         assert "display: flex" not in html
@@ -261,4 +261,4 @@ class TestHeaderBarLogoScalesWithBar:
         right_slot = html.split('class="phb-slot phb-slot-right"')[1].split("</div>")[0]
         assert "phb-logo" in right_slot
         left_slot = html.split('class="phb-slot phb-slot-left"')[1].split("</div>")[0]
-        assert "Affinity" in left_slot
+        assert "Example Co" in left_slot
