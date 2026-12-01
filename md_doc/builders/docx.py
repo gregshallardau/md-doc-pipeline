@@ -33,6 +33,7 @@ import zipfile
 from contextvars import ContextVar
 from html import escape, unescape
 from ._cover import footer_band_geometry
+from ._ooxml_order import normalize_document
 from io import BytesIO
 from html.parser import HTMLParser
 from pathlib import Path
@@ -2940,9 +2941,11 @@ def _set_para_mark_size(paragraph: Any, half_points: int = 2) -> None:
     if rPr is None:
         rPr = OxmlElement("w:rPr")
         pPr.append(rPr)
-    sz = OxmlElement("w:sz")
+    sz = rPr.find(qn("w:sz"))
+    if sz is None:
+        sz = OxmlElement("w:sz")
+        rPr.append(sz)
     sz.set(qn("w:val"), str(half_points))
-    rPr.append(sz)
 
 
 def _tiny_spacer(doc: Document) -> Any:
@@ -5336,6 +5339,8 @@ def build(
     insert_word_caption_lists(doc)
     _size_choice_lines(doc)
     _collapse_paragraph_margins(doc, builder._fixed_margins)
+    # Word rejects property elements that are out of schema order or repeated.
+    normalize_document(doc)
 
     doc.save(str(out_path))
 
