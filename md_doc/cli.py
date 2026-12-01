@@ -138,12 +138,15 @@ def _discover_markdown(root: Path) -> list[Path]:
     Excludes:
     - Files whose name starts with ``_`` (config/meta files)
     - Files inside ``templates/`` or ``themes/`` directories
-    - Files inside dependency/tooling directories (.venv, node_modules, etc.)
+    - Files inside hidden directories (``.editor-history``, ``.editor-trash``,
+      ``.git`` …) and dependency/tooling directories (node_modules, etc.)
     - Well-known repo infrastructure files (README.md, AGENTS.md, CLAUDE.md, etc.)
     """
+    from .discovery import walk_files
+
     return sorted(
         p
-        for p in root.rglob("*.md")
+        for p in walk_files(root, "*.md")
         if not p.name.startswith("_")
         and p.name.lower() not in _SKIP_FILES
         and not _SKIP_DIRS.intersection(p.parts)
@@ -1207,7 +1210,7 @@ def export(
         # Walk up from source looking for export_folder in any _meta.yml
         for candidate in [source, *source.parents]:
             _meta_file = candidate / "_meta.yml"
-            if _meta_file.exists():
+            if _meta_file.is_file():
                 _meta = _yaml.safe_load(_meta_file.read_text())
                 if isinstance(_meta, dict) and _meta.get("export_folder"):
                     cfg_folder = _meta["export_folder"]

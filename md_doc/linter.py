@@ -27,6 +27,7 @@ from jinja2 import Environment, TemplateSyntaxError, meta
 
 from .config import _find_repo_root, load_config, load_merge_fields
 from .config_schema import validate_config
+from .discovery import walk_files
 from .renderer import _build_search_dirs, _MarkdownLoader, _strip_frontmatter
 
 _FIELD_RE = re.compile(r"\[\[(\w+)\]\]")
@@ -864,11 +865,8 @@ def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list
     # Lint template/theme fragments — different rule set (no frontmatter checks,
     # no undefined-variable checks; Jinja2 syntax + include resolution only).
     _TEMPLATE_DIRS = {"templates", "themes"}
-    _SKIP = {".git", ".venv", "node_modules"}
-    for tmpl_path in sorted(root.rglob("*.md")):
+    for tmpl_path in walk_files(root, "*.md"):
         if not any(part in _TEMPLATE_DIRS for part in tmpl_path.parts):
-            continue
-        if any(part in _SKIP for part in tmpl_path.parts):
             continue
         tmpl_issues = lint_template_file(tmpl_path, repo_root=repo_root)
         if tmpl_issues:
@@ -876,9 +874,7 @@ def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list
 
     # Also lint every _meta.yml in the tree for structural issues (extra '---'
     # separators, non-mapping top-level, invalid YAML).
-    for meta_path in sorted(root.rglob("_meta.yml")):
-        if any(part in {".git", ".venv", "node_modules"} for part in meta_path.parts):
-            continue
+    for meta_path in walk_files(root, "_meta.yml"):
         meta_issues = lint_meta_file(meta_path)
         if meta_issues:
             results[meta_path] = meta_issues

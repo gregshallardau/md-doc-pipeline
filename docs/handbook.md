@@ -6246,6 +6246,12 @@ md-doc build [ROOT] [options]
 Builds every document under `ROOT` (default: the current directory) to the formats named by its
 `outputs` config. A pre-flight lint runs first; lint errors abort the build.
 
+Build, lint and `register` never look inside hidden folders (any folder below `ROOT` whose name
+starts with `.`, such as the web editor's `.editor-history/` and `.editor-trash/`) or tooling
+folders (`node_modules`, `venv`, `build`, `dist`, `__pycache__`, `site-packages`). Files named
+`_*.md`, `README.md`, `AGENTS.md` and similar, and anything under `templates/` or `themes/`, are
+not built as documents.
+
 | Option | Description |
 |--------|-------------|
 | `-o, --output DIRECTORY` | Write outputs under this directory, mirroring the source tree. Wins over the `output_dir` config key. Default: next to each source file. |

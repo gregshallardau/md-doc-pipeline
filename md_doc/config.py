@@ -59,6 +59,8 @@ def is_boolish(value: Any) -> bool:
 
 def _load_yaml_file(path: Path) -> dict[str, Any]:
     """Load a YAML file, returning an empty dict on missing or parse error."""
+    if not path.is_file():  # missing, or a directory of the same name
+        return {}
     try:
         text = path.read_text(encoding="utf-8")
         data = yaml.safe_load(text)
@@ -122,7 +124,7 @@ def _find_repo_root(start: Path) -> Path:
     while True:
         if (current / ".git").exists() or (current / "pyproject.toml").exists():
             return current
-        if (current / "_meta.yml").exists():
+        if (current / "_meta.yml").is_file():
             topmost_meta = current  # keep climbing — we want the *highest* one
         parent = current.parent
         if parent == current:
