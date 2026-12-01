@@ -578,6 +578,56 @@ def _cover_bar_logo_size_mm(path: Path, band_mm: float) -> tuple[float, float]:
     return w_mm * scale, h_mm * scale
 
 
+def _cover_rule(theme: dict[str, Any], selector: str) -> dict[str, str]:
+    """Declarations of a theme cover rule (``theme["cover_css"]``), or {}."""
+    return dict((theme.get("cover_css") or {}).get(selector) or {})
+
+
+def _css_pt(value: str | None, default: float) -> float:
+    """An absolute CSS length in pt, or *default*."""
+    from ..docx_theme import _parse_pt
+
+    pt = _parse_pt(value) if value else None
+    return pt if pt is not None else default
+
+
+def _css_line_pt(value: str | None, size_pt: float, default_pt: float) -> float:
+    """A CSS line-height (number, %, ``normal`` or length) in pt for *size_pt* text."""
+    if not value:
+        return default_pt
+    value = value.strip().lower()
+    if value == "normal":
+        return size_pt * 1.2
+    try:
+        if value.endswith("%"):
+            return size_pt * float(value[:-1]) / 100
+        return size_pt * float(value)
+    except ValueError:
+        return _css_pt(value, default_pt)
+
+
+def _css_hex(value: str | None, default: str) -> str:
+    """A CSS colour as ``rrggbb`` (no ``#``), or *default*."""
+    from ..mermaid import css_color_to_hex
+
+    found = css_color_to_hex(value) if value else None
+    return found.lstrip("#").lower() if found else default.lstrip("#")
+
+
+def _css_bold(value: str | None, default: bool) -> bool:
+    if not value:
+        return default
+    value = value.strip().lower()
+    if value in ("bold", "bolder"):
+        return True
+    if value in ("normal", "lighter"):
+        return False
+    try:
+        return int(value) >= 600
+    except ValueError:
+        return default
+
+
 def _font_file(family: str | None) -> str | None:
     """Path of an installed font for *family* (first name in a CSS list), via fontconfig."""
     name = (family or "").split(",")[0].strip().strip("'\"")
@@ -3511,22 +3561,36 @@ def _add_docx_cover_page(
 
     # 7. Author / date metadata — bold body-coloured label + muted value, no
     #    colons (matches the PDF's "<strong>Prepared by</strong> {author}").
+    #    The theme's .cover-meta / .cover-meta strong rules win (as in the PDF);
+    #    the defaults are the PDF default theme's values.
+    meta_rule = _cover_rule(theme, ".cover-meta")
+    strong_rule = _cover_rule(theme, ".cover-meta strong")
+    meta_size = _css_pt(meta_rule.get("font-size"), 10.5)
+    meta_line_pt = _css_line_pt(meta_rule.get("line-height"), meta_size, meta_size * 1.8)
+    meta_text_color = _css_hex(meta_rule.get("color"), meta_value_color)
+    # <strong> inherits the .cover-meta colour unless its own rule sets one.
+    strong_default = meta_label_color if not meta_rule else meta_text_color
+    meta_strong_color = _css_hex(strong_rule.get("color"), strong_default)
+    meta_strong_bold = _css_bold(strong_rule.get("font-weight"), True)
+    if text_on_bar:
+        meta_text_color = meta_strong_color = "ffffff"
+
     def _meta_line(bold_label: str, value: str) -> None:
         mp = _cover_para(0, 0)
-        mp.paragraph_format.line_spacing = Pt(10.5 * 1.8)
+        mp.paragraph_format.line_spacing = Pt(meta_line_pt)
         if bold_label:
             lbl = mp.add_run(f"{bold_label} ")
-            lbl.bold = True
-            lbl.font.size = Pt(10.5)
+            lbl.bold = meta_strong_bold
+            lbl.font.size = Pt(meta_size)
             if font_body:
                 _apply_font_name(lbl.font, font_body)
-            lr, lg, lb = _hex_to_rgb(meta_label_color)
+            lr, lg, lb = _hex_to_rgb(meta_strong_color)
             lbl.font.color.rgb = RGBColor(lr, lg, lb)
         val = mp.add_run(value)
-        val.font.size = Pt(10.5)
+        val.font.size = Pt(meta_size)
         if font_body:
             _apply_font_name(val.font, font_body)
-        vr, vg, vb = _hex_to_rgb(meta_value_color)
+        vr, vg, vb = _hex_to_rgb(meta_text_color)
         val.font.color.rgb = RGBColor(vr, vg, vb)
 
     # Optional version line (PDF: .cover-version) — italic muted text.
@@ -3588,47 +3652,68 @@ def _add_docx_cover_page(
         fp.alignment = para_align
         pPr = fp._p.get_or_add_pPr()
         framePr = OxmlElement("w:framePr")
-        frame_w_mm = max(10.0, page_w_mm - 28.0 - 20.0)
-        frame_top_mm = max(0.0, page_h_mm - 14.0 - 9.4)  # ≈ rule + padding + one 8pt line
-        # PDF: the footer inherits the body line-height at its 8pt size.
-        line_pt = 8 * float(theme.get("line_height_body") or 1.65)
+        # The theme's .cover-footer rule wins (as in the PDF); the defaults are
+        # the PDF default theme's values.
+        rule = _cover_rule(theme, ".cover-footer")
+        size_pt = _css_pt(rule.get("font-size"), 8.0)
+        left_mm = _css_pt(rule.get("left"), 28.0 * 72 / 25.4) * 25.4 / 72
+        right_mm = _css_pt(rule.get("right"), 20.0 * 72 / 25.4) * 25.4 / 72
+        bottom_mm = _css_pt(rule.get("bottom"), 14.0 * 72 / 25.4) * 25.4 / 72
+        padding_pt = _css_pt(rule.get("padding-top"), 4.0 * 72 / 25.4) if show_footer_line else 0.0
+        border = rule.get("border-top", "1pt solid #d5d8dc") if show_footer_line else "none"
+        border_pt = 0.0 if "none" in border else _css_pt(border, 1.0)
+        border_color = next(
+            (
+                _css_hex(token, "")
+                for token in border.split()
+                if token not in ("solid", "dashed", "dotted", "double") and _css_hex(token, "")
+            ),
+            "d5d8dc",
+        )
+        footer_font = (rule.get("font-family") or "").split(",")[0].strip().strip(
+            "'\""
+        ) or font_body
+        # PDF: the footer inherits the body line-height unless the rule sets one.
+        line_pt = _css_line_pt(
+            rule.get("line-height"), size_pt, size_pt * float(theme.get("line_height_body") or 1.65)
+        )
         band_footer = footer_band_geometry(config, bar_bot_h)
         if band_footer:
-            bottom_gap, footer_height = band_footer
-            frame_top_mm = page_h_mm - bottom_gap - footer_height
-            fp.paragraph_format.space_before = Pt(0)
-            fp.paragraph_format.space_after = Pt(0)
-            line_pt = 8 * 1.65  # footer_band_geometry's line height
+            bottom_mm = band_footer[0]
+            line_pt = 8 * 1.65  # the PDF sets this line-height inside the band
+        fp.paragraph_format.space_before = Pt(0)
+        fp.paragraph_format.space_after = Pt(0)
         fp.paragraph_format.line_spacing = Pt(line_pt)
-        line_mm = line_pt * 25.4 / 72
+        frame_w_mm = max(10.0, page_w_mm - left_mm - right_mm)
         lines = _wrapped_line_count(
-            re.sub(r"\s+", " ", str(footer_text)), font_body, 8.0, frame_w_mm
+            re.sub(r"\s+", " ", str(footer_text)), footer_font, size_pt, frame_w_mm
         )
-        frame_top_mm = max(0.0, frame_top_mm - (lines - 1) * line_mm)
+        box_pt = border_pt + padding_pt + lines * line_pt
+        frame_top_mm = max(0.0, page_h_mm - bottom_mm - box_pt * 25.4 / 72)
         framePr.set(qn("w:w"), str(round(frame_w_mm * _TWIPS_PER_MM)))
         framePr.set(qn("w:h"), "0")
         framePr.set(qn("w:hRule"), "auto")
         framePr.set(qn("w:wrap"), "around")
         framePr.set(qn("w:hAnchor"), "page")
-        framePr.set(qn("w:x"), str(round(28.0 * _TWIPS_PER_MM)))
+        framePr.set(qn("w:x"), str(round(left_mm * _TWIPS_PER_MM)))
         framePr.set(qn("w:vAnchor"), "page")
         framePr.set(qn("w:y"), str(round(frame_top_mm * _TWIPS_PER_MM)))
         pPr.append(framePr)
-        if show_footer_line:
-            # Thin top rule above the footer text (PDF: 1pt #d5d8dc, 4mm padding).
+        if border_pt > 0:
+            # Top rule above the footer text, padding-top below it.
             pBdr = OxmlElement("w:pBdr")
             top = OxmlElement("w:top")
             top.set(qn("w:val"), "single")
-            top.set(qn("w:sz"), "8")  # 1pt
-            top.set(qn("w:space"), "8")  # ~4pt padding above text
-            top.set(qn("w:color"), "D5D8DC")
+            top.set(qn("w:sz"), str(max(2, min(96, round(border_pt * 8)))))
+            top.set(qn("w:space"), str(max(0, min(31, round(padding_pt)))))
+            top.set(qn("w:color"), border_color.upper())
             pBdr.append(top)
             pPr.append(pBdr)
         run = fp.add_run(re.sub(r"\s+", " ", footer_text))
-        run.font.size = Pt(8)
-        if font_body:
-            _apply_font_name(run.font, font_body)
-        col = config.get("cover_footer_color") or "#7f8c9a"  # PDF .cover-footer colour
+        run.font.size = Pt(size_pt)
+        if footer_font:
+            _apply_font_name(run.font, footer_font)
+        col = config.get("cover_footer_color") or _css_hex(rule.get("color"), "7f8c9a")
         r, g, b = _hex_to_rgb(str(col))
         run.font.color.rgb = RGBColor(r, g, b)
 

@@ -636,6 +636,16 @@ def _do_parse(css_path: Path) -> dict[str, Any]:
     _parse_form_css(theme, blocks, _first_color)
     _parse_paragraph_rules(theme, blocks, _first_font, _first_color)
 
+    # Cover rules the Word cover reads (raw declarations; the cover builder
+    # falls back to the PDF default theme's values for anything unset).
+    cover_css = {
+        sel: dict(blocks[sel])
+        for sel in (".cover-meta", ".cover-meta strong", ".cover-footer")
+        if sel in blocks
+    }
+    if cover_css:
+        theme["cover_css"] = cover_css
+
     # Page footnotes — .md-footnote sets the Word footnote text style.
     note_props = blocks.get(".md-footnote", {})
     if "font-family" in note_props:

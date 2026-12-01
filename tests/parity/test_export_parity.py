@@ -427,3 +427,100 @@ def test_rendered_cover_bar_logo_and_band_footer(tmp_path, logo_px):
             1.5,
             f"Cover footer {word}",
         )
+
+
+def _char_style(pdf: Path, word: str) -> tuple[float, tuple]:
+    """(font size pt, fill colour) of the first character of *word* on page 1."""
+    with pdfplumber.open(pdf) as document:
+        page = document.pages[0]
+        for candidate in page.extract_words(extra_attrs=["size", "non_stroking_color"]):
+            if candidate["text"] == word:
+                colour = tuple(round(float(c), 2) for c in candidate["non_stroking_color"] or ())
+                return round(float(candidate["size"]), 1), colour
+    raise AssertionError(f"{word!r} not found on the cover")
+
+
+THEMED_COVER_CSS = """
+.cover-meta { font-size: 13pt; color: #8a5a00; line-height: 2.2; }
+.cover-meta strong { color: #7a0000; font-weight: 700; }
+.cover-footer { font-size: 10pt; color: #225522; left: 40mm; right: 35mm; bottom: 22mm;
+  border-top: 2pt solid #aa0000; padding-top: 3mm; }
+"""
+
+
+@pytest.mark.parametrize("band", [False, True])
+def test_rendered_cover_theme_meta_and_footer(tmp_path, band):
+    """A theme's .cover-meta / .cover-footer rules reach Word as well as the PDF."""
+    from md_doc.theme import generate_default_theme
+
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    assert soffice, "Enabled cover parity requires LibreOffice"
+    artifacts = (
+        Path(os.environ.get("MD_DOC_PARITY_ARTIFACTS", str(tmp_path / "artifacts")))
+        / f"cover-themed-meta-footer{'-band' if band else ''}"
+    )
+    artifacts.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "_theme.css").write_text(
+        generate_default_theme().replace("Segoe UI", "DejaVu Sans") + THEMED_COVER_CSS
+    )
+    document = tmp_path / "cover.md"
+    document.write_text("# COVER TITLE\n\nBODYANCHOR\n")
+    config = {
+        "title": "COVER TITLE",
+        "author": "Fixture Author",
+        "date": "2026-01-01",
+        "cover_page": True,
+        "cover_footer_text": FOOTER_TEXT,
+    }
+    if band:
+        config.update(
+            {
+                "cover_bar_position": "both",
+                "cover_bar_bottom_height": "40mm",
+                "cover_footer_color": "#ffffff",
+            }
+        )
+    build_pdf(
+        document.read_text(),
+        config,
+        artifacts / "native.pdf",
+        doc_path=document,
+        repo_root=tmp_path,
+    )
+    build_docx(
+        document.read_text(), config, artifacts / "word.docx", doc_path=document, repo_root=tmp_path
+    )
+    process = subprocess.run(
+        [
+            soffice,
+            f"-env:UserInstallation={(tmp_path / 'office').as_uri()}",
+            "--headless",
+            "--convert-to",
+            "pdf:writer_pdf_Export",
+            "--outdir",
+            str(artifacts),
+            str(artifacts / "word.docx"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    (artifacts / "office.log").write_text(process.stdout + process.stderr)
+    assert process.returncode == 0 and (artifacts / "word.pdf").is_file()
+    pdf_pages, pdf_images = inspect(artifacts / "native.pdf")
+    word_pages, word_images = inspect(artifacts / "word.pdf")
+    (artifacts / "measurements.json").write_text(
+        json.dumps({"pdf": pdf_pages, "word": word_pages}, indent=2)
+    )
+    diagnostics(artifacts, pdf_images, word_images)
+
+    for word in ("Prepared", "Author", "Date", "2026-01-01", "Fixture", "FOOTEREND"):
+        assert _char_style(artifacts / "word.pdf", word) == _char_style(
+            artifacts / "native.pdf", word
+        ), f"Cover {word}: size/colour differ"
+        near(
+            word_pages[0]["words_mm"][word][:2],
+            pdf_pages[0]["words_mm"][word][:2],
+            1.5,
+            f"Cover {word}",
+        )

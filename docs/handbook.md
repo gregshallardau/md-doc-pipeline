@@ -4722,7 +4722,8 @@ Word output is built with python-docx, not a browser, so it reads a defined subs
   (and `blockquote p`), `hr`, `li` (also `ul li`, `ol li`), `table`, `th`, `td`,
   `tr:nth-child(even) td`, `tr:last-child td`, `label`, text inputs, `textarea`, `select`,
   single-class `display: flex` rows, `p.class` paragraph styles and `p + p` (both also under
-  `.report-body`), `.md-footnote`, and `@page`. Other descendant chains such as
+  `.report-body`), `.md-footnote`, the cover's `.cover-meta`, `.cover-meta strong` and
+  `.cover-footer`, and `@page`. Other descendant chains such as
   `.report-body td` are PDF-only.
 - **Properties:** fonts and sizes, heading colours and sizes, the table font
   (`table`/`td { font-family }`), table header colours, cell padding and borders, zebra and
@@ -4741,6 +4742,12 @@ Word output is built with python-docx, not a browser, so it reads a defined subs
   `@top-right` box draws the same rule across the Word header, its `margin-bottom` above the
   text. The rule above the Word footer follows the `border-top` of the `@bottom-*` boxes; a
   theme with footer boxes but no `border-top` gets no rule.
+- **Cover "Prepared by" block and footer.** `.cover-meta` gives the metadata lines' `font-size`,
+  `color` and `line-height`; `.cover-meta strong` the label's `color` and `font-weight` (it
+  inherits the `.cover-meta` colour when unset). `.cover-footer` gives the footer's
+  `font-size`, `font-family`, `color`, `line-height`, `left`, `right`, `bottom`, `border-top`
+  and `padding-top`; `cover_footer_color` still wins over its colour. A footer that wraps grows
+  upward from `bottom` in both formats.
 
 Cell and list spacing example, applied to both formats:
 
@@ -4874,9 +4881,10 @@ run does not label samples pass or fail; it is a review aid.
   `col-widths`) are clamped to the text width in Word.
 - **Class-based styles** other than `p.class` paragraph styles (for example `.section-note`)
   are not translated to Word.
-- **Cover styling.** The Word cover follows the cover config keys and the theme's heading
-  colours; it does not read the theme's `.cover-*` CSS, so fonts, sizes and the label style can
-  differ from a custom PDF cover.
+- **Cover styling.** The Word cover follows the cover config keys, the theme's heading colours,
+  and the theme's `.cover-meta`, `.cover-meta strong` and `.cover-footer` rules (see
+  [What Word reads](#themes-what-word-reads)). Other `.cover-*` rules (label, title, subtitle, version) are not
+  read, so their fonts and sizes can differ from a custom PDF cover.
 - **Footnote content** in Word keeps bold, italic, code and line breaks; links become plain text.
 - **Renderer artifacts.** LibreOffice keeps heading space-before at automatic page breaks (Word
   and the PDF drop it); this shows up only when checking with LibreOffice.
