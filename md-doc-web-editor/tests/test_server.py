@@ -289,3 +289,22 @@ def test_dotx_build_is_served_with_the_template_media_type(tmp_path, monkeypatch
     token = client.post("/api/build", json={"path": "doc.md", "format": "dotx"}).json()["token"]
     response = client.get(f"/api/build/{token}")
     assert response.headers["content-type"].endswith("wordprocessingml.template")
+
+
+def test_workspace_pdf_previews_inline_and_downloads_on_request(tmp_path):
+    """The file tree previews PDFs in the pane; the download button asks for an attachment."""
+    (tmp_path / "report.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+    (tmp_path / "report.docx").write_bytes(b"PK\x03\x04")
+    with TestClient(create_app(tmp_path)) as client:
+        inline = client.get("/api/asset", params={"path": "report.pdf"})
+        assert inline.headers["content-disposition"].startswith("inline")
+        attached = client.get("/api/asset", params={"path": "report.pdf", "download": "true"})
+        assert attached.headers["content-disposition"].startswith("attachment")
+        # Word bytes are fetched by the in-pane renderer regardless of disposition.
+        assert client.get("/api/asset", params={"path": "report.docx"}).content == b"PK\x03\x04"
+
+
+def test_word_preview_library_is_served_locally(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        for name in ("jszip.min.js", "docx-preview.min.js"):
+            assert client.get(f"/static/vendor/docx-preview-0.4.1/{name}").status_code == 200

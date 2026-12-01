@@ -300,7 +300,7 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     # ── Read / write files ───────────────────────────────────────────────────
 
     @app.get("/api/asset")
-    def read_asset(path: str):
+    def read_asset(path: str, download: bool = False):
         import mimetypes
 
         full = _safe_path(path)
@@ -313,8 +313,11 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
             filename=full.name,
             content_disposition_type=(
                 "inline"
-                if media == "application/pdf"
-                or (media.startswith("image/") and media != "image/svg+xml")
+                if not download
+                and (
+                    media == "application/pdf"
+                    or (media.startswith("image/") and media != "image/svg+xml")
+                )
                 else "attachment"
             ),
         )

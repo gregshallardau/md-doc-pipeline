@@ -62,6 +62,8 @@ file beside it (the SHA-256 of every file is in `vendor/manifest.json`):
 | Monaco Editor | 0.52.2 | MIT | `vendor/monaco-editor-0.52.2/LICENSE` |
 | marked | 17.0.5 | MIT | `vendor/marked-17.0.5/LICENSE.md` |
 | PDF.js | 6.4.299 | Apache-2.0 | `vendor/pdfjs-6.4.299/LICENSE` |
+| docx-preview | 0.4.1 | Apache-2.0 | `vendor/docx-preview-0.4.1/LICENSE-docx-preview` |
+| JSZip | 3.10.2 | MIT (dual MIT / GPL-3.0-or-later; used under MIT) | `vendor/docx-preview-0.4.1/LICENSE-jszip.md` |
 
 ## Everything else
 
