@@ -1257,7 +1257,7 @@ def _build_html(
             ".cover-text-on-bar .cover-label, .cover-text-on-bar .cover-title, .cover-text-on-bar .cover-meta, .cover-text-on-bar .cover-meta strong { color: white; }\n"
             ".cover-text-on-bar .cover-divider { border-top-color: white; }\n"
             ".cover-logo { display: inline-block; max-width: 50mm; max-height: 20mm; margin: 0 0 4mm; }\n"
-            ".cover-bar-logo { position: absolute; right: 30mm; top: 50%; transform: translateY(-50%); max-height: 70%; max-width: 50mm; }\n"
+            ".cover-bar-logo { position: absolute; right: 30mm; top: 50%; transform: translateY(-50%); max-height: 70%; max-width: 50mm; margin: 0; }\n"
             ".cover-bar-bottom { position: absolute; bottom: 0; left: 0; }\n"
             f".cover {{ width: {page_size_mm[0]}mm; height: {page_size_mm[1]}mm; }}\n"
             ".cover-align-right { text-align: right; }\n"

@@ -29,6 +29,7 @@ import datetime
 import logging
 import re
 import shutil
+import subprocess
 import zipfile
 from contextvars import ContextVar
 from html import escape, unescape
@@ -557,6 +558,75 @@ def _logo_height_mm(path: Path, cap_mm: float, forced_mm: float | None = None) -
         return min(intrinsic_mm, cap_mm)
     except Exception:
         return cap_mm
+
+
+def _cover_bar_logo_size_mm(path: Path, band_mm: float) -> tuple[float, float]:
+    """(width, height) in mm of the logo inside the bottom cover band.
+
+    Same rule as the PDF's ``.cover-bar-logo { max-height: 70%; max-width: 50mm }``:
+    intrinsic size at 96dpi, scaled down (never up) to fit both limits.
+    """
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            w_mm, h_mm = im.width / 96 * 25.4, im.height / 96 * 25.4
+    except Exception:
+        side = min(band_mm * 0.7, 50.0)
+        return side, side
+    scale = min(1.0, band_mm * 0.7 / h_mm, 50.0 / w_mm)
+    return w_mm * scale, h_mm * scale
+
+
+def _font_file(family: str | None) -> str | None:
+    """Path of an installed font for *family* (first name in a CSS list), via fontconfig."""
+    name = (family or "").split(",")[0].strip().strip("'\"")
+    if not name or not shutil.which("fc-match"):
+        return None
+    try:
+        result = subprocess.run(
+            ["fc-match", "-f", "%{family}\n%{file}", name],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found_family, _, path = result.stdout.partition("\n")
+    # fc-match always answers; only trust it when it found the family asked for.
+    if name.lower() not in found_family.lower():
+        return None
+    return path.strip() or None
+
+
+def _wrapped_line_count(text: str, family: str | None, size_pt: float, width_mm: float) -> int:
+    """Lines *text* wraps to at *size_pt* in a box *width_mm* wide.
+
+    Measured with the real font when fontconfig can find it, otherwise with an
+    average sans-serif glyph width (0.5em).
+    """
+    width_pt = width_mm * 72 / 25.4
+    measure: Any = None
+    path = _font_file(family)
+    if path:
+        try:
+            from PIL import ImageFont
+
+            font = ImageFont.truetype(path, 100)
+            measure = lambda s: font.getlength(s) * size_pt / 100  # noqa: E731
+        except Exception:
+            measure = None
+    if measure is None:
+        measure = lambda s: len(s) * size_pt * 0.5  # noqa: E731
+    lines, current = 1, ""
+    for word in text.split():
+        trial = f"{current} {word}" if current else word
+        if current and measure(trial) > width_pt:
+            lines += 1
+            current = word
+        else:
+            current = trial
+    return lines
 
 
 def _parse_mm_cfg(value: Any) -> float | None:
@@ -3493,21 +3563,26 @@ def _add_docx_cover_page(
         _anchor_cover_picture(shape, 0, page_h_mm - bar_bot_h, z_order=2)
         if bar_logo_path:
             try:
-                logo_h = _logo_height_mm(bar_logo_path, min(bar_bot_h * 0.7, 8.0))
-                logo = paragraph.add_run().add_picture(str(bar_logo_path), height=Mm(logo_h))
+                logo_w, logo_h = _cover_bar_logo_size_mm(bar_logo_path, bar_bot_h)
+                logo = paragraph.add_run().add_picture(
+                    str(bar_logo_path), width=Mm(logo_w), height=Mm(logo_h)
+                )
                 _anchor_cover_picture(
                     logo,
-                    page_w_mm - 30 - logo.width / 36000,
+                    page_w_mm - 30 - logo_w,
                     page_h_mm - bar_bot_h + (bar_bot_h - logo_h) / 2,
                     z_order=3,
                 )
             except Exception as exc:
                 logger.warning("docx cover bar logo embed failed: %s", exc)
 
-    # 9. Footer (confidentiality notice) — a text frame positioned so its text
-    #    sits ~14mm from the physical page bottom, spanning the PDF cover
-    #    footer's 28mm→(width−20mm) span, with an optional thin top rule
+    # 9. Footer (confidentiality notice) — a text frame whose last line sits
+    #    ~14mm from the physical page bottom, spanning the PDF cover footer's
+    #    28mm→(width−20mm) span, with an optional thin top rule
     #    (PDF: .cover-footer { bottom: 14mm; border-top: 1pt #d5d8dc; 8pt }).
+    #    The PDF pins the footer by its bottom edge, so a long footer that
+    #    wraps grows upward. Word places a frame by its top, so raise the frame
+    #    by the height of every line after the first.
     if show_footer and footer_text:
         fp = doc.add_paragraph()
         fp.alignment = para_align
@@ -3515,13 +3590,21 @@ def _add_docx_cover_page(
         framePr = OxmlElement("w:framePr")
         frame_w_mm = max(10.0, page_w_mm - 28.0 - 20.0)
         frame_top_mm = max(0.0, page_h_mm - 14.0 - 9.4)  # ≈ rule + padding + one 8pt line
+        # PDF: the footer inherits the body line-height at its 8pt size.
+        line_pt = 8 * float(theme.get("line_height_body") or 1.65)
         band_footer = footer_band_geometry(config, bar_bot_h)
         if band_footer:
             bottom_gap, footer_height = band_footer
             frame_top_mm = page_h_mm - bottom_gap - footer_height
             fp.paragraph_format.space_before = Pt(0)
             fp.paragraph_format.space_after = Pt(0)
-            fp.paragraph_format.line_spacing = Pt(8 * 1.65)
+            line_pt = 8 * 1.65  # footer_band_geometry's line height
+        fp.paragraph_format.line_spacing = Pt(line_pt)
+        line_mm = line_pt * 25.4 / 72
+        lines = _wrapped_line_count(
+            re.sub(r"\s+", " ", str(footer_text)), font_body, 8.0, frame_w_mm
+        )
+        frame_top_mm = max(0.0, frame_top_mm - (lines - 1) * line_mm)
         framePr.set(qn("w:w"), str(round(frame_w_mm * _TWIPS_PER_MM)))
         framePr.set(qn("w:h"), "0")
         framePr.set(qn("w:hRule"), "auto")
