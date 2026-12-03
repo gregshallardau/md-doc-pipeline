@@ -97,6 +97,15 @@ Every user-facing feature must be documented before it ships. Where things live:
 | Troubleshooting, Python API | `docs/handbook.md#troubleshooting`, `docs/handbook.md#python-api` |
 | Agent-assisted authoring | `docs/handbook.md` |
 | Workspace setup and theme maintenance | `docs/handbook.md#workspace-setup`, `docs/theme_upgrade.md` |
+| Agent skills pack (task recipes) | `.agents/skills/*/SKILL.md` (hand-written); `references/` generated |
+
+`.agents/skills/` splits the handbook into task-sized Agent Skills. The `SKILL.md` recipes are
+written by hand; every `references/*.md` file is generated from `docs/handbook.md` and
+`docs/theme_upgrade.md` by `tools/build_skills.py` — never edit those directly. After changing
+the handbook run `uv run python tools/build_skills.py`; a new top-level handbook section must
+also be added to `PACK` in that script. `tests/test_skills_pack.py` fails when the references are
+stale, a handbook line is in no skill, or a recipe links to a missing file. Update a recipe when a
+feature changes the workflow it describes.
 
 `tests/test_docs_coverage.py` fails when a config key, CLI command or option, or `--mddoc-*`
 property is undocumented, when a guide is not linked from the README, or when a relative link in
@@ -231,8 +240,8 @@ heading titles that slide instead of splitting to another. Overlong slides shrin
 
 `background=#hex` works on any directive; dark fills flip text to white automatically.
 Unknown layout names degrade to the default content layout with a warning.
-`docs/handbook.md#slides` holds a ready-made LLM prompt that converts raw content
-into a valid deck file in this schema.
+`.agents/skills/md-doc-slides/SKILL.md` is a ready-made agent recipe that converts raw
+content into a valid deck file in this schema.
 
 **Per-section alignment in Markdown (docx/dotx):**
 

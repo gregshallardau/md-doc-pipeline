@@ -9,7 +9,9 @@ document_type: Reference handbook
 One guide for people and agents: authoring documents, forms, templates and slide decks,
 plus the complete configuration, theme and command references. Paste this **entire file**
 into an agent with your draft; no separate authoring prompt is needed. For reading, use
-the contents below to jump to the task you are working on.
+the contents below to jump to the task you are working on. Agents that support skills can
+load the [agent skills pack](../.agents/skills/README.md) instead: this handbook split into
+task recipes, each with only the sections it needs.
 
 ## Using this handbook with a draft
 
@@ -4343,9 +4345,9 @@ through it, but decks read best when they're **written as decks** — short
 bullets, one idea per slide, and the layout directives below. A complete
 worked example lives at `examples/blueshift/decks/quarterly-review.md`.
 
-> **Authoring with an LLM?** `docs/llm-deck-prompt.md` contains a ready-made
-> prompt: give any LLM that prompt plus your raw content and it produces a
-> valid deck file in this schema.
+> **Authoring with an LLM?** The `md-doc-slides` agent skill
+> (`.agents/skills/md-doc-slides/SKILL.md`) is a ready-made recipe: give an agent
+> that recipe plus your raw content and it produces a valid deck file in this schema.
 
 <a id="slides-setup"></a>
 
