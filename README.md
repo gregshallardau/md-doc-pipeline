@@ -150,7 +150,10 @@ All `_` prefixed files (`_meta.yml`, `_theme.css`, `_merge_fields.yml`) are pipe
 **Author a draft with an agent:** paste the entire [handbook](docs/handbook.md)
 into your agent with your draft and the output you want. It includes the rules for documents,
 forms, Word templates and decks in one file; project config is optional. Save the returned
-Markdown in your project folder, then lint and build it.
+Markdown in your project folder, then lint and build it. Agents with skills support can use
+the [agent skills pack](.agents/skills/README.md) instead: the same handbook split into task
+recipes (workspaces, authoring, editing, charts and diagrams, forms and templates, slides,
+theming) that load only the part a task needs.
 
 ### 1. Set up your first project
 
@@ -447,6 +450,26 @@ Read it directly or paste the entire file into an agent with your draft.
 
 Workspace setup is covered in the handbook. Theme maintenance has its own
 [theme upgrade guide](docs/theme_upgrade.md).
+
+### Agent skills pack
+
+[`.agents/skills/`](.agents/skills/README.md) holds seven [Agent Skills](https://agentskills.io)
+built from the handbook — `md-doc-workspace`, `md-doc-authoring`, `md-doc-editing`,
+`md-doc-charts-diagrams`, `md-doc-forms-templates`, `md-doc-slides` and `md-doc-theming`. Each is
+a short recipe plus the handbook sections it needs. They follow the open Agent Skills format
+(plain Markdown with `name`/`description` frontmatter), so any agent that supports skills can use
+them: agents that read the shared `.agents/skills/` folder pick them up in this repository, and
+for any other agent or folder, link them into that agent's skills folder:
+
+```bash
+uv run python tools/build_skills.py --install ~/.codex/skills
+```
+
+Agents without skills support can be pointed at a `SKILL.md` directly. See
+[the pack's README](.agents/skills/README.md) for details.
+
+The `references/` files are generated: edit the handbook, then run
+`uv run python tools/build_skills.py` (a test fails while they are stale).
 
 The documentation is also buildable through the pipeline:
 
