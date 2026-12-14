@@ -2899,6 +2899,120 @@
     };
     return button;
   }
+  function exportWorkspace() {
+    const body = el("div");
+    body.append(
+      el(
+        "p",
+        null,
+        "Build every Markdown document in this workspace from the files saved on disk and download a ZIP of all outputs. Unsaved edits in the editor are not included.",
+      ),
+    );
+    const select = el("select", "input");
+    for (const [value, label] of [
+      ["", "Per-document config (default)"],
+      ["pdf", "PDF only"],
+      ["docx", "Word only"],
+      ["dotx", "Word templates only"],
+      ["pptx", "PowerPoint only"],
+      ["all", "Every format"],
+    ]) {
+      const option = el("option", null, label);
+      option.value = value;
+      select.append(option);
+    }
+    body.append(el("label", null, "Output formats"));
+    body.append(select);
+    dialog("Export workspace", body, [
+      {
+        label: "Start export",
+        primary: true,
+        run: () => startWorkspaceExport(select.value),
+      },
+    ]);
+  }
+  async function startWorkspaceExport(format) {
+    let job;
+    try {
+      job = await api("/api/workspace/export", {
+        method: "POST",
+        body: JSON.stringify({ format }),
+      });
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    }
+    const body = $("dialog-body");
+    const actions = $("dialog-actions");
+    const render = (data) => {
+      const total = data.total || 0;
+      const done = data.done || 0;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      body.replaceChildren();
+      body.append(el("p", null, "Building the workspace…"));
+      const bar = el("div", "progress");
+      const fill = el("div", "progress-fill");
+      fill.style.width = pct + "%";
+      bar.append(fill);
+      body.append(bar);
+      body.append(
+        el(
+          "p",
+          "progress-label",
+          total ? done + " / " + total + " documents" : "Counting documents…",
+        ),
+      );
+    };
+    render(job);
+    actions.replaceChildren();
+    const finish = (node) => {
+      actions.append(node);
+    };
+    const tick = async () => {
+      let data;
+      try {
+        data = await api("/api/workspace/export/" + job.job_id);
+      } catch {
+        return;
+      }
+      if (data.state === "succeeded") {
+        clearInterval(timer);
+        toast("Workspace export ready: " + data.filename);
+        body.replaceChildren();
+        body.append(el("p", null, "Export complete — " + data.filename));
+        const download = () => {
+          const link = el("a");
+          link.href =
+            workspaceUrl("/api/workspace/export/" + job.job_id + "/download");
+          link.download = data.filename;
+          document.body.append(link);
+          link.click();
+          link.remove();
+        };
+        const again = el("button", "button", "Download again");
+        again.type = "button";
+        again.onclick = download;
+        const close = el("button", "button primary", "Done");
+        close.type = "button";
+        close.onclick = () => $("form-dialog").close();
+        finish(again);
+        finish(close);
+        download();
+      } else if (data.state === "failed") {
+        clearInterval(timer);
+        body.replaceChildren();
+        body.append(el("p", "progress-error", data.error || "Export failed"));
+        const close = el("button", "button primary", "Close");
+        close.type = "button";
+        close.onclick = () => $("form-dialog").close();
+        finish(close);
+      } else {
+        render(data);
+      }
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+  }
   function exportMenu() {
     const body = el("div");
     body.append(
@@ -3789,6 +3903,7 @@
     },
     help,
     export: exportMenu,
+    "export-workspace": exportWorkspace,
     new: () => newDocumentMenu(),
     import: () => chooseImportFiles((files) => importFiles(files)),
     "import-insert": () => chooseImportFiles(importIntoDocument),
@@ -3943,6 +4058,7 @@
       ["Import documents", "import", ""],
       ["Import into this document", "import-insert", ""],
       ["Export document", "export", ""],
+      ["Export workspace", "export-workspace", ""],
       ["Change layout", "layout", ""],
       ["Refresh preview", "refresh-preview", ""],
       ["Pop out preview", "popout-preview", ""],

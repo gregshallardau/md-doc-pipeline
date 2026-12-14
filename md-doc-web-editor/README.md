@@ -125,6 +125,8 @@ Commits use staged content and preserve unstaged edits and staged files outside 
 
 Export uses the current editing snapshot, including unsaved dependency buffers. Downloading the displayed PDF reuses that exact immutable artifact. Save remains separate.
 
+**Export workspace** builds every Markdown document in the workspace (or the folder the workspace is opened at) from the files **saved on disk** and downloads a ZIP of all outputs, preserving the source tree layout. The dialog lets you keep each document's configured output formats or force one (PDF, DOCX, DOTX, PPTX, or every format). A progress bar tracks how many documents have been built. Unsaved editor edits are not included — save first if you want them in the archive.
+
 PDF has an authoritative visual preview. DOCX and DOTX use the Word theme and native pipeline builders; PPTX uses the slide builder. These formats are downloadable and do not claim exact browser/Word/PowerPoint layout equivalence. No Office conversion service is required.
 
 ## Local operation and limits

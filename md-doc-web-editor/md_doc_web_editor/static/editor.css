@@ -2430,3 +2430,30 @@ kbd {
 .pdf-thumbnails:not([hidden]) ~ .docx-preview {
   left: 115px;
 }
+
+/* ── Workspace export progress ──────────────────────────────────────────── */
+.progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  margin: 14px 0 6px;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.progress-label {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+}
+.progress-error {
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--danger);
+}

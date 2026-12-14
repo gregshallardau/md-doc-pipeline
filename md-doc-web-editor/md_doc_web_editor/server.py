@@ -21,6 +21,8 @@ import re
 import os
 import shutil
 import asyncio
+import zipfile
+from collections import deque
 from contextlib import asynccontextmanager
 import secrets
 import sys
@@ -85,6 +87,11 @@ class BuildRequest(BaseModel):
     format: str = "pdf"
 
 
+class WorkspaceExportRequest(BaseModel):
+    path: str = ""  # folder inside the workspace; empty = workspace root
+    format: str = ""  # "" = per-document config, else pdf|docx|dotx|pptx|all
+
+
 def create_app(workspace: Path | None = None, *, project: Path | None = None) -> FastAPI:
     """Build a FastAPI app.
 
@@ -135,6 +142,7 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
         async def sweep() -> None:
             while True:
                 prune_builds()
+                prune_ws_exports()
                 if hasattr(app.state, "studio"):
                     await app.state.studio.prune_sessions()
                 for child in getattr(app.state, "workspace_apps", {}).values():
@@ -706,6 +714,140 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
             media_type=media,
             filename=entry["filename"],
             content_disposition_type="inline" if entry["format"] == "pdf" else "attachment",
+        )
+
+    # ── Workspace export (builds the whole tree, returns a ZIP) ────────────────
+
+    # Every CLI line that names a processed document contains "→" (the
+    # dry-run listing and the per-document result lines), so counting them
+    # gives real progress without parsing timing output.
+    _DOC_LINE_MARKER = "\u2192"
+    ws_exports: dict[str, dict[str, Any]] = {}
+
+    def prune_ws_exports() -> None:
+        for job_id, job in list(ws_exports.items()):
+            if job["expires_at"] and job["expires_at"] < time.time():
+                ws_exports.pop(job_id, None)
+                shutil.rmtree(build_root / job_id, ignore_errors=True)
+
+    def _run_workspace_export(job_id: str, root: Path, fmt: str, tmp_dir: Path) -> None:
+        job = ws_exports[job_id]
+        try:
+            base = [sys.executable, "-m", "md_doc", "build", str(root), "--no-lint"]
+            fmt_args = ["--format", fmt] if fmt else []
+            dry = subprocess.run(
+                base + fmt_args + ["--dry-run"],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if dry.returncode != 0:
+                raise RuntimeError(
+                    (dry.stderr or dry.stdout or "").strip()[-500:] or "dry run failed"
+                )
+            total = sum(1 for line in (dry.stdout or "").splitlines() if _DOC_LINE_MARKER in line)
+            if total == 0:
+                raise RuntimeError("No Markdown documents found to build")
+            job["total"] = total
+            job["state"] = "running"
+            proc = subprocess.Popen(
+                base + ["-j", "4", "--output", str(tmp_dir)] + fmt_args,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            tail: deque[str] = deque(maxlen=40)
+            for line in proc.stdout:  # type: ignore[union-attr]
+                tail.append(line.rstrip())
+                if _DOC_LINE_MARKER in line:
+                    job["done"] += 1
+            proc.wait()
+            job["log"] = list(tail)
+            if proc.returncode != 0:
+                job["state"] = "failed"
+                job["error"] = ("Build failed:\n" + "\n".join(list(tail)[-15:])).strip()
+                return
+            job_dir = build_root / job_id
+            job_dir.mkdir(parents=True, exist_ok=True)
+            zip_path = job_dir / f"{root.name}-export.zip"
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                for output in sorted(tmp_dir.rglob("*")):
+                    if not output.is_file():
+                        continue
+                    rel = output.relative_to(tmp_dir)
+                    if any(part.startswith(".") for part in rel.parts):
+                        continue  # skip hidden incremental-build state
+                    archive.write(output, rel)
+            job["state"] = "succeeded"
+            job["filename"] = zip_path.name
+            job["expires_at"] = time.time() + _BUILD_TOKEN_TTL_SECS
+        except Exception as exc:
+            job["state"] = "failed"
+            job["error"] = str(exc)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    @app.post("/api/workspace/export")
+    def workspace_export(req: WorkspaceExportRequest) -> JSONResponse:
+        if req.format not in ("", "pdf", "docx", "dotx", "pptx", "all"):
+            raise HTTPException(status_code=400, detail="invalid format")
+        if req.path:
+            _ws, root = _locate(req.path)
+            if not root.is_dir():
+                raise HTTPException(status_code=400, detail="path must point to a folder")
+        elif fixed is not None:
+            root = fixed.root
+        else:
+            raise HTTPException(status_code=400, detail="no workspace selected")
+        prune_ws_exports()
+        job_id = secrets.token_urlsafe(16)
+        tmp_dir = build_root / ("tmp-" + job_id)
+        tmp_dir.mkdir(mode=0o700)
+        ws_exports[job_id] = {
+            "state": "queued",
+            "total": 0,
+            "done": 0,
+            "error": None,
+            "log": [],
+            "filename": None,
+            "expires_at": None,
+        }
+        threading.Thread(
+            target=_run_workspace_export,
+            args=(job_id, root, req.format, tmp_dir),
+            daemon=True,
+        ).start()
+        return JSONResponse({"job_id": job_id})
+
+    @app.get("/api/workspace/export/{job_id}")
+    def workspace_export_status(job_id: str) -> JSONResponse:
+        prune_ws_exports()
+        job = ws_exports.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="unknown or expired export job")
+        return JSONResponse(
+            {
+                "state": job["state"],
+                "total": job["total"],
+                "done": job["done"],
+                "error": job["error"],
+                "filename": job["filename"],
+                "log": job["log"][-20:],
+            }
+        )
+
+    @app.get("/api/workspace/export/{job_id}/download")
+    def workspace_export_download(job_id: str) -> FileResponse:
+        prune_ws_exports()
+        job = ws_exports.get(job_id)
+        if job is None or job["state"] != "succeeded":
+            raise HTTPException(status_code=404, detail="export is not ready")
+        job["expires_at"] = time.time() + _BUILD_TOKEN_TTL_SECS
+        return FileResponse(
+            build_root / job_id / job["filename"],
+            media_type="application/zip",
+            filename=job["filename"],
         )
 
     # ── Static + index ────────────────────────────────────────────────────────
