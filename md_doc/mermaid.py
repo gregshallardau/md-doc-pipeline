@@ -105,6 +105,7 @@ class Subgraph:
     h: float = 0.0
     direction: str = ""  # ``direction TB`` inside the group; empty inherits the parent's
     css: dict[str, str] = field(default_factory=dict)  # ``style`` / ``class`` on the group
+    title_halo: bool = False  # no clear spot: the title is drawn over the lines on a pill
     title_at: float | None = None  # left of the title when a line would cross its usual spot
 
 
@@ -2606,6 +2607,48 @@ def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
     # Each lane crosses its column (row) straight, entering and leaving at the
     # column edges, so every bend of a long edge happens in a gap between ranks.
     fc.waypoints = {}
+
+    def lane_c(nid: str) -> float:
+        n = fc.nodes[nid]
+        return n.y + n.h / 2 if is_horizontal else n.x + n.w / 2
+
+    def set_lane_c(nid: str, c: float) -> None:
+        n = fc.nodes[nid]
+        if is_horizontal:
+            n.y = c - n.h / 2
+        else:
+            n.x = c - n.w / 2
+
+    def room(nid: str) -> tuple[float, float]:
+        """How far a lane may slide along its row before it nears a neighbour."""
+        me = fc.nodes[nid]
+        left_to, right_to = -math.inf, math.inf
+        for other in level_groups[levels[nid]]:
+            if other == nid or other not in fc.nodes:
+                continue
+            o = fc.nodes[other]
+            c0, c1 = (o.y, o.y + o.h) if is_horizontal else (o.x, o.x + o.w)
+            half = (me.h if is_horizontal else me.w) / 2
+            if c1 <= lane_c(nid):
+                left_to = max(left_to, c1 + half + 8)
+            else:
+                right_to = min(right_to, c0 - half - 8)
+        return left_to, right_to
+
+    # A long edge's lane should not wander a few pixels from rank to rank: line the
+    # steps of each lane up wherever the row leaves room, so it makes no tiny jogs
+    for ids in lanes.values():
+        for _ in range(2):
+            for a_id, b_id in zip(ids, ids[1:]):
+                da = lane_c(b_id) - lane_c(a_id)
+                if 0 < abs(da) <= 24:
+                    left_to, right_to = room(b_id)
+                    if left_to <= lane_c(a_id) <= right_to:
+                        set_lane_c(b_id, lane_c(a_id))
+                        continue
+                    left_to, right_to = room(a_id)
+                    if left_to <= lane_c(b_id) <= right_to:
+                        set_lane_c(a_id, lane_c(b_id))
     for i, ids in lanes.items():
         e = fc.edges[i]
         forward = levels[e.src] <= levels[e.dst]
@@ -3476,6 +3519,36 @@ def _side_point(n: Node, side: str) -> tuple[float, float]:
     }[side]
 
 
+def _slot_offsets(
+    items: list[tuple[int, str, float]], centre: float, extent: float, spread: float
+) -> dict[tuple[int, str], float]:
+    """Offsets from the middle of a node side for the edges (index, role, far end) using it.
+
+    The edge whose other end sits (nearly) straight across takes the middle, so it runs
+    dead straight; the rest share the two halves either side of it, in the order of
+    where they go, so they never cross.
+    """
+    out: dict[tuple[int, str], float] = {}
+    if len(items) < 2 or not spread:
+        return {(i, role): 0.0 for i, role, _far in items}
+    ranked = sorted(items, key=lambda it: (it[2], it[0]))
+    half = 0.5 * extent * spread
+    mid = min(ranked, key=lambda it: abs(it[2] - centre))
+    if abs(mid[2] - centre) <= 0.3 * extent:
+        left = [it for it in ranked if it is not mid and it[2] < mid[2]]
+        right = [it for it in ranked if it is not mid and it[2] >= mid[2]]
+        out[(mid[0], mid[1])] = 0.0
+        for r, it in enumerate(left):
+            out[(it[0], it[1])] = -half * (len(left) - r) / len(left)
+        for r, it in enumerate(right):
+            out[(it[0], it[1])] = half * (r + 1) / len(right)
+    else:
+        n = len(ranked)
+        for k, it in enumerate(ranked):
+            out[(it[0], it[1])] = ((k + 1) / (n + 1) - 0.5) * extent * spread
+    return out
+
+
 def _edge_slots(fc: Flowchart, horizontal: bool) -> dict[tuple[int, str], float]:
     """Where each edge meets its nodes along the side that faces the other end.
 
@@ -3505,11 +3578,7 @@ def _edge_slots(fc: Flowchart, horizontal: bool) -> dict[tuple[int, str], float]
         node = fc.nodes[nid]
         extent = node.h if horizontal else node.w
         spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
-        n = len(items)
-        for k, (i, role, _far) in enumerate(sorted(items, key=lambda it: (it[2], it[0]))):
-            out[(i, role)] = (
-                ((k + 1) / (n + 1) - 0.5) * extent * spread if n > 1 and spread else 0.0
-            )
+        out.update(_slot_offsets(items, across(node), extent, spread))
     return out
 
 
@@ -4319,18 +4388,57 @@ def _tidy_route(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
             out.append(near)
         return out
 
-    xs, ys = snap([p[0] for p in pts]), snap([p[1] for p in pts])
-    flat: list[tuple[float, float]] = []
-    for q in zip(xs, ys):
-        if not flat or q != flat[-1]:
-            flat.append(q)
-    out = flat[:1]
-    for k in range(1, len(flat) - 1):
-        a, b, c = out[-1], flat[k], flat[k + 1]
-        if (a[0] == b[0] == c[0]) or (a[1] == b[1] == c[1]):
-            continue
-        out.append(b)
-    return out + flat[-1:] if len(flat) > 1 else flat
+    def simplify(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        xs, ys = snap([p[0] for p in points]), snap([p[1] for p in points])
+        flat: list[tuple[float, float]] = []
+        for q in zip(xs, ys):
+            if not flat or q != flat[-1]:
+                flat.append(q)
+        out = flat[:1]
+        for k in range(1, len(flat) - 1):
+            a, b, c = out[-1], flat[k], flat[k + 1]
+            if (a[0] == b[0] == c[0]) or (a[1] == b[1] == c[1]):
+                continue
+            out.append(b)
+        return out + flat[-1:] if len(flat) > 1 else flat
+
+    pts = simplify(list(pts))
+    # A small sidestep between two runs, with another run after it, is slid away: the
+    # corner after the step moves onto the first run's line
+    for ax in (0, 1):
+        k = 0
+        while k + 4 < len(pts):
+            p0, p1, p2, p3, p4 = pts[k : k + 5]
+            if (
+                abs(p0[ax] - p1[ax]) < 0.5
+                and abs(p2[ax] - p3[ax]) < 0.5
+                and abs(p1[1 - ax] - p2[1 - ax]) < 0.5
+                and abs(p3[1 - ax] - p4[1 - ax]) < 0.5
+                and 1.5 <= abs(p1[ax] - p2[ax]) <= 24
+                and abs(p0[1 - ax] - p1[1 - ax]) >= 24
+                and abs(p2[1 - ax] - p3[1 - ax]) >= 24
+            ):
+                for j in (k + 2, k + 3):
+                    moved = list(pts[j])
+                    moved[ax] = p0[ax]
+                    pts[j] = (moved[0], moved[1])
+            k += 1
+    pts = simplify(pts)
+    # A lone step of a few pixels between two ports is no step at all: draw it straight
+    if len(pts) == 4:
+        for ax in (0, 1):
+            a, b, c, d = pts
+            if (
+                abs(a[ax] - b[ax]) < 0.5
+                and abs(c[ax] - d[ax]) < 0.5
+                and abs(b[1 - ax] - c[1 - ax]) < 0.5
+                and 1.5 <= abs(b[ax] - c[ax]) <= 4
+            ):
+                end = list(d)
+                end[ax] = a[ax]
+                pts = [a, (end[0], end[1])]
+                break
+    return pts
 
 
 def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
@@ -4494,6 +4602,8 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 if not _polyline_hits_any(every, box):
                     sg.title_at = start
                     break
+            else:
+                sg.title_halo = True
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
@@ -4594,6 +4704,10 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 label_at=label_at.get(edge_idx),
             )
         )
+
+    for sg in fc.subgraphs:
+        if sg.title_halo:
+            parts.append(_render_subgraph(sg, t, title_only=True))
 
     # Draw nodes
     for node in fc.nodes.values():
@@ -4953,7 +5067,7 @@ def _free_label_spot(
     return lx, ly
 
 
-def _render_subgraph(sg: Subgraph, t: dict[str, str]) -> str:
+def _render_subgraph(sg: Subgraph, t: dict[str, str], title_only: bool = False) -> str:
     """Render a subgraph frame: a softly tinted panel with its title."""
     if sg.w <= 0 or sg.h <= 0:
         return ""
@@ -4971,13 +5085,24 @@ def _render_subgraph(sg: Subgraph, t: dict[str, str]) -> str:
     )
     width = css.get("stroke-width", "1").removesuffix("px")
 
+    text = (
+        f'<text x="{sg.x + (sg.title_at or 0.0) + 10}" y="{sg.y + 15}" '
+        f'font-family="{font}" font-size="{_FS_SM:g}" font-weight="600" '
+        f'fill="{_escape(label_color)}">{_escape(sg.label)}</text>'
+    )
+    if title_only:  # drawn after the edges, on a pill that breaks any line under it
+        tw = _text_w(sg.label, _FS_SM, 600)
+        return (
+            f'<rect x="{sg.x + 6}" y="{sg.y + 3}" width="{tw + 8:g}" height="16" rx="4" '
+            f'fill="{_escape(t["surface"])}" stroke="{_escape(stroke)}" stroke-width="0.5"/>\n{text}'
+        )
+    if sg.title_halo:
+        text = ""
     return "\n".join(
         [
             f'<rect x="{sg.x}" y="{sg.y}" width="{sg.w}" height="{sg.h}" '
             f'rx="8" fill="{_escape(fill)}" stroke="{_escape(stroke)}" stroke-width="{_escape(width)}"{extra}/>',
-            f'<text x="{sg.x + (sg.title_at or 0.0) + 10}" y="{sg.y + 15}" '
-            f'font-family="{font}" font-size="{_FS_SM:g}" font-weight="600" '
-            f'fill="{_escape(label_color)}">{_escape(sg.label)}</text>',
+            text,
         ]
     )
 
@@ -5230,11 +5355,9 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         ranked = sorted(items, key=lambda it: -abs(it[2] - centre))
         away = {(it[0], it[1]): k * step for k, it in enumerate(ranked)}
         spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
-        for k, (i, role, _far) in enumerate(sorted(items, key=lambda it: (it[2], it[0]))):
-            offset = 0.0
-            if spread and n > 1:
-                offset = ((k + 1) / (n + 1) - 0.5) * extent * spread
-            ports[(i, role)] = _Port(offset, away[(i, role)] - (n - 1) * step / 2)
+        offsets = _slot_offsets(items, centre, extent, spread)
+        for i, role, _far in items:
+            ports[(i, role)] = _Port(offsets[(i, role)], away[(i, role)] - (n - 1) * step / 2)
     return ports
 
 
@@ -5356,7 +5479,7 @@ def _route_points(
         label_xy = (mid, (seg_start[1] + end[1]) / 2 + _FS_SM * 0.35)
     else:
         label_xy = (end[0] + len(label) * 2.75 + 8, (mid + end[1]) / 2 + 3)
-    return verts, label_xy
+    return _tidy_route(verts), label_xy
 
 
 def _render_edge(

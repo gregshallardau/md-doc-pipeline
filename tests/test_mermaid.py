@@ -1907,3 +1907,19 @@ def test_loop_back_leaves_and_enters_by_the_sides() -> None:
     nums = [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", loop)]
     # the first run leaves sideways (horizontal), not out of the bottom of the node
     assert abs(nums[0][1] - nums[1][1]) < 0.5 and abs(nums[0][0] - nums[1][0]) > 5
+
+
+def test_slot_offsets_give_the_aligned_edge_the_middle() -> None:
+    items = [(0, "out", 100.0), (1, "out", 160.0), (2, "out", 260.0)]
+    offsets = m._slot_offsets(items, centre=160.0, extent=100.0, spread=0.8)
+    assert offsets[(1, "out")] == 0.0
+    assert offsets[(0, "out")] < 0.0 < offsets[(2, "out")]
+    lone = m._slot_offsets([(0, "out", 50.0)], centre=160.0, extent=100.0, spread=0.8)
+    assert lone == {(0, "out"): 0.0}
+
+
+def test_tidy_route_straightens_a_small_step_between_ports() -> None:
+    assert m._tidy_route([(0.0, 0.0), (0.0, 20.0), (3.0, 20.0), (3.0, 40.0)]) == [
+        (0.0, 0.0),
+        (0.0, 40.0),
+    ]
