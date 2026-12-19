@@ -142,6 +142,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Mermaid flowchart edges and labels.** Edges meeting a decision diamond, circle, hexagon or
+  other non-rectangular node now each get their own entry point on its outline instead of all
+  converging on one vertex; staggered lanes are spaced further apart (8px, shrinking to fit);
+  a node with many edges grows along that side so every edge gets its own lane; and every edge
+  label is placed by scoring spots on and beside its own line against all nodes, all other lines
+  and all other labels, so a label no longer sits on a neighbour's trunk or runs off the edge of
+  the drawing.
 - **A quote after a callout stays outside it.** A `>` quote written straight after a `:::`
   callout was pulled into the callout's box (PDF and Word), because Markdown continues the
   previous blockquote.

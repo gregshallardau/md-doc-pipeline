@@ -2321,6 +2321,39 @@ def _layout_layered(
     return crossings
 
 
+_FAN_LANE = 7.0  # room each edge needs along a node side
+
+
+def _widen_for_fans(fc: Flowchart) -> None:
+    """Grow a node along the side its edges meet, so a wide fan-out gets a lane each.
+
+    A 40px-tall box with seven edges leaving it would squeeze them 4px apart into
+    one trunk; stretching it gives each its own line, as in a hand-drawn chart.
+    """
+    horizontal = fc.direction in ("LR", "RL")
+    outs: dict[str, int] = defaultdict(int)
+    ins: dict[str, int] = defaultdict(int)
+    for e in fc.edges:
+        if e.invisible or e.src == e.dst or e.src not in fc.nodes or e.dst not in fc.nodes:
+            continue
+        outs[e.src] += 1
+        ins[e.dst] += 1
+    for nid, node in fc.nodes.items():
+        n = max(outs[nid], ins[nid])
+        if n < 3 or node.shape in ("start", "end", "dummy", "fixed"):
+            continue
+        spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
+        if not spread:
+            continue
+        need = _FAN_LANE * (n + 1) / spread
+        if node.shape in ("circle",):
+            node.w = node.h = max(node.w, need)
+        elif horizontal:
+            node.h = max(node.h, need)
+        else:
+            node.w = max(node.w, need)
+
+
 def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
     """Position all nodes in the flowchart."""
     if not fc.nodes:
@@ -2372,6 +2405,8 @@ def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
         elif node.shape == "actor":
             node.w = max(max(_text_w(line, font_size, 500) for line in lines) + 12, 56)
             node.h = 50 + num_lines * font_size * 1.3
+
+    _widen_for_fans(fc)
 
     # Assign levels. Without any links, left-to-right nodes form a row, as they
     # already do top-down, instead of stacking in one column.
@@ -3264,7 +3299,50 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
             taken.append(box)
             own[edge_idx].append(box)
 
-    ox, oy, width, height = _flow_extent(fc, extra=[p for r in routes.values() for p in r])
+    # Place every label up front, against every line, node and earlier label
+    final: dict[int, list[tuple[float, float]]] = {}
+    for edge_idx, (src, dst, direction) in ends.items():
+        edge = fc.edges[edge_idx]
+        final[edge_idx] = (
+            routes.get(edge_idx)
+            or _route_points(
+                src,
+                dst,
+                fc.waypoints.get(edge_idx) or [],
+                direction in ("LR", "RL"),
+                edge.label,
+                ports.get((edge_idx, "out")),
+                ports.get((edge_idx, "in")),
+                _edge_lane(fc, edge),
+            )[0]
+        )
+    obstacles: list[_Rect] = [
+        (n.x, n.y, n.x + n.w, n.y + n.h) for n in fc.nodes.values() if n.w > 0
+    ]
+    for sg in fc.subgraphs:
+        if sg.w > 0 and sg.label:
+            obstacles.append(
+                (
+                    sg.x,
+                    sg.y,
+                    sg.x + min(_text_w(sg.label, _FS_SM, 600) + 14, sg.w),
+                    sg.y + _SG_TITLE,
+                )
+            )
+    label_at: dict[int, tuple[float, float]] = {}
+    placed: list[_Rect] = []
+    labelled = [i for i in final if fc.edges[i].label]
+    for edge_idx in sorted(labelled, key=lambda i: -len(fc.edges[i].label)):
+        w = _text_w(fc.edges[edge_idx].label, _FS_SM) + 10
+        lx, ly = _place_label(w, edge_idx, final, obstacles, placed)
+        label_at[edge_idx] = (lx, ly)
+        placed.append(_pill_box(lx, ly, w, 1.0))
+        taken.append(_pill_box(lx, ly, w, 2.0))
+
+    label_pts = [(b[0], b[1]) for b in placed] + [(b[2], b[3]) for b in placed]
+    ox, oy, width, height = _flow_extent(
+        fc, extra=[p for r in routes.values() for p in r] + label_pts
+    )
 
     edge_colors = tuple(sorted({e.css["stroke"] for e in fc.edges if "stroke" in e.css}))
     defs = _make_arrow_defs(t, colors=edge_colors)
@@ -3308,6 +3386,7 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 route=routes.get(edge_idx),
                 taken=taken,
                 own=own.get(edge_idx),
+                label_at=label_at.get(edge_idx),
             )
         )
 
@@ -3537,6 +3616,97 @@ def _avoid_frames(
     )
 
 
+_PILL_H = 15.0  # height of the white pill behind an edge label
+_LABEL_END_START = 8.0  # keep labels this far from where an edge leaves its node
+_LABEL_END_ARROW = 16.0  # ... and from its arrowhead
+_LABEL_END_CORNER = 9.0  # ... and from a bend
+
+
+def _pill_box(x: float, y: float, w: float, pad: float = 0.0) -> _Rect:
+    """Box of a label pill whose text is centred on ``x`` with baseline ``y``."""
+    return (x - w / 2 - pad, y - 11 - pad, x + w / 2 + pad, y + 4 + pad)
+
+
+def _hits(a: _Rect, b: _Rect) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _place_label(
+    w: float,
+    idx: int,
+    lines: dict[int, list[tuple[float, float]]],
+    nodes: list[_Rect],
+    pills: list[_Rect],
+) -> tuple[float, float]:
+    """Choose where edge ``idx``'s label pill (``w`` wide) goes.
+
+    Candidates sit on or beside every segment of the edge's own line; each is
+    scored against every node, every other edge's line and every label already
+    placed, so a label never lands on a neighbour's trunk or hides a node. A
+    pill on its own line reads unambiguously, so that wins when nothing else
+    differs; among equals the spot nearer the start of the edge and the middle
+    of its segment wins, which puts a decision's answers right beside the
+    decision.
+    """
+    route = lines[idx]
+    segs: dict[int, list[_Rect]] = {}
+    for k, pts in lines.items():
+        segs[k] = [
+            (
+                min(a[0], b[0]) - 1.5,
+                min(a[1], b[1]) - 1.5,
+                max(a[0], b[0]) + 1.5,
+                max(a[1], b[1]) + 1.5,
+            )
+            for a, b in zip(pts, pts[1:])
+        ]
+    own = segs[idx]
+    best: tuple[float, float, float] | None = None
+    run = 0.0
+    last = len(route) - 2
+    for k, (a, b) in enumerate(zip(route, route[1:])):
+        length = abs(b[0] - a[0]) + abs(b[1] - a[1])
+        vertical = abs(b[0] - a[0]) < 0.01
+        if length < 1:
+            continue
+        half = _PILL_H / 2 if vertical else w / 2
+        lo = half + (_LABEL_END_START if k == 0 else _LABEL_END_CORNER)
+        hi = length - half - (_LABEL_END_ARROW if k == last else _LABEL_END_CORNER)
+        if hi < lo:
+            if length < half * 2 + 2:
+                run += length
+                continue
+            lo = hi = length / 2
+        for frac in (0.5, 0.25, 0.75, 0.0, 1.0):
+            along = lo + (hi - lo) * frac
+            t = along / length
+            px, py = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+            if vertical:
+                spots = [(px, py + 3.5, 0.0)]
+                spots += [(px + sd * (w / 2 + 7), py + 3.5, 4.0) for sd in (1, -1)]
+            else:
+                spots = [(px, py + 3.5, 0.0)]
+                spots += [(px, py + sd * 11 + 3.5, 4.0) for sd in (-1, 1)]
+            for lx, ly, mode_cost in spots:
+                box = _pill_box(lx, ly, w, 1.0)
+                cost = mode_cost
+                cost += 0.015 * (run + along) + 2.0 * abs(frac - 0.5)
+                cost += 1000 * sum(_hits(box, n) for n in nodes)
+                cost += 1000 * sum(_hits(box, q) for q in pills)
+                for other, rects in segs.items():
+                    if other == idx:
+                        cost += 25 * sum(_hits(box, r) for j, r in enumerate(own) if j != k)
+                    else:
+                        cost += 60 * sum(_hits(box, r) for r in rects)
+                if best is None or cost < best[0] - 1e-9:
+                    best = (cost, lx, ly)
+        run += length
+    if best is None:  # a zero-length line: the midpoint
+        mx, my = route[0][0], route[0][1]
+        return mx, my + 3.5
+    return best[1], best[2]
+
+
 def _free_label_spot(
     lx: float,
     ly: float,
@@ -3754,7 +3924,40 @@ def _render_node(node: Node, t: dict[str, str]) -> str:
 
 
 _PORT_SHAPES = ("rect", "rounded", "stadium", "subroutine", "fixed")
-_PORT_STEP = 5.0  # spacing between staggered edge turns
+# Shapes whose outline is not a straight side: edges still spread across them, over a
+# narrower stretch, and each one ends on the outline itself (see _port_inset).
+_PORT_SPREAD = {
+    "diamond": 0.62,
+    "circle": 0.62,
+    "ellipse": 0.62,
+    "hexagon": 0.6,
+    "cylinder": 0.7,
+    "parallelogram": 0.6,
+    "parallelogram_alt": 0.6,
+    "trapezoid": 0.6,
+    "trapezoid_alt": 0.6,
+    "document": 0.7,
+}
+_PORT_STEP = 8.0  # spacing between staggered edge turns
+_PORT_BAND = 48.0  # most the staggered turns of one node side may spread over
+
+
+def _port_inset(node: Node, offset: float, horizontal: bool) -> float:
+    """How far in from the bounding box an edge shifted ``offset`` along a side meets the outline.
+
+    A diamond's or circle's side is only its outermost point; an edge arriving off-centre
+    must run on until it touches the outline, or it would stop in mid-air.
+    """
+    half_flow = (node.w if horizontal else node.h) / 2
+    half_side = (node.h if horizontal else node.w) / 2
+    if half_side <= 0:
+        return 0.0
+    o = min(abs(offset), half_side * 0.98)
+    if node.shape == "diamond":
+        return o / half_side * half_flow
+    if node.shape in ("circle", "ellipse"):
+        return half_flow * (1 - math.sqrt(1 - (o / half_side) ** 2))
+    return 0.0
 
 
 @dataclass
@@ -3802,13 +4005,15 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         centre = minor((node.x + node.w / 2, node.y + node.h / 2))
         extent = node.h if horizontal else node.w
         n = len(items)
+        step = min(_PORT_STEP, _PORT_BAND / max(n - 1, 1))
         ranked = sorted(items, key=lambda it: -abs(it[2] - centre))
-        away = {(it[0], it[1]): k * _PORT_STEP for k, it in enumerate(ranked)}
+        away = {(it[0], it[1]): k * step for k, it in enumerate(ranked)}
+        spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
         for k, (i, role, _far) in enumerate(sorted(items, key=lambda it: (it[2], it[0]))):
             offset = 0.0
-            if node.shape in _PORT_SHAPES and n > 1:
-                offset = ((k + 1) / (n + 1) - 0.5) * extent * 0.8
-            ports[(i, role)] = _Port(offset, away[(i, role)] - (n - 1) * _PORT_STEP / 2)
+            if spread and n > 1:
+                offset = ((k + 1) / (n + 1) - 0.5) * extent * spread
+            ports[(i, role)] = _Port(offset, away[(i, role)] - (n - 1) * step / 2)
     return ports
 
 
@@ -3890,8 +4095,16 @@ def _route_points(
     fwd = sc[ax] < dc[ax]
     half_s = (src.w if horizontal else src.h) / 2
     half_d = (dst.w if horizontal else dst.h) / 2
-    start = pt(sc[ax] + (half_s if fwd else -half_s), sc[mx] + out_port.offset + lane)
-    end = pt(dc[ax] + (-half_d if fwd else half_d), dc[mx] + in_port.offset + lane)
+    inset_s = _port_inset(src, out_port.offset + lane, horizontal)
+    inset_d = _port_inset(dst, in_port.offset + lane, horizontal)
+    start = pt(
+        sc[ax] + ((half_s - inset_s) if fwd else -(half_s - inset_s)),
+        sc[mx] + out_port.offset + lane,
+    )
+    end = pt(
+        dc[ax] + (-(half_d - inset_d) if fwd else (half_d - inset_d)),
+        dc[mx] + in_port.offset + lane,
+    )
 
     pts = [start, *via, end]
     last = len(pts) - 2
@@ -3938,6 +4151,7 @@ def _render_edge(
     route: list[tuple[float, float]] | None = None,
     taken: list[tuple[float, float, float, float]] | None = None,
     own: list[tuple[float, float, float, float]] | None = None,
+    label_at: tuple[float, float] | None = None,
 ) -> str:
     """Render an edge between two nodes.
 
@@ -3994,7 +4208,9 @@ def _render_edge(
             lx += lane * 2.2 if lane else 10
         # White pill behind the text so it reads over crossing lines
         est_w = _text_w(label, _FS_SM) + 10
-        if taken is not None:
+        if label_at is not None:
+            lx, ly = label_at
+        elif taken is not None:
             lx, ly = _free_label_spot(lx, ly, est_w, taken, own)
         parts.append(
             f'<rect x="{lx - est_w / 2:g}" y="{ly - 11:g}" width="{est_w:g}" height="15" '

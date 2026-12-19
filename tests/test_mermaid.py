@@ -1461,3 +1461,83 @@ def test_unsplittable_diagram_still_warns(mermaid_logs: pytest.LogCaptureFixture
     parts = m.render_to_svgs(huge, _PAGE)
     assert len(parts) == 1
     assert "tall but a page holds" in mermaid_logs.text
+
+
+# ---------------------------------------------------------------------------
+# Edge routing and labels
+# ---------------------------------------------------------------------------
+
+
+def _edge_paths(svg: str) -> list[list[tuple[float, float]]]:
+    """Corner points of every edge path in the SVG (quadratic corner arcs reduced to corners)."""
+    out = []
+    for d in re.findall(r'<path d="(M [^"]+)"[^>]*stroke-linejoin="round"', svg):
+        pts = [
+            (float(a), float(b))
+            for a, b in re.findall(r"(?:M|L|Q [\d.\-]+,[\d.\-]+) ?(-?[\d.]+),(-?[\d.]+)", d)
+        ]
+        if pts:
+            out.append(pts)
+    return out
+
+
+def test_edges_into_a_decision_each_get_their_own_entry_point():
+    svg = m.render_to_svg(
+        "flowchart TD\n"
+        "  A --> D{Pick}\n  B --> D\n  C --> D\n  E --> D\n"
+        "  D --> X\n  D --> Y\n  D --> Z\n"
+    )
+    ends = [pts[-1] for pts in _edge_paths(svg) if pts]
+    arrivals = {round(p[0]) for p in ends[:4]}
+    assert len(arrivals) == 4, "four incoming edges should not share one point on the diamond"
+
+
+def test_diamond_edges_end_on_the_outline_not_the_bounding_box():
+    fc = m.parse("flowchart TD\n  A --> D{Pick}\n  B --> D\n  C --> D")
+    m.layout(fc)
+    ports = m._assign_ports(fc)
+    d = fc.nodes["D"]
+    for i in range(3):
+        port = ports[(i, "in")]
+        inset = m._port_inset(d, port.offset, False)
+        if abs(port.offset) > 1:
+            assert inset > 0, "an off-centre edge must run on to meet the diamond's slanted side"
+
+
+def test_node_with_many_edges_grows_a_lane_for_each():
+    targets = "\n".join(f"  A --> T{i}" for i in range(8))
+    fc = m.parse("flowchart LR\n" + targets)
+    m.layout(fc)
+    assert fc.nodes["A"].h >= m._FAN_LANE * 8 / 0.8 - 1
+
+
+def test_edge_label_stays_inside_the_drawing():
+    svg = m.render_to_svg(
+        "flowchart TD\n  A -->|a very long label that sits far out to the side of its edge| B\n"
+        "  A --> C\n  B --> D\n  C --> D\n"
+    )
+    x0, _y0, width, _h = (float(v) for v in re.search(r'viewBox="([^"]+)"', svg).group(1).split())
+    shift = float(re.search(r'<g transform="translate\((-?[\d.]+)', svg).group(1))
+    pills = re.findall(r'<rect x="(-?[\d.]+)" y="[\d.\-]+" width="([\d.]+)" height="15"', svg)
+    assert pills
+    for x, w in pills:
+        left = float(x) + shift
+        assert left >= x0 - 0.5 and left + float(w) <= x0 + width + 0.5
+
+
+def test_labels_do_not_sit_on_another_edge():
+    svg = m.render_to_svg(
+        "flowchart TD\n  S{Pick} -->|one| A\n  S -->|two| B\n  S -->|three| C\n"
+        "  S -->|four| D\n  A --> E\n  B --> E\n  C --> E\n  D --> E\n"
+    )
+    labels = [
+        (float(x), float(y), float(w))
+        for x, y, w in re.findall(
+            r'<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="15"', svg
+        )
+    ]
+    assert len(labels) == 4
+    boxes = [(x, y, x + w, y + 15) for x, y, w in labels]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1 :]:
+            assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
