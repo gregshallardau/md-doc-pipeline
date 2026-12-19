@@ -142,6 +142,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Mermaid subgraphs no longer swallow strangers.** Every diagram with a `subgraph` is now laid
+  out block by block (each group arranged on its own, then the groups arranged as units), not just
+  those with a group `direction` or an edge to a group. Frames can no longer overlap, hold nodes
+  that are not theirs or leave their own members outside. Edges that run along the same corridor
+  are fanned a few pixels apart, and a gap between ranks widens with the number of edges crossing
+  it so each gets a lane.
 - **Mermaid flowchart edges and labels.** Edges meeting a decision diamond, circle, hexagon or
   other non-rectangular node now each get their own entry point on its outline instead of all
   converging on one vertex; staggered lanes are spaced further apart (8px, shrinking to fit);

@@ -1541,3 +1541,87 @@ def test_labels_do_not_sit_on_another_edge():
     for i, a in enumerate(boxes):
         for b in boxes[i + 1 :]:
             assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
+
+
+# ---------------------------------------------------------------------------
+# Subgraph block layout and shared corridors
+# ---------------------------------------------------------------------------
+
+_LAYERS = """flowchart TD
+    subgraph One[Layer one]
+        a1 --> a2
+    end
+    subgraph Two[Layer two]
+        b1 --> b2
+        b2 --> b3
+    end
+    subgraph Three[Layer three]
+        c1 --> c2
+    end
+    a1 --> b1
+    a2 --> b3
+    b2 --> c1
+    b3 --> c2
+    a2 --> c2
+    x[Outside] --> a1
+"""
+
+
+def test_plain_subgraphs_get_block_layout_with_separate_frames():
+    fc = m.parse(_LAYERS)
+    m.layout(fc)
+    assert fc.clusters is not None, "any subgraph should be laid out as a block"
+    frames = [sg for sg in fc.subgraphs if sg.w > 0]
+    assert len(frames) == 3
+    for i, a in enumerate(frames):
+        for b in frames[i + 1 :]:
+            apart = a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
+            assert apart, f"frames {a.id} and {b.id} overlap"
+
+
+def test_every_member_sits_inside_its_own_frame_and_no_stranger_does():
+    fc = m.parse(_LAYERS)
+    m.layout(fc)
+    for sg in fc.subgraphs:
+        members = set(m._subgraph_members(fc, sg))
+        for nid, n in fc.nodes.items():
+            inside = (
+                sg.x <= n.x
+                and n.x + n.w <= sg.x + sg.w
+                and sg.y <= n.y
+                and n.y + n.h <= sg.y + sg.h
+            )
+            assert inside == (nid in members), f"{nid} vs frame {sg.id}"
+
+
+def test_edges_sharing_a_corridor_are_fanned_apart():
+    routes = {
+        1: [(0.0, 0.0), (0.0, 20.0), (100.0, 20.0), (100.0, 200.0), (150.0, 200.0), (150.0, 220.0)],
+        2: [
+            (10.0, 0.0),
+            (10.0, 20.0),
+            (100.0, 20.0),
+            (100.0, 190.0),
+            (160.0, 190.0),
+            (160.0, 220.0),
+        ],
+    }
+    m._nudge_overlaps(routes, [1, 2])
+    x1, x2 = routes[1][2][0], routes[2][2][0]
+    assert abs(x1 - x2) >= 5, "the two vertical runs at x=100 should no longer coincide"
+    # the corners moved with their run, so every segment stays axis-aligned
+    for pts in routes.values():
+        for a, b in zip(pts, pts[1:]):
+            assert abs(a[0] - b[0]) < 0.01 or abs(a[1] - b[1]) < 0.01
+    # the first and last runs stay pinned to their ports
+    assert routes[1][0] == (0.0, 0.0) and routes[1][-1] == (150.0, 220.0)
+
+
+def test_rank_gap_grows_with_the_edges_crossing_it():
+    few = m.parse("flowchart TD\n  A --> B\n  A --> C")
+    many = m.parse("flowchart TD\n" + "\n".join(f"  A{i} --> B{i}" for i in range(12)))
+    m.layout(few)
+    m.layout(many)
+    gap_few = few.nodes["B"].y - (few.nodes["A"].y + few.nodes["A"].h)
+    gap_many = many.nodes["B0"].y - (many.nodes["A0"].y + many.nodes["A0"].h)
+    assert gap_many > gap_few

@@ -2451,6 +2451,17 @@ def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
     gap_minor = 30
     padding = 30
 
+    # A gap crossed by many edges needs room for a lane each
+    crossing: dict[int, int] = defaultdict(int)
+    for e in fc.edges:
+        if e.invisible or e.src not in levels or e.dst not in levels:
+            continue
+        for lvl in range(min(levels[e.src], levels[e.dst]), max(levels[e.src], levels[e.dst])):
+            crossing[lvl] += 1
+
+    def lane_room(lvl: int) -> float:
+        return 60.0 + min(max(crossing[lvl] - 3, 0) * 8.0, 90.0)
+
     major_pos: dict[int, float] = {}
     cursor: float = padding
     if is_horizontal:
@@ -2479,11 +2490,15 @@ def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
         for lvl in sorted(level_groups):
             major_pos[lvl] = cursor
             cursor += max(fc.nodes[n].w for n in level_groups[lvl])
-            cursor += max(48.0 + 2 * fc.end_marker_space, gap_need.get(lvl, 0.0))
+            cursor += max(
+                48.0 + 2 * fc.end_marker_space,
+                gap_need.get(lvl, 0.0),
+                lane_room(lvl) - 12.0,
+            )
     else:
         for lvl in sorted(level_groups):
             major_pos[lvl] = cursor
-            cursor += max(fc.nodes[n].h for n in level_groups[lvl]) + gap_major
+            cursor += max(fc.nodes[n].h for n in level_groups[lvl]) + max(gap_major, lane_room(lvl))
 
     baseline = _total_crossings(level_groups, children_map)
     major_size = {
@@ -2623,10 +2638,12 @@ _Item = tuple[str, str]  # ("n", node id) or ("g", group id)
 
 
 def _wants_clusters(fc: Flowchart) -> bool:
-    """Groups with their own ``direction``, or edges to a group, need the block layout."""
-    return any(sg.direction for sg in fc.subgraphs) or any(
-        e.src_group or e.dst_group for e in fc.edges
-    )
+    """Any subgraph gets the block layout, so each frame holds only its own members.
+
+    Laying nodes out first and drawing frames around them afterwards lets a frame
+    swallow strangers, overlap its neighbours and leave members outside.
+    """
+    return bool(fc.subgraphs)
 
 
 def _edge_items(e: Edge) -> tuple[_Item, _Item]:
@@ -2904,6 +2921,54 @@ def _orthogonal_route(
         corners.append(p)
     corners.append(pts[-1])
     return corners
+
+
+_NUDGE_STEP = 7.0
+
+
+def _nudge_overlaps(routes: dict[int, list[tuple[float, float]]], keys: Iterable[int]) -> None:
+    """Fan apart routed edges that run along the same line, so each stays distinguishable.
+
+    The router sends every edge through the cheapest corridor, so several share one
+    vertical or horizontal run. Those runs are spread a few pixels apart, moving the
+    corners at their ends with them. An edge's first and last runs stay put: they are
+    pinned to the ports on their nodes.
+    """
+    movable = [k for k in keys if k in routes and len(routes[k]) >= 4]
+    for axis in (0, 1):  # 0: vertical runs (shared x); 1: horizontal runs (shared y)
+        buckets: dict[int, list[tuple[int, int, float, float]]] = defaultdict(list)
+        for k in movable:
+            pts = routes[k]
+            for i in range(1, len(pts) - 2):  # skip the first and last run
+                a, b = pts[i], pts[i + 1]
+                if abs(a[axis] - b[axis]) < 0.01 and abs(a[1 - axis] - b[1 - axis]) > 1:
+                    lo, hi = sorted((a[1 - axis], b[1 - axis]))
+                    buckets[round(a[axis])].append((k, i, lo, hi))
+        for _coord, runs in buckets.items():
+            runs.sort(key=lambda r: r[2])
+            cluster: list[tuple[int, int, float, float]] = []
+            reach = -math.inf
+            groups: list[list[tuple[int, int, float, float]]] = []
+            for run in runs:
+                if cluster and run[2] >= reach - 1:
+                    groups.append(cluster)
+                    cluster, reach = [], -math.inf
+                cluster.append(run)
+                reach = max(reach, run[3])
+            if cluster:
+                groups.append(cluster)
+            for group in groups:
+                if len({r[0] for r in group}) < 2:
+                    continue
+                order = sorted(group, key=lambda r: (r[0], r[1]))
+                step = min(_NUDGE_STEP, 24.0 / max(len(order) - 1, 1))
+                for n, (k, i, _lo, _hi) in enumerate(order):
+                    shift = (n - (len(order) - 1) / 2) * step
+                    pts = routes[k]
+                    for j in (i, i + 1):
+                        q = list(pts[j])
+                        q[axis] += shift
+                        pts[j] = (q[0], q[1])
 
 
 def _route_label_xy(pts: list[tuple[float, float]]) -> tuple[float, float]:
@@ -3290,6 +3355,8 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
             if route:
                 routes[edge_idx] = route
                 usual.pop(edge_idx, None)
+    if fc.subgraphs:  # detours that share a corridor are fanned apart
+        _nudge_overlaps(routes, [k for k in routes if k not in fc.fixed_routes])
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
