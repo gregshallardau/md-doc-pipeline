@@ -3786,6 +3786,7 @@ def _orthogonal_route(
     soft: list[_Rect] | None = None,
     flow: str | None = None,
     slots: tuple[float | None, float | None] = (None, None),
+    frames: list[_Rect] | None = None,
 ) -> list[tuple[float, float]] | None:
     """Shortest right-angled path from ``a`` to ``b`` that keeps clear of ``obstacles``.
 
@@ -3812,6 +3813,17 @@ def _orthogonal_route(
         return table
 
     obstacle_cols = bucketed(obstacles)
+    frame_cols = bucketed(frames or [])
+    frame_memo: dict[tuple[float, float], bool] = {}
+
+    def in_frame(x: float, y: float) -> bool:
+        hit = frame_memo.get((x, y))
+        if hit is None:
+            hit = frame_memo[(x, y)] = any(
+                o[0] < x < o[2] and o[1] < y < o[3] for o in frame_cols.get(int(x // 24), ())
+            )
+        return hit
+
     soft_cols = bucketed(soft_rects)
     blocked_memo: dict[tuple[float, float], bool] = {}
     soft_memo: dict[tuple[float, float], bool] = {}
@@ -3883,8 +3895,9 @@ def _orthogonal_route(
                     port_extra[(px, py)] = extra
     if not starts or not ends:
         return None
-    xs_set = {o[0] for o in obstacles + soft_rects} | {o[2] for o in obstacles + soft_rects}
-    ys_set = {o[1] for o in obstacles + soft_rects} | {o[3] for o in obstacles + soft_rects}
+    grid_rects = obstacles + soft_rects + (frames or [])
+    xs_set = {o[0] for o in grid_rects} | {o[2] for o in grid_rects}
+    ys_set = {o[1] for o in grid_rects} | {o[3] for o in grid_rects}
     for _p, (sx, sy), _d in starts + ends:
         xs_set.add(sx)
         ys_set.add(sy)
@@ -3953,6 +3966,8 @@ def _orthogonal_route(
             mx_, my_ = (x0 + x1) / 2, (y0 + y1) / 2
             if in_soft(mx_, my_):
                 step *= 12
+            elif frames and in_frame(mx_, my_):
+                step *= 2.5  # crossing another group's frame is allowed, but not for free
             step += 0 if nd == d else _BEND_COST
             state = (ni, nj, nd)
             if cost + step < best.get(state, math.inf):
@@ -5149,11 +5164,12 @@ def _avoid_frames(
     return _orthogonal_route(
         src,
         dst,
-        _inflate(nodes, 7) + _inflate(frames, 12),
+        _inflate(nodes, 7),
         stub=18.0,
         soft=soft,
         flow="x" if horizontal else "y",
         slots=(slot_map.get((idx, "out")), slot_map.get((idx, "in"))),
+        frames=_inflate(frames, 4),
     )
 
 
