@@ -1923,3 +1923,21 @@ def test_tidy_route_straightens_a_small_step_between_ports() -> None:
         (0.0, 0.0),
         (0.0, 40.0),
     ]
+
+
+def test_decision_branches_leave_by_the_corners_and_the_middle() -> None:
+    src = """flowchart TD
+    D{Carrier} -->|Express| A[Express courier]
+    D -->|Standard| B[National post]
+    D -->|Freight| C[Freight forwarder]
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    edges = [
+        [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)]
+        for p in re.findall(r'<path d="([^"]+)"', svg)
+        if p.startswith("M ") and not p.endswith("Z")
+    ]
+    assert len(edges) == 3
+    # each branch turns at most once: a corner exit runs sideways first, the middle one is straight
+    bends = sorted(len({round(x) for x, _y in e}) for e in edges)
+    assert bends[0] == 1  # the middle branch is a straight vertical line

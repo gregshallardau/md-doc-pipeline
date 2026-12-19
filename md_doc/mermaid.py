@@ -2386,6 +2386,136 @@ def _layout_layered(
     _bottom_up()
     _top_down()
 
+    def _align_pass() -> bool:
+        """Slide each node onto the line of a neighbour when the row has room.
+
+        Packing settles on averages, so a node ends up a few pixels beside its parent or
+        child and the edge between them kinks. Moving it onto one neighbour's centre
+        makes that edge dead straight; it only moves where that frees a kink without
+        creating one on the node's other edges.
+        """
+        moved = False
+        # Where each edge meets its nodes, given the order things are in now
+        out_off: dict[tuple[str, str], float] = {}
+        in_off: dict[tuple[str, str], float] = {}
+        for p in center:
+            kids = [
+                k
+                for k in children_map.get(p, [])
+                if k in center
+                and levels.get(k, 0) > levels.get(p, 0)
+                and fc.nodes[k].shape != "dummy"
+            ]
+            node_p = fc.nodes[p]
+            spread = 0.8 if node_p.shape in _PORT_SHAPES else _PORT_SPREAD.get(node_p.shape, 0.0)
+            if node_p.shape != "dummy":
+                for (idx, _r), off in _slot_offsets(
+                    [(j, "out", center[k]) for j, k in enumerate(kids)],
+                    center[p],
+                    minor(p),
+                    spread,
+                ).items():
+                    out_off[(p, kids[idx])] = off
+            ups = [
+                q for q in parents_map.get(p, []) if q in center and fc.nodes[q].shape != "dummy"
+            ]
+            if node_p.shape != "dummy":
+                for (idx, _r), off in _slot_offsets(
+                    [(j, "in", center[q]) for j, q in enumerate(ups)],
+                    center[p],
+                    minor(p),
+                    spread,
+                ).items():
+                    in_off[(ups[idx], p)] = off
+        real_edges = [
+            (p, k)
+            for p in center
+            if fc.nodes[p].shape != "dummy"
+            for k in children_map.get(p, [])
+            if k in center and fc.nodes[k].shape != "dummy" and levels.get(k, 0) > levels.get(p, 0)
+        ]
+
+        kids_of: dict[str, list[str]] = defaultdict(list)
+        ups_of: dict[str, list[str]] = defaultdict(list)
+        for p, k in real_edges:
+            kids_of[p].append(k)
+            ups_of[k].append(p)
+
+        def total() -> float:
+            t = 0.0
+            for p, k in real_edges:
+                if fc.nodes[p].shape in _SIDE_EXIT_SHAPES and (
+                    abs(center[k] - center[p]) >= minor(p) / 2 + _SIDE_EXIT_MARGIN
+                ):
+                    continue  # leaves by a corner and turns once: nothing to straighten
+                dx = abs(center[p] + out_off.get((p, k), 0.0) - center[k] - in_off.get((p, k), 0.0))
+                t += 0.0 if dx < 1.5 else 1.0 + dx / 200
+            # balance: a node sits over the middle of its branches (and under its sources)
+            for group, fans in ((kids_of, 0), (ups_of, 1)):
+                for n, others in group.items():
+                    if len(others) > 1:
+                        mean = sum(center[o] for o in others) / len(others)
+                        t += 0.6 * abs(mean - center[n]) / 100
+            return t
+
+        for lvl in sorted(order):
+            row = order[lvl]
+            for i, n in enumerate(row):
+                if fc.nodes[n].shape == "dummy":
+                    continue
+                wants = [
+                    center[q] + out_off.get((q, n), 0.0) - in_off.get((q, n), 0.0)
+                    for q in parents_map.get(n, [])
+                    if q in center and fc.nodes[q].shape != "dummy" and levels.get(q) != lvl
+                ] + [
+                    center[k] + in_off.get((n, k), 0.0) - out_off.get((n, k), 0.0)
+                    for k in children_map.get(n, [])
+                    if k in center and fc.nodes[k].shape != "dummy" and levels.get(k, 0) > lvl
+                ]
+                for group in (kids_of, ups_of):
+                    if len(group.get(n, [])) > 1:  # over the middle of its branches
+                        wants.append(sum(center[o] for o in group[n]) / len(group[n]))
+                base = total()
+                best_gain, best_move = 1e-9, None
+                for x in wants:
+                    d = x - center[n]
+                    if abs(d) < 1.5 or abs(d) > 90:
+                        continue
+                    # the node alone, or with everything beside it on the side it moves toward
+                    for block in ([n], row[i:] if d > 0 else row[: i + 1]):
+                        if block == [n]:
+                            if i > 0:
+                                left = row[i - 1]
+                                if center[n] + d < (
+                                    center[left] + minor(left) / 2 + spacing(left, n) + minor(n) / 2
+                                ):
+                                    continue
+                            if i + 1 < len(row):
+                                right = row[i + 1]
+                                if center[n] + d > (
+                                    center[right]
+                                    - minor(right) / 2
+                                    - spacing(n, right)
+                                    - minor(n) / 2
+                                ):
+                                    continue
+                        for member in block:
+                            center[member] += d
+                        gain = base - total()
+                        for member in block:
+                            center[member] -= d
+                        if gain > best_gain:
+                            best_gain, best_move = gain, (block, d)
+                if best_move:
+                    for member in best_move[0]:
+                        center[member] += best_move[1]
+                    moved = True
+        return moved
+
+    for _round in range(10):
+        if not _align_pass():
+            break
+
     shift = min(center[n] - minor(n) / 2 for n in center) - padding
     for n, c in center.items():
         node = fc.nodes[n]
@@ -3519,6 +3649,43 @@ def _side_point(n: Node, side: str) -> tuple[float, float]:
     }[side]
 
 
+_SIDE_EXIT_SHAPES = ("diamond",)
+_SIDE_EXIT_MARGIN = 12.0
+
+
+def _side_exit(src: Node, dst: Node, horizontal: bool) -> bool:
+    """True when a decision's branch leaves by a corner of its diamond.
+
+    A branch whose target sits clear to the side of the diamond runs out of the left
+    or right corner and turns once toward the target: one bend, and the branches
+    leave balanced either side. A target in line with the diamond uses the bottom.
+    """
+    if src.shape not in _SIDE_EXIT_SHAPES:
+        return False
+    if horizontal:
+        below = dst.x > src.x + src.w / 2
+        off = abs((dst.y + dst.h / 2) - (src.y + src.h / 2))
+        return below and off >= src.h / 2 + _SIDE_EXIT_MARGIN
+    below = dst.y > src.y + src.h / 2
+    off = abs((dst.x + dst.w / 2) - (src.x + src.w / 2))
+    return below and off >= src.w / 2 + _SIDE_EXIT_MARGIN
+
+
+def _side_exit_route(
+    src: Node, dst: Node, horizontal: bool, arrive: float = 0.0
+) -> list[tuple[float, float]]:
+    """The corner-to-target L for :func:`_side_exit`."""
+    scx, scy = src.x + src.w / 2, src.y + src.h / 2
+    dcx, dcy = dst.x + dst.w / 2, dst.y + dst.h / 2
+    if horizontal:  # out of the top/bottom vertex, along, then into the target's left side
+        sign = 1.0 if dcy >= scy else -1.0
+        start = (scx, scy + sign * src.h / 2)
+        return [start, (start[0], dcy + arrive), (dst.x, dcy + arrive)]
+    sign = 1.0 if dcx >= scx else -1.0  # out of the side vertex, along, then down into the top
+    start = (scx + sign * src.w / 2, scy)
+    return [start, (dcx + arrive, start[1]), (dcx + arrive, dst.y)]
+
+
 def _slot_offsets(
     items: list[tuple[int, str, float]], centre: float, extent: float, spread: float
 ) -> dict[tuple[int, str], float]:
@@ -3571,6 +3738,10 @@ def _edge_slots(fc: Flowchart, horizontal: bool) -> dict[tuple[int, str], float]
         if abs(flow(a) - flow(b)) < 1:
             continue
         fwd = flow(a) < flow(b)
+        if fwd and _side_exit(a, b, horizontal):
+            # leaves by a corner of the diamond (no slot there) but still arrives in a slot
+            groups[(e.dst, "before")].append((i, "in", across(a)))
+            continue
         groups[(e.src, "after" if fwd else "before")].append((i, "out", across(b)))
         groups[(e.dst, "before" if fwd else "after")].append((i, "in", across(a)))
     out: dict[tuple[int, str], float] = {}
@@ -4463,6 +4634,41 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
         if src is dst:  # a self-loop: its own small loop beside the node
             routes[edge_idx] = _self_loop_route(src, direction in ("LR", "RL"))
         ends[edge_idx] = (src, dst, direction)
+    # A decision's branches leave by its corners where their targets sit clear to the side
+    for edge_idx, (src, dst, direction) in ends.items():
+        e = fc.edges[edge_idx]
+        horizontal = direction in ("LR", "RL")
+        if (
+            src is dst
+            or edge_idx in routes
+            or direction in ("BT", "RL")
+            or e.src_group
+            or e.dst_group
+            or e.src not in fc.nodes
+            or src is not fc.nodes[e.src]
+            or fc.waypoints.get(edge_idx)
+            or (clusters and edge_idx in clusters.cross)
+            or not _side_exit(src, dst, horizontal)
+        ):
+            continue
+        arrive = _edge_slots(fc, horizontal).get((edge_idx, "in"))
+        if arrive is None:
+            arrive = ports[(edge_idx, "in")].offset if (edge_idx, "in") in ports else 0.0
+        l_route = _side_exit_route(src, dst, horizontal, arrive)
+        nodes_, frames_ = _route_obstacles(fc, edge_idx)
+        boxes = [
+            r
+            for r in nodes_
+            if r
+            not in (
+                (src.x, src.y, src.x + src.w, src.y + src.h),
+                (dst.x, dst.y, dst.x + dst.w, dst.y + dst.h),
+            )
+        ]
+        if not _polyline_hits(l_route, _inflate(boxes, 3) + frames_):
+            routes[edge_idx] = l_route
+            fc.fixed_routes[edge_idx] = l_route
+
     if not fc.subgraphs:
         # A loop back leaves one side of its node and runs up the margin into the other side
         for edge_idx, (src, dst, direction) in ends.items():
@@ -5340,6 +5546,9 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         src_c = (src.x + src.w / 2, src.y + src.h / 2)
         dst_c = (dst.x + dst.w / 2, dst.y + dst.h / 2)
         fwd = major(src) < major(dst)
+        if fwd and not via and _side_exit(src, dst, horizontal):
+            groups[(e.dst, "b")].append((i, "in", minor(src_c)))
+            continue
         out_far = minor(via[0]) if via else minor(dst_c)
         in_far = minor(via[-1]) if via else minor(src_c)
         groups[(e.src, "a" if fwd else "b")].append((i, "out", out_far))
@@ -5467,7 +5676,7 @@ def _route_points(
         if k == last:
             mid -= direction * in_port.away
         if abs(p[mx] - q[mx]) < 1.5 and len(pts) == 2:
-            verts.append(q)
+            verts.append(pt(q[ax], p[mx]))  # a hair off true: draw it dead straight
             continue
         straight_only = False
         verts += [pt(mid, p[mx]), pt(mid, q[mx]), q]
