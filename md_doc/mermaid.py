@@ -42,6 +42,7 @@ import ctypes
 import ctypes.util
 import json
 import logging
+import itertools
 import math
 import re
 import shutil
@@ -2829,23 +2830,80 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
         centre = {
             n: (v.y + v.h / 2) if horizontal else (v.x + v.w / 2) for n, v in fc.nodes.items()
         }
-        earlier: set[str] = set()  # groups are ordered by the ones declared before them
+        # Groups whose members nothing inside orders are free to take any order: sweep
+        # them against their neighbours (up and down the groups) to cut the crossings
+        free: list[tuple[list[str], float, float]] = []
         for sg in fc.subgraphs:
-            members = set(_subgraph_members(fc, sg))
-            for nid in sg.node_ids:
-                far = [
-                    centre[o]
-                    for e in fc.edges
-                    if nid in (e.src, e.dst)
-                    for o in [e.dst if e.src == nid else e.src]
-                    if o in earlier and o not in members
-                ]
-                if far:
-                    hints[nid] = sum(far) / len(far)
-            earlier |= members
+            ids = [n for n in sg.node_ids if n in fc.nodes]
+            inside = set(ids)
+            if (
+                len(ids) > 1
+                and not sg.children
+                and not any(e.src in inside and e.dst in inside for e in fc.edges)
+            ):
+                lo = min(centre[n] - 0.5 * _span(fc.nodes[n], horizontal) for n in ids)
+                hi = max(centre[n] + 0.5 * _span(fc.nodes[n], horizontal) for n in ids)
+                free.append((ids, lo, hi))
+        if free:
+            pos = dict(centre)
+
+            def spread(ids: list[str], lo: float, hi: float) -> None:
+                for i, n in enumerate(ids):
+                    pos[n] = lo + (i + 0.5) / len(ids) * (hi - lo)
+
+            for ids, lo, hi in free:
+                ids.sort(key=lambda n: centre[n])
+                spread(ids, lo, hi)
+            nbrs: dict[str, list[str]] = defaultdict(list)
+            for e in fc.edges:
+                if e.src in pos and e.dst in pos and e.src != e.dst:
+                    nbrs[e.src].append(e.dst)
+                    nbrs[e.dst].append(e.src)
+            row = {n: sg.id for sg in fc.subgraphs for n in sg.node_ids}
+            pairs = [(e.src, e.dst) for e in fc.edges if e.src in pos and e.dst in pos]
+
+            def cross_cost(ids: list[str]) -> int:
+                """Crossings among the edges touching this group that join the same two groups."""
+                mine = set(ids)
+                touching = [(a, b) for a, b in pairs if a in mine or b in mine]
+                total = 0
+                for i, (a, b) in enumerate(touching):
+                    for c, d in touching[i + 1 :]:
+                        if len({a, b, c, d}) < 4:
+                            continue
+                        if row.get(a) == row.get(c) and row.get(b) == row.get(d):
+                            total += (pos[a] - pos[c]) * (pos[b] - pos[d]) < 0
+                        elif row.get(a) == row.get(d) and row.get(b) == row.get(c):
+                            total += (pos[a] - pos[d]) * (pos[b] - pos[c]) < 0
+                return total
+
+            for sweep in range(6):
+                for ids, lo, hi in free if sweep % 2 == 0 else free[::-1]:
+                    ids.sort(
+                        key=lambda n: (
+                            sum(pos[o] for o in nbrs[n]) / len(nbrs[n]) if nbrs[n] else pos[n]
+                        )
+                    )
+                    spread(ids, lo, hi)
+                    if len(ids) <= 6:  # small enough to try every order and count crossings
+                        best_order, best_cost = list(ids), cross_cost(ids)
+                        for perm in itertools.permutations(ids):
+                            spread(list(perm), lo, hi)
+                            cost = cross_cost(ids)
+                            if cost < best_cost:
+                                best_order, best_cost = list(perm), cost
+                        ids[:] = best_order
+                        spread(ids, lo, hi)
+            for ids, lo, hi in free:
+                for n in ids:
+                    hints[n] = pos[n]
         if hints:
             settle()
     fc.clusters = routing
+
+
+def _span(node: Node, horizontal: bool) -> float:
+    return node.h if horizontal else node.w
 
 
 def _shift_scope(
