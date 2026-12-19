@@ -1770,3 +1770,24 @@ def test_detour_does_not_leave_a_node_by_its_side_in_a_down_chart() -> None:
     assert not any(
         abs(x - c.x) < 1 or abs(x - (c.x + c.w)) < 1 for x, y in starts if c.y < y < c.y + c.h
     )
+
+
+def test_group_members_follow_the_order_of_their_neighbours_in_earlier_groups() -> None:
+    """Two sources feeding two targets in the other order must not cross over."""
+    src = """flowchart TD
+    subgraph S[Sources]
+      A[Web]
+      B[Tickets]
+    end
+    subgraph T[Targets]
+      X[Batch]
+      Y[Events]
+    end
+    A --> Y
+    B --> X
+    """
+    fc = m.parse(src)
+    m.layout(fc)
+    ax, bx = fc.nodes["A"].x, fc.nodes["B"].x
+    xx, yx = fc.nodes["X"].x, fc.nodes["Y"].x
+    assert (ax < bx) == (yx < xx)  # A feeds Y, B feeds X: same left-to-right order

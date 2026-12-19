@@ -130,6 +130,8 @@ class Flowchart:
     clusters: _ClusterRouting | None = None  # set when groups are laid out as blocks
     # edge index -> fixed corner points (a chain wrapped into rows draws its row breaks so)
     fixed_routes: dict[int, list[tuple[float, float]]] = field(default_factory=dict)
+    # node id -> where its outside neighbours sit across the chart: orders otherwise-free nodes
+    order_hint: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -2475,6 +2477,12 @@ def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
     level_groups: dict[int, list[str]] = defaultdict(list)
     for nid, lvl in levels.items():
         level_groups[lvl].append(nid)
+    if fc.order_hint:  # nodes with a hint take the slots hinted nodes hold, in hint order
+        for nids in level_groups.values():
+            slots = [i for i, h in enumerate(nids) if h in fc.order_hint]
+            ranked = sorted((h for h in nids if h in fc.order_hint), key=fc.order_hint.__getitem__)
+            for i, h in zip(slots, ranked):
+                nids[i] = h
 
     children_map: dict[str, list[str]] = defaultdict(list)
     for a_id, b_id in chain_pairs:
@@ -2737,6 +2745,7 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
     proxies: dict[str, Node] = {}
     scope_edges: dict[str | None, list[int]] = defaultdict(list)
     edge_items = [_edge_items(e) for e in fc.edges]
+    hints: dict[str, float] = {}
 
     def layout_scope(scope: str | None, direction: str) -> tuple[float, float]:
         items: list[_Item] = []
@@ -2749,6 +2758,7 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
             if r is not None and r not in items:
                 items.append(r)
         sub = Flowchart(direction=direction, end_marker_space=fc.end_marker_space)
+        sub.order_hint = {k: v for k, v in hints.items() if k in {key(i) for i in items}}
         for item in items:
             if item[0] == "g":
                 sg = by_id[item[1]]
@@ -2793,8 +2803,6 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
         _shift_scope(sub.nodes.values(), [fc.waypoints[i] for i in scope_edges[scope]], dx, dy)
         return w, y1 - y0 + 2 * _SG_PAD + _SG_TITLE
 
-    layout_scope(None, fc.direction)
-
     def place(scope: str | None, ox: float, oy: float) -> None:
         nodes = [fc.nodes[i[1]] for i in parent if i[0] == "n" and parent[i] == scope]
         _shift_scope(nodes, [fc.waypoints[i] for i in scope_edges[scope]], ox, oy)
@@ -2805,7 +2813,38 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                 routing.frames[sg.id] = Node(sg.id, "", "fixed", sg.x, sg.y, sg.w, sg.h)
                 place(sg.id, sg.x, sg.y)
 
-    place(None, 0.0, 0.0)
+    def settle() -> None:
+        routing.__init__()  # type: ignore[misc]
+        fc.waypoints = {}
+        proxies.clear()
+        scope_edges.clear()
+        layout_scope(None, fc.direction)
+        place(None, 0.0, 0.0)
+
+    settle()
+    # Members of a group with nothing to order them by (or a free order) go where their
+    # neighbours outside the group sit, so the lines between groups don't cross over
+    if fc.subgraphs:
+        horizontal = fc.direction in ("LR", "RL")
+        centre = {
+            n: (v.y + v.h / 2) if horizontal else (v.x + v.w / 2) for n, v in fc.nodes.items()
+        }
+        earlier: set[str] = set()  # groups are ordered by the ones declared before them
+        for sg in fc.subgraphs:
+            members = set(_subgraph_members(fc, sg))
+            for nid in sg.node_ids:
+                far = [
+                    centre[o]
+                    for e in fc.edges
+                    if nid in (e.src, e.dst)
+                    for o in [e.dst if e.src == nid else e.src]
+                    if o in earlier and o not in members
+                ]
+                if far:
+                    hints[nid] = sum(far) / len(far)
+            earlier |= members
+        if hints:
+            settle()
     fc.clusters = routing
 
 

@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts with subgraphs: members of a group are ordered by where their neighbours in earlier groups sit, so lines between groups stop crossing over (e.g. two sources feeding two targets in the opposite order).
+
 - Mermaid flowcharts: edges that detour around subgraph frames no longer leave or enter a node by its side (or the far face) when a top/bottom exit is available, and a group's title no longer blocks the way into its first node.
 
 - Mermaid flowcharts with subgraphs build several times faster (the detour router now searches toward its goal and caches obstacle checks); a dense 40-node diagram dropped from ~18s to ~3s.
