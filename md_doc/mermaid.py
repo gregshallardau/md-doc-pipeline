@@ -4627,6 +4627,67 @@ def _tidy_route(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
     return pts
 
 
+_PARALLEL_GAP = 10.0  # lines running side by side stay at least this far apart
+
+
+def _separate_parallel(
+    lines: dict[int, list[tuple[float, float]]], blockers: list[_Rect]
+) -> set[int]:
+    """Push apart lines that run side by side a few pixels apart (they read as one smudge).
+
+    Only an edge's inner runs can move (its first and last runs are pinned to ports); the
+    corners at either end of the run move with it. A move that would put the line through a
+    node is undone. Returns the edges that changed.
+    """
+    changed: set[int] = set()
+    for axis in (0, 1):  # 0: vertical runs, 1: horizontal runs
+        runs: list[tuple[int, int, float, float, float, bool]] = []
+        for k, pts in lines.items():
+            for i in range(len(pts) - 1):
+                a, b = pts[i], pts[i + 1]
+                if abs(a[axis] - b[axis]) < 0.01 and abs(a[1 - axis] - b[1 - axis]) > 1:
+                    lo, hi = sorted((a[1 - axis], b[1 - axis]))
+                    runs.append((k, i, a[axis], lo, hi, 0 < i < len(pts) - 2))
+        for x in range(len(runs)):
+            for y in range(x + 1, len(runs)):
+                k1, i1, c1, lo1, hi1, mv1 = runs[x]
+                k2, i2, c2, lo2, hi2, mv2 = runs[y]
+                gap = abs(c1 - c2)
+                if k1 == k2 or not (0.5 < gap < _PARALLEL_GAP):
+                    continue
+                if min(hi1, hi2) - max(lo1, lo2) < 16:
+                    continue
+                need = _PARALLEL_GAP - gap
+                # move the movable one (both when both can) away from the other
+                moves = []
+                if mv1 and mv2:
+                    moves = [
+                        (k1, i1, -need / 2 if c1 < c2 else need / 2),
+                        (k2, i2, need / 2 if c1 < c2 else -need / 2),
+                    ]
+                elif mv1:
+                    moves = [(k1, i1, -need if c1 < c2 else need)]
+                elif mv2:
+                    moves = [(k2, i2, need if c1 < c2 else -need)]
+                for k, i, d in moves:
+                    before = list(lines[k])
+                    pts = list(before)
+                    for j in (i, i + 1):
+                        q = list(pts[j])
+                        q[axis] += d
+                        pts[j] = (q[0], q[1])
+                    if _polyline_hits(pts, blockers):
+                        continue
+                    lines[k] = pts
+                    changed.add(k)
+                    # keep the run table current for later pairs
+                    runs = [
+                        (rk, ri, rc + d if (rk == k and ri == i) else rc, rlo, rhi, rm)
+                        for rk, ri, rc, rlo, rhi, rm in runs
+                    ]
+    return changed
+
+
 def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     """Route and draw every frame, edge and node of a laid-out flowchart."""
     parts: list[str] = []
@@ -4666,9 +4727,10 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
             or not _side_exit(src, dst, horizontal)
         ):
             continue
-        arrive = _edge_slots(fc, horizontal).get((edge_idx, "in"))
-        if arrive is None:
-            arrive = ports[(edge_idx, "in")].offset if (edge_idx, "in") in ports else 0.0
+        if not clusters and (edge_idx, "in") in ports:
+            arrive = ports[(edge_idx, "in")].offset  # the same slots the other arrivals use
+        else:
+            arrive = _edge_slots(fc, horizontal).get((edge_idx, "in")) or 0.0
         l_route = _side_exit_route(src, dst, horizontal, arrive)
         nodes_, frames_ = _route_obstacles(fc, edge_idx)
         boxes = [
@@ -4796,6 +4858,28 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
         _nudge_overlaps(routes, [k for k in routes if k not in fc.fixed_routes])
     for _k in [k for k in routes if k not in fc.fixed_routes]:
         routes[_k] = _tidy_route(routes[_k])
+    # Lines that run side by side a few pixels apart are pushed clear of each other
+    spread_lines: dict[int, list[tuple[float, float]]] = {}
+    for k, (s_, d_, dr) in ends.items():
+        if s_ is d_ or fc.edges[k].invisible:
+            continue
+        spread_lines[k] = list(
+            routes.get(k)
+            or _route_points(
+                s_,
+                d_,
+                fc.waypoints.get(k) or [],
+                dr in ("LR", "RL"),
+                fc.edges[k].label,
+                ports.get((k, "out")),
+                ports.get((k, "in")),
+                _edge_lane(fc, fc.edges[k]),
+            )[0]
+        )
+    node_boxes = _inflate([(n.x, n.y, n.x + n.w, n.y + n.h) for n in fc.nodes.values()], -1)
+    for k in _separate_parallel(spread_lines, node_boxes):
+        if k not in fc.fixed_routes:
+            routes[k] = spread_lines[k]
     # A group title a line would cross moves to the other end of the frame's top edge
     for sg in fc.subgraphs:
         if sg.w <= 0 or not sg.label:
