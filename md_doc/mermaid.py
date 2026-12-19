@@ -2819,6 +2819,61 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                 routing.frames[sg.id] = Node(sg.id, "", "fixed", sg.x, sg.y, sg.w, sg.h)
                 place(sg.id, sg.x, sg.y)
 
+    free_sg: list[Subgraph] = []  # the groups the sweep below may reorder, in its order
+
+    def slide_groups() -> None:
+        """Shift each free group along the chart so its members sit under (over) their neighbours."""
+        horizontal = fc.direction in ("LR", "RL")
+        for sg in free_sg:
+            ids = [n for n in sg.node_ids if n in fc.nodes and n in aligns]
+            if not ids:
+                continue
+            gaps = sorted(
+                aligns[n]
+                - (
+                    (fc.nodes[n].y + fc.nodes[n].h / 2)
+                    if horizontal
+                    else (fc.nodes[n].x + fc.nodes[n].w / 2)
+                )
+                for n in ids
+            )
+            shift = gaps[len(gaps) // 2]
+            if abs(shift) < 1:
+                continue
+            x0, y0, x1, y1 = sg.x, sg.y, sg.x + sg.w, sg.y + sg.h
+            if horizontal:
+                y0, y1 = y0 + shift, y1 + shift
+            else:
+                x0, x1 = x0 + shift, x1 + shift
+            if any(
+                o is not sg
+                and o.w > 0
+                and o.x < x1
+                and x0 < o.x + o.w
+                and o.y < y1
+                and y0 < o.y + o.h
+                for o in fc.subgraphs
+            ):
+                continue  # no room: another frame is in the way
+            for n in sg.node_ids:
+                if n in fc.nodes:
+                    if horizontal:
+                        fc.nodes[n].y += shift
+                    else:
+                        fc.nodes[n].x += shift
+            if horizontal:
+                sg.y += shift
+            else:
+                sg.x += shift
+            frame = routing.frames.get(sg.id)
+            if frame is not None:
+                frame.x, frame.y = sg.x, sg.y
+            for i in scope_edges.get(sg.id, []):
+                fc.waypoints[i] = [
+                    (px, py + shift) if horizontal else (px + shift, py)
+                    for px, py in fc.waypoints[i]
+                ]
+
     def settle() -> None:
         routing.__init__()  # type: ignore[misc]
         fc.waypoints = {}
@@ -2826,6 +2881,7 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
         scope_edges.clear()
         layout_scope(None, fc.direction)
         place(None, 0.0, 0.0)
+        slide_groups()
 
     settle()
     # Members of a group with nothing to order them by (or a free order) go where their
@@ -2849,6 +2905,7 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                 lo = min(centre[n] - 0.5 * _span(fc.nodes[n], horizontal) for n in ids)
                 hi = max(centre[n] + 0.5 * _span(fc.nodes[n], horizontal) for n in ids)
                 free.append((ids, lo, hi))
+                free_sg.append(sg)
         if free:
             pos = dict(centre)
 
@@ -2906,7 +2963,7 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
             settle()
             # Then line each free node up with the middle of its neighbours (a straight
             # run instead of a dog-leg), even when one row has fewer columns than the next
-            for _ in range(2):
+            for _ in range(3):
                 horizontal = fc.direction in ("LR", "RL")
                 centre = {
                     n: (v.y + v.h / 2) if horizontal else (v.x + v.w / 2)
