@@ -1457,7 +1457,7 @@ def test_pdf_html_and_word_images_get_one_block_per_part():
 
 
 def test_unsplittable_diagram_still_warns(mermaid_logs: pytest.LogCaptureFixture):
-    huge = "flowchart TD\n  a[" + "<br>".join(f"line {i}" for i in range(80)) + "]"
+    huge = "flowchart TD\n  a[" + "<br>".join(f"line {i}" for i in range(220)) + "]"
     parts = m.render_to_svgs(huge, _PAGE)
     assert len(parts) == 1
     assert "tall but a page holds" in mermaid_logs.text
@@ -1644,3 +1644,70 @@ def test_split_diagram_parts_are_balanced_not_greedy():
         float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', p).group(1)) for p in parts
     ]
     assert min(heights) >= 0.4 * max(heights), f"a sliver of a part: {heights}"
+
+
+def test_tall_unsplittable_diagram_shrinks_to_fit_the_page():
+    rows = "\n".join(f"    Task {i} :t{i}, 2026-01-{(i % 27) + 1:02d}, 3d" for i in range(1, 36))
+    source = "gantt\n    dateFormat YYYY-MM-DD\n    section A\n" + rows
+    theme = {"page_px": "945", "column_px": "700"}
+    plain = m.render_to_svg(source, theme)
+    fitted = m.render_to_svgs(source, theme)
+    assert len(fitted) == 1
+assert _svg_h(plain) > 945 - m._PART_RESERVE
+    assert _svg_h(fitted[0]) <= 945 - m._PART_RESERVE + 1
+    assert "scale(" in fitted[0]
+
+
+def test_diagram_too_tall_to_shrink_readably_is_left_alone():
+    classes = "\n".join(f"    C{i} <|-- C{i + 1}" for i in range(1, 40))
+    svg = m.render_to_svgs("classDiagram\n" + classes, {"page_px": "945", "column_px": "700"})
+    assert len(svg) == 1 and "scale(" not in svg[0]
+
+
+_SEQ_THEME = {"page_px": "945", "column_px": "700"}
+
+
+def _tall_sequence(extra: str = "") -> str:
+    body = "\n".join(f"    A->>B: request {i}\n    B-->>A: reply {i}" for i in range(1, 40))
+    return (
+        "sequenceDiagram\n    autonumber\n    participant A as Client\n    participant B as Server\n"
+        + body
+        + extra
+    )
+
+
+def test_tall_sequence_diagram_splits_between_messages():
+    parts = m.render_to_svgs(_tall_sequence(), _SEQ_THEME)
+    assert len(parts) >= 2
+    for part in parts:
+        assert "Client" in part and "Server" in part, "every part repeats the participant header"
+        assert _svg_h(part) <= 945 - m._PART_RESERVE + 1
+
+
+def _svg_h(svg: str) -> float:
+    return float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', svg).group(1))
+
+
+def test_sequence_autonumber_continues_across_parts():
+    sd = m.parse_sequence(_tall_sequence())
+    parts = m.split_sequence(sd, _SEQ_THEME, 945 - m._PART_RESERVE)
+    assert len(parts) >= 2
+    assert parts[0].number_start == 0
+    assert parts[1].number_start == len(parts[0].messages)
+    assert sum(len(p.messages) for p in parts) == len(sd.messages)
+
+
+def test_sequence_is_never_cut_inside_a_block():
+    body = "\n".join(f"    A->>B: m{i}" for i in range(1, 12))
+    block = (
+        "    alt first\n"
+        + "\n".join(f"        A->>B: inside {i}" for i in range(1, 40))
+        + "\n    else other\n        B-->>A: no\n    end\n"
+    )
+    sd = m.parse_sequence("sequenceDiagram\n" + body + "\n" + block + body)
+    for cut in m._sequence_cuts(sd):
+        depth = 0
+        for ev in sd.events[:cut]:
+            if isinstance(ev, m.SeqBlock):
+                depth += 1 if ev.kind == "alt" else -1 if ev.kind == "end" else 0
+        assert depth == 0, f"cut at {cut} falls inside the alt block"

@@ -185,6 +185,7 @@ class SequenceDiagram:
     events: list[SeqMessage | SeqNote | SeqBlock | SeqActivation] = field(default_factory=list)
     autonumber: bool = False
     boxes: list[SeqBox] = field(default_factory=list)
+    number_start: int = 0  # messages already numbered on earlier pages
 
 
 @dataclass
@@ -4626,7 +4627,7 @@ def render_sequence_svg(sd: SequenceDiagram, theme: dict[str, str] | None = None
     frames: list[dict] = []
     open_frames: list[dict] = []
     drawn: list[str] = []
-    number = 0
+    number = sd.number_start
 
     def act_offset(p: str) -> float:
         return 5.0 * len(active[p])
@@ -10939,7 +10940,7 @@ def _detect_diagram_type(source: str) -> str:
     return "flowchart"  # default
 
 
-def render_to_svg(source: str, theme: dict[str, str] | None = None) -> str:
+def render_to_svg(source: str, theme: dict[str, str] | None = None, fit_page: bool = False) -> str:
     """Render a single Mermaid diagram *source* string to an SVG string.
 
     Dispatches on the detected diagram type. Used by both the HTML pipeline
@@ -10953,8 +10954,138 @@ def render_to_svg(source: str, theme: dict[str, str] | None = None) -> str:
     svg = _render_by_type(diagram_type, source, theme)
     if config.get("title"):
         svg = _with_title(svg, config["title"], _tokens(theme))
+    if fit_page:
+        svg = _fit_height(svg, theme)
     _check_fits(svg, diagram_type, source, theme)
     return svg
+
+
+_MIN_FIT_SCALE = 0.55  # below this a shrunk diagram's 12px labels stop being readable
+
+
+def _fit_height(svg: str, theme: dict[str, str]) -> str:
+    """Shrink a diagram that is taller than a page to fit one, if that stays readable.
+
+    Types that cannot be cut between pages (sequence, Gantt, class, ER, timeline, mind
+    map ...) used to run off the page. The drawing is scaled inside its own SVG and the
+    viewBox shrunk with it, so the PDF and the pictures embedded in Word and PowerPoint
+    all see the smaller size. Past ``_MIN_FIT_SCALE`` it is left alone (and warned about).
+    """
+    page = float(theme.get("page_px") or 0)
+    if not page or not svg.lstrip().startswith("<svg"):
+        return svg
+    m = re.search(r'viewBox="([\d.\-]+) ([\d.\-]+) ([\d.]+) ([\d.]+)"', svg)
+    if not m:
+        return svg
+    x0, y0, w, h = (float(v) for v in m.groups())
+    column = float(theme.get("column_px") or w)
+    limit = max(page - _PART_RESERVE, page * 0.5)
+    if h * min(1.0, column / w if w else 1.0) <= limit:
+        return svg
+    f = limit / h
+    if f < _MIN_FIT_SCALE:
+        return svg
+    start = re.search(r"<svg\b[^>]*>", svg)
+    end = svg.rfind("</svg>")
+    if not start or end < 0:
+        return svg
+    root = start.group(0).replace(m.group(0), f'viewBox="{x0:g} {y0:g} {w * f:g} {h * f:g}"')
+    inner = svg[start.end() : end]
+    return (
+        svg[: start.start()]
+        + root
+        + f'<g transform="translate({x0 * (1 - f):g},{y0 * (1 - f):g}) scale({f:.4f})">'
+        + inner
+        + "</g></svg>"
+        + svg[end + len("</svg>") :]
+    )
+
+
+def _svg_height(svg: str) -> float:
+    m = re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', svg)
+    return float(m.group(1)) if m else 0.0
+
+
+def _sequence_cuts(sd: SequenceDiagram) -> list[int]:
+    """Event indexes a sequence diagram may be cut before.
+
+    Never inside an ``alt`` / ``loop`` / ``par`` ... block, and never while a
+    participant is activated: a part must open and close everything it draws.
+    """
+    cuts: list[int] = []
+    depth = 0
+    active = 0
+    for i, ev in enumerate(sd.events):
+        if i and depth == 0 and active == 0:
+            cuts.append(i)
+        if isinstance(ev, SeqBlock):
+            if ev.kind in ("loop", "alt", "opt", "par", "critical", "break", "rect"):
+                depth += 1
+            elif ev.kind == "end":
+                depth = max(0, depth - 1)
+        elif isinstance(ev, SeqActivation):
+            active += 1 if ev.on else -1
+        elif isinstance(ev, SeqMessage):
+            active += {"+": 1, "-": -1}.get(ev.activate, 0)
+        active = max(active, 0)
+    return cuts
+
+
+def split_sequence(
+    sd: SequenceDiagram, theme: dict[str, str], limit: float
+) -> list[SequenceDiagram]:
+    """Cut a sequence diagram into parts no taller than ``limit`` px, each with the full header.
+
+    Every part lists all the participants (so the lifelines line up from page to page)
+    and an ``autonumber`` diagram carries its numbering on where the last part stopped.
+    """
+    cuts = _sequence_cuts(sd)
+
+    def part(lo: int, hi: int) -> SequenceDiagram:
+        events = sd.events[lo:hi]
+        numbered = sum(isinstance(e, SeqMessage) for e in sd.events[:lo])
+        return SequenceDiagram(
+            participants=list(sd.participants),
+            messages=[e for e in events if isinstance(e, SeqMessage)],
+            labels=dict(sd.labels),
+            actors=set(sd.actors),
+            events=events,
+            autonumber=sd.autonumber,
+            boxes=sd.boxes,
+            number_start=numbered,
+        )
+
+    def height(lo: int, hi: int) -> float:
+        return _svg_height(render_sequence_svg(part(lo, hi), theme))
+
+    def cut_up(budget: float) -> list[tuple[int, int]]:
+        spans: list[tuple[int, int]] = []
+        lo, end = 0, len(sd.events)
+        while lo < end:
+            if height(lo, end) <= budget:
+                spans.append((lo, end))
+                break
+            options = [c for c in cuts if c > lo]
+            if not options:
+                spans.append((lo, end))
+                break
+            a, b, best = 0, len(options) - 1, -1
+            while a <= b:  # the furthest cut that still fits
+                mid = (a + b) // 2
+                if height(lo, options[mid]) <= budget:
+                    best, a = mid, mid + 1
+                else:
+                    b = mid - 1
+            cut = options[best] if best >= 0 else options[0]
+            spans.append((lo, cut))
+            lo = cut
+        return spans
+
+    spans = cut_up(limit)
+    if len(spans) > 1:  # even parts rather than full ones and a sliver
+        whole = height(0, len(sd.events))
+        spans = cut_up(min(limit, max(whole / len(spans) * 1.2, limit * 0.4)))
+    return [part(lo, hi) for lo, hi in spans]
 
 
 def render_to_svgs(source: str, theme: dict[str, str] | None = None) -> list[str]:
@@ -10975,14 +11106,28 @@ def render_to_svgs(source: str, theme: dict[str, str] | None = None) -> list[str
         "usecase": parse_usecase,
         "agentflow": parse_agentflow,
     }
+    if kind == "sequence" and merged.get("page_px"):
+        sd = parse_sequence(body)
+        whole = render_sequence_svg(sd, merged)
+        limit = max(float(merged["page_px"]) - _PART_RESERVE, float(merged["page_px"]) * 0.5)
+        if _svg_height(whole) > limit / _MIN_FIT_SCALE and len(sd.events) > 1:
+            _ACTIVE_CONFIG.set(config)
+            parts = [render_sequence_svg(p, merged) for p in split_sequence(sd, merged, limit)]
+            if config.get("title"):
+                parts[0] = _with_title(parts[0], config["title"], _tokens(merged))
+            parts = [_fit_height(part, merged) for part in parts]
+            for part in parts:
+                _check_fits(part, kind, body, merged)
+            return parts
     if not merged.get("page_px") or kind not in parsers:
-        return [render_to_svg(source, theme)]
+        return [render_to_svg(source, theme, fit_page=True)]
     if kind == "state" and not parse_state(body).states:
-        return [render_to_svg(source, theme)]
+        return [render_to_svg(source, theme, fit_page=True)]
     _ACTIVE_CONFIG.set(config)
     parts = render_svg_parts(parsers[kind](body), merged)
     if config.get("title"):
         parts[0] = _with_title(parts[0], config["title"], _tokens(merged))
+    parts = [_fit_height(part, merged) for part in parts]
     for part in parts:
         _check_fits(part, kind, body, merged)
     return parts

@@ -142,6 +142,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Tall sequence, Gantt, timeline and other diagrams are no longer cut off.** A diagram that cannot be
+  split between ranks is scaled to fit one page when that keeps it readable (down to 55%), in the PDF
+  and in the pictures embedded in Word and PowerPoint. A sequence diagram too tall even for that is cut
+  between messages — never inside an `alt`/`loop` block or while a lifeline is activated — with every
+  participant repeated on each part and `autonumber` carrying on. Only a diagram that can be neither
+  split nor shrunk readably (a very tall class diagram) is still warned about.
 - **Split Mermaid diagrams no longer leave a blank page.** A diagram too tall for one page is cut
   into parts sized to leave room for the heading and margins beside them (not a full page each), the
   cuts are balanced so the last part is not a sliver, and a heading is kept with the first part only —
