@@ -36,6 +36,14 @@ def test_every_handbook_section_is_in_a_skill() -> None:
     )
 
 
+def test_every_top_level_section_starts_a_span() -> None:
+    unpacked = build_skills.unpacked_sections()
+    assert not unpacked, (
+        f"docs/handbook.md sections {unpacked} start no span in PACK (tools/build_skills.py): "
+        "a section appended at the end would otherwise be folded into the last skill"
+    )
+
+
 def test_every_packed_skill_has_a_recipe() -> None:
     assert {p.name for p in _skill_dirs()} == set(build_skills.PACK) | set(build_skills.WHOLE_FILES)
 

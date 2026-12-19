@@ -104,7 +104,8 @@ written by hand; every `references/*.md` file is generated from `docs/handbook.m
 `docs/theme_upgrade.md` by `tools/build_skills.py` — never edit those directly. After changing
 the handbook run `uv run python tools/build_skills.py`; a new top-level handbook section must
 also be added to `PACK` in that script. `tests/test_skills_pack.py` fails when the references are
-stale, a handbook line is in no skill, or a recipe links to a missing file. Update a recipe when a
+stale, a handbook line is in no skill, a top-level handbook section starts no `PACK` span, or a
+recipe links to a missing file. Update a recipe when a
 feature changes the workflow it describes.
 
 `tests/test_docs_coverage.py` fails when a config key, CLI command or option, or `--mddoc-*`
