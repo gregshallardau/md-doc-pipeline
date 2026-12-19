@@ -1791,3 +1791,12 @@ def test_group_members_follow_the_order_of_their_neighbours_in_earlier_groups() 
     ax, bx = fc.nodes["A"].x, fc.nodes["B"].x
     xx, yx = fc.nodes["X"].x, fc.nodes["Y"].x
     assert (ax < bx) == (yx < xx)  # A feeds Y, B feeds X: same left-to-right order
+
+
+def test_route_quality_counts_crossings_before_bends() -> None:
+    other = {1: [(0.0, 50.0), (100.0, 50.0)]}
+    crossing = [(50.0, 0.0), (50.0, 100.0)]
+    clear = [(150.0, 0.0), (150.0, 100.0)]
+    assert m._route_quality(crossing, other)[0] == 1
+    assert m._route_quality(clear, other)[0] == 0
+    assert m._route_quality(clear, other) < m._route_quality(crossing, other)

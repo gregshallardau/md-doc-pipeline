@@ -133,6 +133,8 @@ class Flowchart:
     fixed_routes: dict[int, list[tuple[float, float]]] = field(default_factory=dict)
     # node id -> where its outside neighbours sit across the chart: orders otherwise-free nodes
     order_hint: dict[str, float] = field(default_factory=dict)
+    # node id -> where its outside neighbours centre: free nodes line up with them
+    pos_hint: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -2328,7 +2330,7 @@ def _layout_layered(
                 if ps and key == prev_key:
                     clusters[-1][0].append(n)
                 else:
-                    clusters.append(([n], desired if ps else center.get(n)))
+                    clusters.append(([n], desired if ps else center.get(n, fc.pos_hint.get(n))))
                 prev_key = key if ps else None
             _pack(clusters)
 
@@ -2747,6 +2749,7 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
     scope_edges: dict[str | None, list[int]] = defaultdict(list)
     edge_items = [_edge_items(e) for e in fc.edges]
     hints: dict[str, float] = {}
+    aligns: dict[str, float] = {}
 
     def layout_scope(scope: str | None, direction: str) -> tuple[float, float]:
         items: list[_Item] = []
@@ -2759,7 +2762,9 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
             if r is not None and r not in items:
                 items.append(r)
         sub = Flowchart(direction=direction, end_marker_space=fc.end_marker_space)
-        sub.order_hint = {k: v for k, v in hints.items() if k in {key(i) for i in items}}
+        wanted = {key(i) for i in items}
+        sub.order_hint = {k: v for k, v in hints.items() if k in wanted}
+        sub.pos_hint = {k: v for k, v in aligns.items() if k in wanted}
         for item in items:
             if item[0] == "g":
                 sg = by_id[item[1]]
@@ -2899,6 +2904,27 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                     hints[n] = pos[n]
         if hints:
             settle()
+            # Then line each free node up with the middle of its neighbours (a straight
+            # run instead of a dog-leg), even when one row has fewer columns than the next
+            for _ in range(2):
+                horizontal = fc.direction in ("LR", "RL")
+                centre = {
+                    n: (v.y + v.h / 2) if horizontal else (v.x + v.w / 2)
+                    for n, v in fc.nodes.items()
+                }
+                for ids, _lo, _hi in free:
+                    inside = set(ids)
+                    for n in ids:
+                        far = [
+                            centre[o]
+                            for e in fc.edges
+                            if n in (e.src, e.dst)
+                            for o in [e.dst if e.src == n else e.src]
+                            if o in centre and o not in inside
+                        ]
+                        if far:
+                            aligns[n] = sum(far) / len(far)
+                settle()
     fc.clusters = routing
 
 
@@ -3069,7 +3095,7 @@ def _orthogonal_route(
             step = abs(x1 - x0) + abs(y1 - y0)
             mx_, my_ = (x0 + x1) / 2, (y0 + y1) / 2
             if in_soft(mx_, my_):
-                step *= 4
+                step *= 12
             step += 0 if nd == d else _BEND_COST
             state = (ni, nj, nd)
             if cost + step < best.get(state, math.inf):
@@ -3515,6 +3541,36 @@ def _self_loop_route(node: Node, horizontal: bool) -> list[tuple[float, float]]:
     return [(xa, ya), (out, ya), (out, yb), (xb, yb)]
 
 
+def _route_quality(
+    route: list[tuple[float, float]], others: dict[int, list[tuple[float, float]]]
+) -> tuple[int, int, float]:
+    """(lines crossed, bends, length) of a route: smaller is better, in that order."""
+    segs = list(zip(route, route[1:]))
+    crossings = 0
+    for pts in others.values():
+        for c0, c1 in zip(pts, pts[1:]):
+            for a0, a1 in segs:
+                crossings += _segments_cross(a0, a1, c0, c1)
+    length = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in segs)
+    return crossings, max(len(route) - 2, 0), length
+
+
+def _segments_cross(
+    a0: tuple[float, float],
+    a1: tuple[float, float],
+    b0: tuple[float, float],
+    b1: tuple[float, float],
+) -> int:
+    """1 when two right-angled segments cross at a point inside both (not merely touch)."""
+    a_vert, b_vert = abs(a0[0] - a1[0]) < 0.01, abs(b0[0] - b1[0]) < 0.01
+    if a_vert == b_vert:
+        return 0
+    (v0, v1), (h0, h1) = ((a0, a1), (b0, b1)) if a_vert else ((b0, b1), (a0, a1))
+    x, y = v0[0], h0[1]
+    inside = min(h0[0], h1[0]) + 1 < x < max(h0[0], h1[0]) - 1
+    return int(inside and min(v0[1], v1[1]) + 1 < y < max(v0[1], v1[1]) - 1)
+
+
 def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     """Route and draw every frame, edge and node of a laid-out flowchart."""
     parts: list[str] = []
@@ -3570,6 +3626,37 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
             if route:
                 routes[edge_idx] = route
                 usual.pop(edge_idx, None)
+        # Rip up and re-route each detour now that every other line is in place, keeping a
+        # new path only when it crosses fewer lines, or bends less for the same crossings
+        for _round in range(3):
+            changed = False
+            for edge_idx in [k for k in routes if k in ends and k not in fc.fixed_routes]:
+                src, dst, direction = ends[edge_idx]
+                if src is dst:
+                    continue
+                others = {k: v for k, v in [*usual.items(), *routes.items()] if k != edge_idx}
+                soft = [
+                    (min(x0, x1) - 8, min(y0, y1) - 8, max(x0, x1) + 8, max(y0, y1) + 8)
+                    for pts in others.values()
+                    for (x0, y0), (x1, y1) in zip(pts, pts[1:])
+                ]
+                fresh = _avoid_frames(
+                    fc,
+                    edge_idx,
+                    src,
+                    dst,
+                    direction,
+                    ports,
+                    _edge_lane(fc, fc.edges[edge_idx]),
+                    soft,
+                )
+                if fresh and _route_quality(fresh, others) < _route_quality(
+                    routes[edge_idx], others
+                ):
+                    routes[edge_idx] = fresh
+                    changed = True
+            if not changed:
+                break
     if fc.subgraphs:  # detours that share a corridor are fanned apart
         _nudge_overlaps(routes, [k for k in routes if k not in fc.fixed_routes])
     # Detours count as drawn lines: labels keep off them
