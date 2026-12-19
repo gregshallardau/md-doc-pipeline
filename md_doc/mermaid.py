@@ -2901,6 +2901,183 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
         place(None, 0.0, 0.0)
         slide_groups()
 
+    def polish() -> None:
+        """Hill-climb group and node positions against :func:`_layout_cost`.
+
+        Moves: slide a whole group, slide one member of a free group, swap two neighbouring
+        members. Each is kept only when it lowers the cost and leaves nothing overlapping.
+        """
+        horizontal = fc.direction in ("LR", "RL")
+        by_id = {sg.id: sg for sg in fc.subgraphs}
+        if len(fc.nodes) > 70:
+            return
+
+        def pos(n: Node) -> float:
+            return n.y if horizontal else n.x
+
+        def size(n: Node) -> float:
+            return n.h if horizontal else n.w
+
+        def centre(n: Node) -> float:
+            return pos(n) + size(n) / 2
+
+        def family(sg: Subgraph) -> list[Subgraph]:
+            out, stack = [], [sg]
+            while stack:
+                g = stack.pop()
+                out.append(g)
+                stack.extend(by_id[c] for c in g.children if c in by_id)
+            return out
+
+        def move_node(n: Node, d: float) -> None:
+            if horizontal:
+                n.y += d
+            else:
+                n.x += d
+
+        def shift_group(sg: Subgraph, d: float) -> None:
+            fam = family(sg)
+            for nid in _subgraph_members(fc, sg):
+                if nid in fc.nodes:
+                    move_node(fc.nodes[nid], d)
+            for g in fam:
+                if horizontal:
+                    g.y += d
+                else:
+                    g.x += d
+                frame = routing.frames.get(g.id)
+                if frame is not None:
+                    frame.x, frame.y = g.x, g.y
+                for i in scope_edges.get(g.id, []):
+                    fc.waypoints[i] = [
+                        (px, py + d) if horizontal else (px + d, py) for px, py in fc.waypoints[i]
+                    ]
+
+        def refit(sg: Subgraph) -> None:
+            """Re-wrap a free group's frame around its members along the chart's cross axis."""
+            ns = [fc.nodes[n] for n in sg.node_ids if n in fc.nodes]
+            lo = min(pos(n) for n in ns) - _SG_PAD
+            hi = max(pos(n) + size(n) for n in ns) + _SG_PAD
+            need = _text_w(sg.label, _FS_SM, 600) + 2 * _SG_PAD
+            if hi - lo < need:
+                lo -= (need - (hi - lo)) / 2
+                hi = lo + need
+            if horizontal:
+                sg.y, sg.h = lo, hi - lo
+            else:
+                sg.x, sg.w = lo, hi - lo
+            frame = routing.frames.get(sg.id)
+            if frame is not None:
+                frame.x, frame.y, frame.w, frame.h = sg.x, sg.y, sg.w, sg.h
+
+        def legal() -> bool:
+            ns = [(nid, n) for nid, n in fc.nodes.items() if n.w > 0]
+            for k, (_a, p) in enumerate(ns):
+                for _b, q in ns[k + 1 :]:
+                    if (
+                        p.x - 6 < q.x + q.w
+                        and q.x - 6 < p.x + p.w
+                        and p.y - 6 < q.y + q.h
+                        and q.y - 6 < p.y + p.h
+                    ):
+                        return False
+            frames = [g for g in fc.subgraphs if g.w > 0]
+            for k, g in enumerate(frames):
+                for h in frames[k + 1 :]:
+                    if g.x < h.x + h.w and h.x < g.x + g.w and g.y < h.y + h.h and h.y < g.y + g.h:
+                        inside = (
+                            g.x <= h.x
+                            and g.y <= h.y
+                            and g.x + g.w >= h.x + h.w
+                            and g.y + g.h >= h.y + h.h
+                        ) or (
+                            h.x <= g.x
+                            and h.y <= g.y
+                            and h.x + h.w >= g.x + g.w
+                            and h.y + h.h >= g.y + g.h
+                        )
+                        if not inside:
+                            return False
+                members = set(_subgraph_members(fc, g))
+                for nid, n in ns:
+                    if (
+                        nid not in members
+                        and g.x < n.x + n.w
+                        and n.x < g.x + g.w
+                        and g.y < n.y + n.h
+                        and n.y < g.y + g.h
+                    ):
+                        return False
+            return True
+
+        def wishes(ids: list[str]) -> list[float]:
+            inside = set(ids)
+            out: set[float] = set()
+            for n in ids:
+                for e in fc.edges:
+                    if n in (e.src, e.dst):
+                        o = e.dst if e.src == n else e.src
+                        if o in fc.nodes and o not in inside:
+                            out.add(round(centre(fc.nodes[o]) - centre(fc.nodes[n])))
+            return sorted(out)
+
+        best = _layout_cost(fc, horizontal)
+        for _round in range(4):
+            gained = False
+            # slide whole groups
+            for sg in fc.subgraphs:
+                if sg.w <= 0:
+                    continue
+                ids = [n for n in _subgraph_members(fc, sg) if n in fc.nodes]
+                trial: tuple[float, float] | None = None
+                for d in [*wishes(ids), -24.0, 24.0]:
+                    if abs(d) < 1:
+                        continue
+                    shift_group(sg, d)
+                    cost = _layout_cost(fc, horizontal) if legal() else math.inf
+                    shift_group(sg, -d)
+                    if cost < best - 1e-6 and (trial is None or cost < trial[0]):
+                        trial = (cost, d)
+                if trial:
+                    shift_group(sg, trial[1])
+                    best, gained = trial[0], True
+            # slide single members of free groups, and swap neighbours
+            for sg in free_sg:
+                ns = [fc.nodes[n] for n in sg.node_ids if n in fc.nodes]
+                for n in ns:
+                    trial = None
+                    for d in wishes([next(k for k, v in fc.nodes.items() if v is n)]):
+                        if abs(d) < 1:
+                            continue
+                        move_node(n, d)
+                        refit(sg)
+                        cost = _layout_cost(fc, horizontal) if legal() else math.inf
+                        move_node(n, -d)
+                        refit(sg)
+                        if cost < best - 1e-6 and (trial is None or cost < trial[0]):
+                            trial = (cost, d)
+                    if trial:
+                        move_node(n, trial[1])
+                        refit(sg)
+                        best, gained = trial[0], True
+                row = sorted(ns, key=pos)
+                for a, b in zip(row, row[1:]):
+                    left, gap = pos(a), pos(b) - pos(a) - size(a)
+                    old = (pos(a), pos(b))
+                    move_node(b, left - pos(b))
+                    move_node(a, left + size(b) + gap - pos(a))
+                    refit(sg)
+                    cost = _layout_cost(fc, horizontal) if legal() else math.inf
+                    if cost < best - 1e-6:
+                        best, gained = cost, True
+                    else:
+                        move_node(a, old[0] - pos(a))
+                        move_node(b, old[1] - pos(b))
+                        refit(sg)
+                    row = sorted(ns, key=pos)
+            if not gained:
+                break
+
     settle()
     # Members of a group with nothing to order them by (or a free order) go where their
     # neighbours outside the group sit, so the lines between groups don't cross over
@@ -3000,7 +3177,92 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                         if far:
                             aligns[n] = sum(far) / len(far)
                 settle()
+        polish()
     fc.clusters = routing
+
+
+# ---------------------------------------------------------------------------
+# Polish: hill-climb the finished layout against an estimate of its drawn lines
+# ---------------------------------------------------------------------------
+
+_W_CROSS = 100.0  # one line crossing another
+_W_PIERCE = 60.0  # one line running through a node it does not connect
+_W_BEND = 45.0  # one bend in a line
+_W_LENGTH = 0.02  # per pixel of line
+_W_WIDTH = 0.01  # per pixel the diagram grows across the flow
+
+
+def _estimate_lines(
+    fc: Flowchart, horizontal: bool
+) -> tuple[list[tuple[int, list[tuple[float, float]]]], int]:
+    """Cheap stand-in for the routed lines, in (across, along) coordinates.
+
+    Two nodes whose spans overlap get one straight run through the overlap; otherwise
+    a Z (along, across, along). Returns the polylines and the total bend count.
+    """
+
+    def box(n: Node) -> tuple[float, float, float, float]:
+        return (n.y, n.x, n.y + n.h, n.x + n.w) if horizontal else (n.x, n.y, n.x + n.w, n.y + n.h)
+
+    lines: list[tuple[int, list[tuple[float, float]]]] = []
+    bends = 0
+    for i, e in enumerate(fc.edges):
+        if e.invisible or e.src == e.dst or e.src not in fc.nodes or e.dst not in fc.nodes:
+            continue
+        a, b = box(fc.nodes[e.src]), box(fc.nodes[e.dst])
+        up, low = (a, b) if (a[1] + a[3]) <= (b[1] + b[3]) else (b, a)
+        if abs((up[1] + up[3]) - (low[1] + low[3])) < 1:
+            continue  # same rank: side to side
+        ucx, lcx = (up[0] + up[2]) / 2, (low[0] + low[2]) / 2
+        lo, hi = max(up[0], low[0]) + 14, min(up[2], low[2]) - 14
+        if lo <= hi:
+            x = min(max((ucx + lcx) / 2, lo), hi)
+            pts = [(x, up[3]), (x, low[1])]
+        else:
+            mid = (up[3] + low[1]) / 2
+            pts = [(ucx, up[3]), (ucx, mid), (lcx, mid), (lcx, low[1])]
+            bends += 2
+        lines.append((i, pts))
+    return lines, bends
+
+
+def _layout_cost(fc: Flowchart, horizontal: bool) -> float:
+    """Lower is better: crossings first, then pierced nodes, bends, length and width."""
+    lines, bends = _estimate_lines(fc, horizontal)
+    segs: list[tuple[int, tuple[float, float], tuple[float, float]]] = [
+        (i, p, q) for i, pts in lines for p, q in zip(pts, pts[1:])
+    ]
+    crossings = 0
+    for k, (i, p, q) in enumerate(segs):
+        for j, r, t in segs[k + 1 :]:
+            if i != j:
+                crossings += _segments_cross(p, q, r, t)
+    pierced = 0
+    ends = {i: (fc.edges[i].src, fc.edges[i].dst) for i, _ in lines}
+    for i, p, q in segs:
+        for nid, n in fc.nodes.items():
+            if nid in ends[i] or n.w <= 0:
+                continue
+            x0, y0, x1, y1 = (
+                (n.y, n.x, n.y + n.h, n.x + n.w) if horizontal else (n.x, n.y, n.x + n.w, n.y + n.h)
+            )
+            if (
+                abs(p[0] - q[0]) < 0.01
+                and x0 + 2 < p[0] < x1 - 2
+                and min(p[1], q[1]) < y1
+                and y0 < max(p[1], q[1])
+            ):
+                pierced += 1
+    length = sum(abs(p[0] - q[0]) + abs(p[1] - q[1]) for _i, p, q in segs)
+    lo = min((n.y if horizontal else n.x) for n in fc.nodes.values())
+    hi = max(((n.y + n.h) if horizontal else (n.x + n.w)) for n in fc.nodes.values())
+    return (
+        _W_CROSS * crossings
+        + _W_PIERCE * pierced
+        + _W_BEND * bends
+        + _W_LENGTH * length
+        + _W_WIDTH * (hi - lo)
+    )
 
 
 def _span(node: Node, horizontal: bool) -> float:

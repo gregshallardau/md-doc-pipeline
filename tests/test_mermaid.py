@@ -1775,11 +1775,11 @@ def test_detour_does_not_leave_a_node_by_its_side_in_a_down_chart() -> None:
 def test_group_members_follow_the_order_of_their_neighbours_in_earlier_groups() -> None:
     """Two sources feeding two targets in the other order must not cross over."""
     src = """flowchart TD
-    subgraph S[Sources]
+    subgraph S[S]
       A[Web]
       B[Tickets]
     end
-    subgraph T[Targets]
+    subgraph T[T]
       X[Batch]
       Y[Events]
     end
@@ -1807,3 +1807,40 @@ def test_lone_edge_between_overlapping_nodes_is_a_straight_line() -> None:
     paths = re.findall(r'<path d="([^"]+)"', svg)
     edge = next(p for p in paths if p.startswith("M "))
     assert " Q " not in edge  # no bends, hence no corner curves
+
+
+def test_layout_cost_prefers_straight_uncrossed_lines() -> None:
+    def cost(pos_b: float, pos_d: float) -> float:
+        fc = m.Flowchart(direction="TD")
+        for nid, x, y in (("A", 0, 0), ("B", pos_b, 100), ("C", 200, 0), ("D", pos_d, 100)):
+            fc.nodes[nid] = m.Node(nid, nid, "rect", x, y, 80, 40)
+        fc.edges = [m.Edge("A", "B"), m.Edge("C", "D")]
+        return m._layout_cost(fc, False)
+
+    straight = cost(0, 200)
+    crossed = cost(200, 0)
+    jogged = cost(40, 240)
+    assert straight < jogged < crossed
+
+
+def test_group_rows_of_different_length_line_up_with_their_sources() -> None:
+    src = """flowchart TD
+    subgraph S[S]
+      A[One]
+      B[Two]
+      C[Three]
+      D[Four]
+      E[Five]
+    end
+    subgraph T[T]
+      W[Under three]
+      X[Under five]
+    end
+    C --> W
+    E --> X
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    paths = re.findall(r'<path d="([^"]+)"', svg)
+    edges = [p for p in paths if p.startswith("M ") and not p.endswith("Z")]
+    assert len(edges) == 2
+    assert not any(" Q " in p for p in edges)  # both lines run straight: no bends

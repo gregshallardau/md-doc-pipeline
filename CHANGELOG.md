@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts with subgraphs get a final polish: groups and their members are slid and swapped, keeping a change only when an estimate of the drawn lines improves (crossings first, then lines through unrelated nodes, bends, length). Rows of different lengths line up with the nodes they connect to and most lines run straight.
+
 - Mermaid flowcharts with subgraphs: a group whose members have no order of their own slides along its row so each member sits directly under (or over) the node it connects to — a row of four under a row of five leaves gaps where needed, and the lines between them run straight.
 
 - Mermaid flowcharts: an edge that is alone at both ends meets each node at the point where the two overlap, so it runs dead straight instead of jogging; detours prefer the middle of a side (or that straight-through point) and use a flank only when it avoids a clash.
