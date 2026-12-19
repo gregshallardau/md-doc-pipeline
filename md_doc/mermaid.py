@@ -3526,19 +3526,33 @@ def _orthogonal_route(
 
     soft_rects: list[_Rect] = soft or []
 
+    def bucketed(rects: list[_Rect]) -> dict[int, list[_Rect]]:
+        """Rects filed by 24px columns, so a point is tested against nearby ones only."""
+        table: dict[int, list[_Rect]] = defaultdict(list)
+        for r in rects:
+            for col in range(int(r[0] // 24), int(r[2] // 24) + 1):
+                table[col].append(r)
+        return table
+
+    obstacle_cols = bucketed(obstacles)
+    soft_cols = bucketed(soft_rects)
     blocked_memo: dict[tuple[float, float], bool] = {}
     soft_memo: dict[tuple[float, float], bool] = {}
 
     def blocked(x: float, y: float) -> bool:
         hit = blocked_memo.get((x, y))
         if hit is None:
-            hit = blocked_memo[(x, y)] = any(o[0] < x < o[2] and o[1] < y < o[3] for o in obstacles)
+            hit = blocked_memo[(x, y)] = any(
+                o[0] < x < o[2] and o[1] < y < o[3] for o in obstacle_cols.get(int(x // 24), ())
+            )
         return hit
 
     def in_soft(x: float, y: float) -> bool:
         hit = soft_memo.get((x, y))
         if hit is None:
-            hit = soft_memo[(x, y)] = any(o[0] < x < o[2] and o[1] < y < o[3] for o in soft_rects)
+            hit = soft_memo[(x, y)] = any(
+                o[0] < x < o[2] and o[1] < y < o[3] for o in soft_cols.get(int(x // 24), ())
+            )
         return hit
 
     _End = tuple[tuple[float, float], tuple[float, float], tuple[int, int]]
@@ -4341,6 +4355,9 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 if src is dst:
                     continue
                 others = {k: v for k, v in [*usual.items(), *routes.items()] if k != edge_idx}
+                current = _route_quality(routes[edge_idx], others)
+                if current[0] == 0 and current[1] <= 2:
+                    continue  # nothing to gain: it crosses no line and bends at most twice
                 soft = [
                     (min(x0, x1) - 8, min(y0, y1) - 8, max(x0, x1) + 8, max(y0, y1) + 8)
                     for pts in others.values()
@@ -4356,9 +4373,7 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                     _edge_lane(fc, fc.edges[edge_idx]),
                     soft,
                 )
-                if fresh and _route_quality(fresh, others) < _route_quality(
-                    routes[edge_idx], others
-                ):
+                if fresh and _route_quality(fresh, others) < current:
                     routes[edge_idx] = fresh
                     changed = True
             if not changed:
