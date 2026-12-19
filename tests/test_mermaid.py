@@ -1625,3 +1625,22 @@ def test_rank_gap_grows_with_the_edges_crossing_it():
     gap_few = few.nodes["B"].y - (few.nodes["A"].y + few.nodes["A"].h)
     gap_many = many.nodes["B0"].y - (many.nodes["A0"].y + many.nodes["A0"].h)
     assert gap_many > gap_few
+
+
+def test_split_diagram_parts_leave_room_for_the_heading_and_margins():
+    steps = "\n".join(f"  s{i}[Step {i}] --> s{i + 1}[Step {i + 1}]" for i in range(1, 12))
+    theme = {"page_px": "945", "column_px": "700"}
+    parts = m.render_to_svgs("flowchart TD\n" + steps, theme)
+    assert len(parts) >= 2
+    for part in parts:
+        height = float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', part).group(1))
+        assert height <= 945 - m._PART_RESERVE + 1
+
+
+def test_split_diagram_parts_are_balanced_not_greedy():
+    steps = "\n".join(f"  s{i}[Step {i}] --> s{i + 1}[Step {i + 1}]" for i in range(1, 14))
+    parts = m.render_to_svgs("flowchart TD\n" + steps, {"page_px": "945", "column_px": "700"})
+    heights = [
+        float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', p).group(1)) for p in parts
+    ]
+    assert min(heights) >= 0.4 * max(heights), f"a sliver of a part: {heights}"

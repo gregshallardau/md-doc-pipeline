@@ -3471,6 +3471,7 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
 # ---------------------------------------------------------------------------
 
 _PAGE_GAP = 64.0  # extra space opened at each cut, for the connectors
+_PART_RESERVE = 150.0  # page height kept free beside a part: heading, margins, connectors
 _CONNECTOR_R = 8.0
 
 
@@ -3493,9 +3494,12 @@ def _open_page_gaps(fc: Flowchart, t: dict[str, str]) -> list[tuple[float, float
     ox, oy, width, height = _flow_extent(fc)
     column = float(t.get("column_px") or width)
     scale = min(1.0, column / width) if width else 1.0
-    limit = page / scale * 0.9  # leave room for the space around a figure
-    if height <= limit:
+    if height <= page / scale * 0.9:  # fits one page with the space around a figure
         return []
+    # Each part also shares its page with the heading above it and the margins around it,
+    # so it gets less than the page: a part as tall as the page could never sit beside its
+    # own heading, which would jump ahead and leave a blank page behind.
+    limit = max(page - _PART_RESERVE, page * 0.5) / scale
     gaps: list[tuple[float, float]] = []
     top = oy
     while _flow_bottom(fc) + 10 - top > limit:
@@ -3510,7 +3514,10 @@ def _open_page_gaps(fc: Flowchart, t: dict[str, str]) -> list[tuple[float, float
         fits = [g for g in free if g[0] > top + 40 and (g[0] + g[1]) / 2 + _PAGE_GAP <= top + limit]
         if not fits:
             break  # nothing left to cut at: the rest stays whole (and warns)
-        lo, hi = fits[-1]
+        # Aim for equal parts rather than filling each page and leaving a sliver at the end
+        remaining = _flow_bottom(fc) + 10 - top
+        aim = top + remaining / math.ceil(remaining / limit)
+        lo, hi = min(fits, key=lambda g: abs((g[0] + g[1]) / 2 - aim))
         at = (lo + hi) / 2
         _insert_space(fc, at, _PAGE_GAP)
         gaps.append((lo, hi + _PAGE_GAP))

@@ -630,6 +630,11 @@ def _keep_heading_with_next(html_body: str, *, split_tables: bool = False) -> st
                 previous_end = match.end()
                 if len(grouped) == 2:
                     break
+                # A split diagram is several parts that together fill more than a page:
+                # the heading stays with the first part only, or the whole group could
+                # never fit one page and would jump ahead, leaving a blank page behind.
+                if 'class="mermaid-diagram"' in match.group(0):
+                    break
             while grouped and not _balanced_html("".join(m.group(0) for m in grouped)):
                 grouped.pop()
             # Stop collecting at the first forced page-break div.

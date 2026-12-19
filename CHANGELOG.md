@@ -142,6 +142,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Split Mermaid diagrams no longer leave a blank page.** A diagram too tall for one page is cut
+  into parts sized to leave room for the heading and margins beside them (not a full page each), the
+  cuts are balanced so the last part is not a sliver, and a heading is kept with the first part only —
+  grouping every part under the heading made a block too big for any page, which jumped ahead and left
+  an empty page behind.
 - **Mermaid hexagon nodes survive templating.** `id{{label}}` was read as a Jinja expression, so
   `MQ{{Message queue}}` aborted the build with a syntax error and `h{{Hex}}` drew as a plain box. Inside
   `mermaid` fences a `{{ … }}` written straight after a node id is now the hexagon shape; a standalone
