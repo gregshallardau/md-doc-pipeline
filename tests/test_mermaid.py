@@ -1653,7 +1653,7 @@ def test_tall_unsplittable_diagram_shrinks_to_fit_the_page():
     plain = m.render_to_svg(source, theme)
     fitted = m.render_to_svgs(source, theme)
     assert len(fitted) == 1
-assert _svg_h(plain) > 945 - m._PART_RESERVE
+    assert _svg_h(plain) > 945 - m._PART_RESERVE
     assert _svg_h(fitted[0]) <= 945 - m._PART_RESERVE + 1
     assert "scale(" in fitted[0]
 
