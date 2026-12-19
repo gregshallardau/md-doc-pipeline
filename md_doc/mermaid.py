@@ -4745,7 +4745,7 @@ def _avoid_frames(
     return _orthogonal_route(
         src,
         dst,
-        _inflate(nodes, 8) + _inflate(frames, 12),
+        _inflate(nodes, 7) + _inflate(frames, 12),
         stub=18.0,
         soft=soft,
         flow="x" if horizontal else "y",
