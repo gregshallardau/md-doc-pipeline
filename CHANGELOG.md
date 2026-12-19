@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts with subgraphs: a detoured edge can meet a node at either flank of a side as well as its middle, so several edges into one node each arrive on their own line instead of sharing one corridor and wrapping round the node.
+
 - Mermaid flowcharts with subgraphs: group members are arranged jointly to minimise crossings (every order is tried for groups of up to six), free nodes line up with the middle of their neighbours so runs are straight instead of dog-legged, and detours are rerouted once all lines are known, keeping the path with fewer crossings, then fewer bends. Crossing another line now costs far more than a longer, cleaner path.
 
 - Mermaid flowcharts with subgraphs: members of a group are ordered by where their neighbours in earlier groups sit, so lines between groups stop crossing over (e.g. two sources feeding two targets in the opposite order).

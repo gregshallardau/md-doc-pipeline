@@ -2962,6 +2962,20 @@ def _side_point(n: Node, side: str) -> tuple[float, float]:
     }[side]
 
 
+_ENTRY_SHARES = (-0.3, 0.0, 0.3)  # where along a side a detour may meet it, from its middle
+
+
+def _side_points(n: Node, side: str) -> list[tuple[float, float]]:
+    """Points a detour may leave or enter ``side`` of ``n`` by: the middle, and (on straight
+    sides) either flank, so several edges into one node each get a place of their own."""
+    px, py = _side_point(n, side)
+    if n.shape in ("diamond", "circle", "ellipse", "doublecircle", "hexagon"):
+        return [(px, py)]
+    if side in ("top", "bottom"):
+        return [(px + f * n.w, py) for f in _ENTRY_SHARES]
+    return [(px, py + f * n.h) for f in _ENTRY_SHARES]
+
+
 def _orthogonal_route(
     a: Node,
     b: Node,
@@ -3026,10 +3040,10 @@ def _orthogonal_route(
 
     for side, (dx, dy) in _SIDES.items():
         for node, found in ((a, starts), (b, ends)):
-            px, py = _side_point(node, side)
-            sx, sy = px + dx * stub, py + dy * stub
-            if not blocked(sx, sy):
-                found.append(((px, py), (sx, sy), (dx, dy)))
+            for px, py in _side_points(node, side):
+                sx, sy = px + dx * stub, py + dy * stub
+                if not blocked(sx, sy):
+                    found.append(((px, py), (sx, sy), (dx, dy)))
     if not starts or not ends:
         return None
     xs_set = {o[0] for o in obstacles + soft_rects} | {o[2] for o in obstacles + soft_rects}
