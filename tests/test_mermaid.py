@@ -1888,3 +1888,22 @@ def test_tidy_route_snaps_pixel_jogs_flat() -> None:
     assert m._tidy_route(pts) == [(10.0, 0.0), (10.0, 90.0)]
     z = [(0.0, 0.0), (0.0, 40.0), (60.0, 40.0), (60.0, 90.0)]
     assert m._tidy_route(z) == z
+
+
+def test_loop_back_leaves_and_enters_by_the_sides() -> None:
+    svg = m.render_to_svg(
+        "flowchart TD\n  A[Start] --> B[Middle]\n  B --> C[Check]\n  C -->|again| A\n",
+        m.DEFAULT_THEME,
+    )
+    edges = [
+        p
+        for p in re.findall(r'<path d="([^"]+)"', svg)
+        if p.startswith("M ") and not p.endswith("Z")
+    ]
+    loop = max(
+        edges,
+        key=lambda p: max(float(c.split(",")[0]) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)),
+    )
+    nums = [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", loop)]
+    # the first run leaves sideways (horizontal), not out of the bottom of the node
+    assert abs(nums[0][1] - nums[1][1]) < 0.5 and abs(nums[0][0] - nums[1][0]) > 5

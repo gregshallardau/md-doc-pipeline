@@ -2320,17 +2320,45 @@ def _layout_layered(
                     center[n] = left + minor(n) / 2
                     left += minor(n) + (spacing(n, members[j + 1]) if j + 1 < len(members) else 0)
 
+    def _real_first(ids: list[str]) -> tuple[str, ...]:
+        """Real neighbours only when there are any: lanes of long edges do not pull a node."""
+        real = [i for i in ids if fc.nodes[i].shape != "dummy"]
+        return tuple(real or ids)
+
+    def _kin_shift(row: list[str], i: int, kin: dict[str, tuple[str, ...]]) -> float:
+        """How far a lane node steps aside from a real node sharing its neighbours.
+
+        Without it the lane and the real node both wish for the same spot and settle
+        on their mean, pulling the real node out of line with its parent and child.
+        """
+        n = row[i]
+        if fc.nodes[n].shape != "dummy" or not kin.get(n):
+            return 0.0
+        for j, sign in ((i - 1, 1.0), (i + 1, -1.0)):
+            if (
+                0 <= j < len(row)
+                and fc.nodes[row[j]].shape != "dummy"
+                and kin.get(row[j]) == kin[n]
+            ):
+                return sign * (minor(row[j]) / 2 + spacing(row[j], n) + minor(n) / 2)
+        return 0.0
+
     def _top_down() -> None:
         for lvl in sorted(order):
             clusters: list[tuple[list[str], float | None]] = []
             prev_key: tuple[str, ...] | None = None
-            for n in order[lvl]:
-                ps = [p for p in parents_map.get(n, []) if p in center]
+            row = order[lvl]
+            kin = {n: _real_first([p for p in parents_map.get(n, []) if p in center]) for n in row}
+            for i, n in enumerate(row):
+                ps = list(kin[n])
                 key = tuple(ps)
                 desired = sum(center[p] for p in ps) / len(ps) if ps else None
-                if ps and key == prev_key:
+                lane = fc.nodes[n].shape == "dummy" and _kin_shift(row, i, kin) != 0.0
+                if ps and key == prev_key and not lane and fc.nodes[row[i - 1]].shape != "dummy":
                     clusters[-1][0].append(n)
                 else:
+                    if desired is not None and lane:
+                        desired += _kin_shift(row, i, kin)
                     clusters.append(([n], desired if ps else center.get(n, fc.pos_hint.get(n))))
                 prev_key = key if ps else None
             _pack(clusters)
@@ -2338,9 +2366,18 @@ def _layout_layered(
     def _bottom_up() -> None:
         for lvl in sorted(order, reverse=True):
             clusters = []
-            for n in order[lvl]:
-                ks = [k for k in children_map.get(n, []) if levels.get(k, 0) > lvl and k in center]
+            row = order[lvl]
+            kin = {
+                n: _real_first(
+                    [k for k in children_map.get(n, []) if levels.get(k, 0) > lvl and k in center]
+                )
+                for n in row
+            }
+            for i, n in enumerate(row):
+                ks = kin[n]
                 desired = sum(center[k] for k in ks) / len(ks) if ks else center.get(n)
+                if desired is not None and ks:
+                    desired += _kin_shift(row, i, kin)
                 clusters.append(([n], desired))
             _pack(clusters)
 
@@ -3575,6 +3612,11 @@ def _orthogonal_route(
         """Extra cost of a heading, given as the direction of travel at that end."""
         if flow is None or level:
             return 0.0
+        if toward == -1:  # a loop back: out of one side, up the margin, into the other side
+            if (abs(heading[0]), abs(heading[1])) == sideways:
+                # the right-hand (or lower) margin is the usual one for a loop
+                return 0.0 if heading[1 - axis] > 0 else 12.0
+            return _SIDE_PENALTY
         if (abs(heading[0]), abs(heading[1])) == sideways:
             return _SIDE_PENALTY
         return _SIDE_PENALTY if heading[axis] == -toward else 0.0
@@ -4313,6 +4355,47 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
         if src is dst:  # a self-loop: its own small loop beside the node
             routes[edge_idx] = _self_loop_route(src, direction in ("LR", "RL"))
         ends[edge_idx] = (src, dst, direction)
+    if not fc.subgraphs:
+        # A loop back leaves one side of its node and runs up the margin into the other side
+        for edge_idx, (src, dst, direction) in ends.items():
+            if src is dst or edge_idx in routes:
+                continue
+            horizontal = direction in ("LR", "RL")
+            a = src.x + src.w / 2 if horizontal else src.y + src.h / 2
+            b = dst.x + dst.w / 2 if horizontal else dst.y + dst.h / 2
+            if direction in ("BT", "RL") or a - b < 30:
+                continue
+            soft: list[_Rect] = []
+            for k, (o_s, o_d, o_dir) in ends.items():
+                if k == edge_idx or k in routes or o_s is o_d:
+                    continue
+                other = _route_points(
+                    o_s,
+                    o_d,
+                    fc.waypoints.get(k) or [],
+                    o_dir in ("LR", "RL"),
+                    fc.edges[k].label,
+                    ports.get((k, "out")),
+                    ports.get((k, "in")),
+                    _edge_lane(fc, fc.edges[k]),
+                )[0]
+                soft += [
+                    (min(x0, x1) - 8, min(y0, y1) - 8, max(x0, x1) + 8, max(y0, y1) + 8)
+                    for (x0, y0), (x1, y1) in zip(other, other[1:])
+                ]
+            route = _avoid_frames(
+                fc,
+                edge_idx,
+                src,
+                dst,
+                direction,
+                ports,
+                _edge_lane(fc, fc.edges[edge_idx]),
+                soft,
+                force=True,
+            )
+            if route:
+                routes[edge_idx] = route
     if fc.subgraphs:
         # Edges on their usual paths first; detours then keep their distance from them
         usual: dict[int, list[tuple[float, float]]] = {}
@@ -4717,6 +4800,7 @@ def _avoid_frames(
     ports: dict[tuple[int, str], _Port],
     lane: float,
     soft: list[_Rect] | None = None,
+    force: bool = False,
 ) -> list[tuple[float, float]] | None:
     """A detour for an edge whose usual path would cut through a frame (None if clear).
 
@@ -4724,7 +4808,7 @@ def _avoid_frames(
     since their usual path was laid out for the group as a whole.
     """
     nodes, frames = _route_obstacles(fc, idx)
-    cross = fc.clusters is not None and idx in fc.clusters.cross
+    cross = force or (fc.clusters is not None and idx in fc.clusters.cross)
     if not cross:
         if not frames:
             return None
