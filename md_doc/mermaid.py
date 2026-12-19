@@ -2858,8 +2858,20 @@ def _orthogonal_route(
 
     soft_rects: list[_Rect] = soft or []
 
+    blocked_memo: dict[tuple[float, float], bool] = {}
+    soft_memo: dict[tuple[float, float], bool] = {}
+
     def blocked(x: float, y: float) -> bool:
-        return any(o[0] < x < o[2] and o[1] < y < o[3] for o in obstacles)
+        hit = blocked_memo.get((x, y))
+        if hit is None:
+            hit = blocked_memo[(x, y)] = any(o[0] < x < o[2] and o[1] < y < o[3] for o in obstacles)
+        return hit
+
+    def in_soft(x: float, y: float) -> bool:
+        hit = soft_memo.get((x, y))
+        if hit is None:
+            hit = soft_memo[(x, y)] = any(o[0] < x < o[2] and o[1] < y < o[3] for o in soft_rects)
+        return hit
 
     _End = tuple[tuple[float, float], tuple[float, float], tuple[int, int]]
     starts: list[_End] = []
@@ -2893,7 +2905,13 @@ def _orthogonal_route(
     for port, (sx, sy), (dx, dy) in ends:
         goal[(ix[sx], iy[sy])].append((port, (-dx, -dy)))
 
-    heap: list[tuple[float, int, int, int, int]] = []
+    goal_xy = [(xs[gi], ys[gj]) for gi, gj in goal]
+
+    def lead(i: int, j: int) -> float:
+        # Straight-line (right-angled) distance to the nearest goal: A* explores toward it
+        return min(abs(xs[i] - gx) + abs(ys[j] - gy) for gx, gy in goal_xy)
+
+    heap: list[tuple[float, float, int, int, int]] = []
     prev: dict[tuple[int, int, int], tuple[int, int, int] | None] = {}
     best: dict[tuple[int, int, int], float] = {}
     first_port: dict[tuple[int, int, int], tuple[float, float]] = {}
@@ -2903,11 +2921,11 @@ def _orthogonal_route(
             best[state] = stub
             prev[state] = None
             first_port[state] = port
-            heapq.heappush(heap, (stub, *state, 0))
+            heapq.heappush(heap, (stub + lead(state[0], state[1]), stub, *state))
     done: tuple[float, tuple[int, int, int], tuple[float, float]] | None = None
     while heap:
-        cost, i, j, d, _ = heapq.heappop(heap)
-        if cost > best.get((i, j, d), math.inf) or (done and cost >= done[0]):
+        _f, cost, i, j, d = heapq.heappop(heap)
+        if cost > best.get((i, j, d), math.inf) or (done and _f >= done[0]):
             continue
         for port, arrive in goal.get((i, j), []):
             ad = dirs.index(arrive)
@@ -2927,14 +2945,14 @@ def _orthogonal_route(
                 continue
             step = abs(x1 - x0) + abs(y1 - y0)
             mx_, my_ = (x0 + x1) / 2, (y0 + y1) / 2
-            if any(o[0] < mx_ < o[2] and o[1] < my_ < o[3] for o in soft_rects):
+            if in_soft(mx_, my_):
                 step *= 4
             step += 0 if nd == d else _BEND_COST
             state = (ni, nj, nd)
             if cost + step < best.get(state, math.inf):
                 best[state] = cost + step
                 prev[state] = (i, j, d)
-                heapq.heappush(heap, (cost + step, ni, nj, nd, 0))
+                heapq.heappush(heap, (cost + step + lead(ni, nj), cost + step, ni, nj, nd))
     if done is None:
         return None
     _total, state, end_port = done
