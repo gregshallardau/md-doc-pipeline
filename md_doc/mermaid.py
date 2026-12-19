@@ -2265,20 +2265,54 @@ def _layout_layered(
     center: dict[str, float] = {}
 
     def _pack(clusters: list[tuple[list[str], float | None]]) -> None:
-        right: float | None = None
-        prev_id = ""
-        for members, desired in clusters:
-            width = sum(minor(n) for n in members) + sum(
-                spacing(a, b) for a, b in zip(members, members[1:])
-            )
-            left = padding if right is None else right + spacing(prev_id, members[0])
-            if desired is not None:
-                left = max(left, desired - width / 2)
-            for i, n in enumerate(members):
-                center[n] = left + minor(n) / 2
-                left += minor(n) + (spacing(n, members[i + 1]) if i + 1 < len(members) else 0)
-            right = left
-            prev_id = members[-1]
+        """Place clusters left to right, each as close to its wish as the others allow.
+
+        Clusters that would overlap merge into a block that settles on the mean of
+        their wishes, so a crowd is centred on what it wants instead of being
+        shoved sideways by whatever sits to its left.
+        """
+        widths = [
+            sum(minor(n) for n in m) + sum(spacing(a, b) for a, b in zip(m, m[1:]))
+            for m, _ in clusters
+        ]
+        # block: [first cluster, last cluster, left edge, wishes (ideal left - offset)]
+        blocks: list[list] = []
+        for i, (members, desired) in enumerate(clusters):
+            blocks.append([i, i, 0.0, [] if desired is None else [desired - widths[i] / 2]])
+            while True:
+                cur = blocks[-1]
+                wish = sum(cur[3]) / len(cur[3]) if cur[3] else -1e18
+                if len(blocks) == 1:
+                    cur[2] = max(wish, padding)
+                    break
+                prev = blocks[-2]
+                prev_right = (
+                    prev[2]
+                    + sum(widths[prev[0] : prev[1] + 1])
+                    + sum(
+                        spacing(clusters[k][0][-1], clusters[k + 1][0][0])
+                        for k in range(prev[0], prev[1])
+                    )
+                )
+                need = prev_right + spacing(clusters[cur[0] - 1][0][-1], clusters[cur[0]][0][0])
+                cur[2] = max(wish, need)
+                if cur[2] > need or wish >= need:
+                    break
+                # overlap: merge into the previous block, wishes measured from its left edge
+                offset = need - prev[2]
+                prev[3] = prev[3] + [w - offset for w in cur[3]]
+                prev[1] = cur[1]
+                blocks.pop()
+                wish2 = sum(prev[3]) / len(prev[3]) if prev[3] else -1e18
+                prev[2] = max(wish2, padding) if len(blocks) == 1 else prev[2]
+        for first, last, left, _w in blocks:
+            for k in range(first, last + 1):
+                if k > first:
+                    left += spacing(clusters[k - 1][0][-1], clusters[k][0][0])
+                members = clusters[k][0]
+                for j, n in enumerate(members):
+                    center[n] = left + minor(n) / 2
+                    left += minor(n) + (spacing(n, members[j + 1]) if j + 1 < len(members) else 0)
 
     def _top_down() -> None:
         for lvl in sorted(order):
@@ -4038,10 +4072,10 @@ _PORT_SHAPES = ("rect", "rounded", "stadium", "subroutine", "fixed")
 # Shapes whose outline is not a straight side: edges still spread across them, over a
 # narrower stretch, and each one ends on the outline itself (see _port_inset).
 _PORT_SPREAD = {
-    "diamond": 0.62,
-    "circle": 0.62,
-    "ellipse": 0.62,
-    "hexagon": 0.6,
+    "diamond": 0.86,
+    "circle": 0.8,
+    "ellipse": 0.8,
+    "hexagon": 0.8,
     "cylinder": 0.7,
     "parallelogram": 0.6,
     "parallelogram_alt": 0.6,

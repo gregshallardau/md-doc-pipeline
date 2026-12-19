@@ -1718,3 +1718,26 @@ def test_self_loop_is_drawn_with_its_label() -> None:
     assert "retry" in svg
     # arrowhead path for A->B plus the loop: two edge paths with markers
     assert svg.count('marker-end="url(#arr)"') == 2
+
+
+def test_parent_is_centred_over_a_branch_pushed_aside() -> None:
+    """A subtree that crowds its neighbour must not leave its parent off to one side."""
+    src = """flowchart TD
+    R{Root} -->|a| A{A}
+    R -->|b| B{B}
+    A --> A1[A1]
+    A --> A2[A2]
+    B --> B1[B1]
+    B --> C{C}
+    C --> C1[C1]
+    C --> C2[C2]
+    C --> C3[C3]
+    """
+    fc = m.parse(src)
+    m.layout(fc)
+
+    def mid(n: str) -> float:
+        return fc.nodes[n].x + fc.nodes[n].w / 2
+
+    kids = [mid("A"), mid("B")]
+    assert abs(mid("R") - sum(kids) / 2) < 30

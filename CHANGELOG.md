@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: edges leave diamonds, circles and hexagons across a wider stretch of the outline, and nodes are placed by merging crowded neighbours into one block centred on what they want — a parent now sits over its branches instead of being pushed to one side.
+
 - Mermaid flowcharts: an edge from a node to itself (`B -->|retry| B`) is now drawn as a small loop beside the node, with its label; it used to vanish.
 - **Tall sequence, Gantt, timeline and other diagrams are no longer cut off.** A diagram that cannot be
   split between ranks is scaled to fit one page when that keeps it readable (down to 55%), in the PDF
