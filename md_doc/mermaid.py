@@ -2826,6 +2826,7 @@ def _shift_scope(
 _Rect = tuple[float, float, float, float]  # x0, y0, x1, y1
 _SIDES = {"right": (1, 0), "bottom": (0, 1), "left": (-1, 0), "top": (0, -1)}
 _BEND_COST = 28.0
+_SIDE_PENALTY = 150.0  # leaving/entering a node across the chart's flow
 
 
 def _side_point(n: Node, side: str) -> tuple[float, float]:
@@ -2844,6 +2845,7 @@ def _orthogonal_route(
     obstacles: list[_Rect],
     stub: float = 14.0,
     soft: list[_Rect] | None = None,
+    flow: str | None = None,
 ) -> list[tuple[float, float]] | None:
     """Shortest right-angled path from ``a`` to ``b`` that keeps clear of ``obstacles``.
 
@@ -2852,6 +2854,9 @@ def _orthogonal_route(
     for length and for every bend, so routes hug the gaps between frames.
     ``soft`` areas (other edges' lines) may be crossed but cost extra to run
     along, so a detour keeps its distance from them.
+    ``flow`` (``"x"`` or ``"y"``) is the direction the chart runs: leaving or entering a
+    node by a side across that flow costs extra, so an edge uses the top or bottom of a
+    node in a down chart unless the two sit level with each other.
     Returns the corner points (side of ``a`` ... side of ``b``) or None.
     """
     import heapq
@@ -2876,6 +2881,26 @@ def _orthogonal_route(
     _End = tuple[tuple[float, float], tuple[float, float], tuple[int, int]]
     starts: list[_End] = []
     ends: list[_End] = []
+    # Leaving or entering across the flow, or against the way the edge travels, costs extra
+    # (unless the two nodes share a rank, where side to side is the natural way)
+    if flow == "y":
+        level = a.y < b.y + b.h and b.y < a.y + a.h
+        sideways = (1, 0)
+        toward = 1 if b.y + b.h / 2 >= a.y + a.h / 2 else -1
+    else:
+        level = a.x < b.x + b.w and b.x < a.x + a.w
+        sideways = (0, 1)
+        toward = 1 if b.x + b.w / 2 >= a.x + a.w / 2 else -1
+    axis = 1 if flow == "y" else 0
+
+    def side_cost(heading: tuple[int, int]) -> float:
+        """Extra cost of a heading, given as the direction of travel at that end."""
+        if flow is None or level:
+            return 0.0
+        if (abs(heading[0]), abs(heading[1])) == sideways:
+            return _SIDE_PENALTY
+        return _SIDE_PENALTY if heading[axis] == -toward else 0.0
+
     for side, (dx, dy) in _SIDES.items():
         for node, found in ((a, starts), (b, ends)):
             px, py = _side_point(node, side)
@@ -2917,11 +2942,12 @@ def _orthogonal_route(
     first_port: dict[tuple[int, int, int], tuple[float, float]] = {}
     for port, (sx, sy), heading in starts:
         state = (ix[sx], iy[sy], dirs.index(heading))
-        if stub < best.get(state, math.inf):
-            best[state] = stub
+        start_cost = stub + side_cost(heading)
+        if start_cost < best.get(state, math.inf):
+            best[state] = start_cost
             prev[state] = None
             first_port[state] = port
-            heapq.heappush(heap, (stub + lead(state[0], state[1]), stub, *state))
+            heapq.heappush(heap, (start_cost + lead(state[0], state[1]), start_cost, *state))
     done: tuple[float, tuple[int, int, int], tuple[float, float]] | None = None
     while heap:
         _f, cost, i, j, d = heapq.heappop(heap)
@@ -2931,7 +2957,7 @@ def _orthogonal_route(
             ad = dirs.index(arrive)
             if (dirs[d][0] + arrive[0], dirs[d][1] + arrive[1]) == (0, 0):
                 continue  # would double back into the stub
-            total = cost + stub + (0 if ad == d else _BEND_COST)
+            total = cost + stub + (0 if ad == d else _BEND_COST) + side_cost(arrive)
             if done is None or total < done[0]:
                 done = (total, (i, j, d), port)
         for nd, (dx, dy) in enumerate(dirs):
@@ -3053,7 +3079,10 @@ def _route_obstacles(fc: Flowchart, idx: int) -> tuple[list[_Rect], list[_Rect]]
             # the edge may cross its own group's frame, but not the title in it
             if sg.label:
                 title_w = _text_w(sg.label, _FS_SM, 600) + 14
-                nodes.append((sg.x, sg.y, sg.x + min(title_w, sg.w), sg.y + _SG_TITLE))
+                # (pre-shrunk: the router inflates every obstacle by 10)
+                nodes.append(
+                    (sg.x + 10, sg.y + 10, sg.x + min(title_w, sg.w) - 10, sg.y + _SG_TITLE - 10)
+                )
             continue
         frames.append((sg.x, sg.y, sg.x + sg.w, sg.y + sg.h))
     return nodes, frames
@@ -3775,7 +3804,12 @@ def _avoid_frames(
         if not _polyline_hits(pts, frames):
             return None
     return _orthogonal_route(
-        src, dst, _inflate(nodes, 10) + _inflate(frames, 12), stub=18.0, soft=soft
+        src,
+        dst,
+        _inflate(nodes, 10) + _inflate(frames, 12),
+        stub=18.0,
+        soft=soft,
+        flow="x" if direction in ("LR", "RL") else "y",
     )
 
 

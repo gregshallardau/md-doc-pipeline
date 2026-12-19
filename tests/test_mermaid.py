@@ -1741,3 +1741,32 @@ def test_parent_is_centred_over_a_branch_pushed_aside() -> None:
 
     kids = [mid("A"), mid("B")]
     assert abs(mid("R") - sum(kids) / 2) < 30
+
+
+def test_detour_does_not_leave_a_node_by_its_side_in_a_down_chart() -> None:
+    src = """flowchart TD
+    subgraph Top
+      A[One]
+      B[Two]
+      C[Support tickets]
+    end
+    subgraph Mid
+      D[Batch]
+      E[Event]
+    end
+    A --> D
+    B --> E
+    C --> D
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    # every edge path starts at the bottom of its node: no path begins on a node's side
+    fc = m.parse(src)
+    m.layout(fc)
+    c = fc.nodes["C"]
+    starts = [
+        tuple(map(float, mt.groups())) for mt in re.finditer(r'<path d="M ([\d.]+),([\d.]+)', svg)
+    ]
+    assert starts  # drew edges
+    assert not any(
+        abs(x - c.x) < 1 or abs(x - (c.x + c.w)) < 1 for x, y in starts if c.y < y < c.y + c.h
+    )
