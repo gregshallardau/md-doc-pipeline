@@ -142,6 +142,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+
+- Mermaid flowcharts: an edge from a node to itself (`B -->|retry| B`) is now drawn as a small loop beside the node, with its label; it used to vanish.
 - **Tall sequence, Gantt, timeline and other diagrams are no longer cut off.** A diagram that cannot be
   split between ranks is scaled to fit one page when that keeps it readable (down to 55%), in the PDF
   and in the pictures embedded in Word and PowerPoint. A sequence diagram too tall even for that is cut

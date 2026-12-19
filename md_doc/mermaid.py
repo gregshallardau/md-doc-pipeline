@@ -3307,6 +3307,36 @@ class _Drawing:
     pills: list[tuple[float, float, float, float]]  # edge label boxes
 
 
+_LOOP_OUT = 28.0  # how far a self-loop stands off its node
+
+
+def _self_loop_route(node: Node, horizontal: bool) -> list[tuple[float, float]]:
+    """A small loop leaving and re-entering one node: right side (down charts) or top (across)."""
+    cx, cy = node.x + node.w / 2, node.y + node.h / 2
+    hw, hh = node.w / 2, node.h / 2
+    d = 0.22  # how far each end sits from the middle of the side, as a share of its half-length
+
+    def edge_at(f: float) -> float:
+        """Half-extent of the outline at a fraction ``f`` along the side."""
+        if node.shape == "diamond":
+            return 1 - abs(f)
+        if node.shape in ("circle", "ellipse", "doublecircle"):
+            return (1 - f * f) ** 0.5
+        return 1.0
+
+    if horizontal:
+        a, b = cx - d * 2 * hw, cx + d * 2 * hw
+        top_a = cy - hh * edge_at((a - cx) / hw)
+        top_b = cy - hh * edge_at((b - cx) / hw)
+        up = min(top_a, top_b) - _LOOP_OUT
+        return [(a, top_a), (a, up), (b, up), (b, top_b)]
+    ya, yb = cy - d * 2 * hh, cy + d * 2 * hh
+    xa = cx + hw * edge_at((ya - cy) / hh)
+    xb = cx + hw * edge_at((yb - cy) / hh)
+    out = max(xa, xb) + _LOOP_OUT
+    return [(xa, ya), (out, ya), (out, yb), (xb, yb)]
+
+
 def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     """Route and draw every frame, edge and node of a laid-out flowchart."""
     parts: list[str] = []
@@ -3326,12 +3356,16 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
         if not src or not dst:
             continue
         direction = clusters.direction.get(edge_idx, fc.direction) if clusters else fc.direction
+        if src is dst:  # a self-loop: its own small loop beside the node
+            routes[edge_idx] = _self_loop_route(src, direction in ("LR", "RL"))
         ends[edge_idx] = (src, dst, direction)
     if fc.subgraphs:
         # Edges on their usual paths first; detours then keep their distance from them
         usual: dict[int, list[tuple[float, float]]] = {}
         for edge_idx, (src, dst, direction) in ends.items():
             edge = fc.edges[edge_idx]
+            if src is dst:
+                continue
             if not (clusters and edge_idx in clusters.cross):
                 usual[edge_idx] = _route_points(
                     src,
@@ -3344,6 +3378,8 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                     _edge_lane(fc, edge),
                 )[0]
         for edge_idx, (src, dst, direction) in ends.items():
+            if src is dst:
+                continue
             soft = [
                 (min(x0, x1) - 8, min(y0, y1) - 8, max(x0, x1) + 8, max(y0, y1) + 8)
                 for k, pts in [*usual.items(), *routes.items()]

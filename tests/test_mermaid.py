@@ -1711,3 +1711,10 @@ def test_sequence_is_never_cut_inside_a_block():
             if isinstance(ev, m.SeqBlock):
                 depth += 1 if ev.kind == "alt" else -1 if ev.kind == "end" else 0
         assert depth == 0, f"cut at {cut} falls inside the alt block"
+
+
+def test_self_loop_is_drawn_with_its_label() -> None:
+    svg = m.render_to_svg("flowchart TD\nA[Start] --> B{Check}\nB -->|retry| B\n", m.DEFAULT_THEME)
+    assert "retry" in svg
+    # arrowhead path for A->B plus the loop: two edge paths with markers
+    assert svg.count('marker-end="url(#arr)"') == 2
