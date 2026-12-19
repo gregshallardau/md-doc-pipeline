@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: an edge that is alone at both ends meets each node at the point where the two overlap, so it runs dead straight instead of jogging; detours prefer the middle of a side (or that straight-through point) and use a flank only when it avoids a clash.
+
 - Mermaid flowcharts with subgraphs: a detoured edge can meet a node at either flank of a side as well as its middle, so several edges into one node each arrive on their own line instead of sharing one corridor and wrapping round the node.
 
 - Mermaid flowcharts with subgraphs: group members are arranged jointly to minimise crossings (every order is tried for groups of up to six), free nodes line up with the middle of their neighbours so runs are straight instead of dog-legged, and detours are rerouted once all lines are known, keeping the path with fewer crossings, then fewer bends. Crossing another line now costs far more than a longer, cleaner path.

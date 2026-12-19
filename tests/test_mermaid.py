@@ -1800,3 +1800,10 @@ def test_route_quality_counts_crossings_before_bends() -> None:
     assert m._route_quality(crossing, other)[0] == 1
     assert m._route_quality(clear, other)[0] == 0
     assert m._route_quality(clear, other) < m._route_quality(crossing, other)
+
+
+def test_lone_edge_between_overlapping_nodes_is_a_straight_line() -> None:
+    svg = m.render_to_svg("flowchart TD\nA[Wide node here] --> B[Other node]\n", m.DEFAULT_THEME)
+    paths = re.findall(r'<path d="([^"]+)"', svg)
+    edge = next(p for p in paths if p.startswith("M "))
+    assert " Q " not in edge  # no bends, hence no corner curves

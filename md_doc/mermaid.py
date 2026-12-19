@@ -2962,18 +2962,36 @@ def _side_point(n: Node, side: str) -> tuple[float, float]:
     }[side]
 
 
-_ENTRY_SHARES = (-0.3, 0.0, 0.3)  # where along a side a detour may meet it, from its middle
+_ENTRY_SHARES = (-0.3, 0.3)  # flank positions along a side, from its middle
+_FLANK_COST = 30.0  # a flank costs this much more than the middle or a straight-through point
 
 
-def _side_points(n: Node, side: str) -> list[tuple[float, float]]:
-    """Points a detour may leave or enter ``side`` of ``n`` by: the middle, and (on straight
-    sides) either flank, so several edges into one node each get a place of their own."""
+def _side_points(
+    n: Node, side: str, other: Node | None = None
+) -> list[tuple[tuple[float, float], float]]:
+    """Points (and their extra cost) a detour may leave or enter ``side`` of ``n`` by.
+
+    The middle is free, and so is the point that lines up with ``other`` (a dead-straight
+    run when the two overlap); flanks on straight sides cost extra, so they are used only
+    when the middle is taken or crossed.
+    """
     px, py = _side_point(n, side)
+    pts: list[tuple[tuple[float, float], float]] = [((px, py), 0.0)]
     if n.shape in ("diamond", "circle", "ellipse", "doublecircle", "hexagon"):
-        return [(px, py)]
-    if side in ("top", "bottom"):
-        return [(px + f * n.w, py) for f in _ENTRY_SHARES]
-    return [(px, py + f * n.h) for f in _ENTRY_SHARES]
+        return pts
+    along_x = side in ("top", "bottom")
+    size = n.w if along_x else n.h
+    mid = px if along_x else py
+    if other is not None:
+        o0, o1 = (other.x, other.x + other.w) if along_x else (other.y, other.y + other.h)
+        lo, hi = max(mid - size / 2, o0) + 14, min(mid + size / 2, o1) - 14
+        if lo <= hi:
+            aim = min(max((mid + (o0 + o1) / 2) / 2, lo), hi)  # the same point from both ends
+            if abs(aim - mid) > 1:
+                pts.append(((aim, py) if along_x else (px, aim), 0.0))
+    for f in _ENTRY_SHARES:
+        pts.append(((px + f * n.w, py) if along_x else (px, py + f * n.h), _FLANK_COST))
+    return pts
 
 
 def _orthogonal_route(
@@ -3018,6 +3036,7 @@ def _orthogonal_route(
     _End = tuple[tuple[float, float], tuple[float, float], tuple[int, int]]
     starts: list[_End] = []
     ends: list[_End] = []
+    port_extra: dict[tuple[float, float], float] = {}
     # Leaving or entering across the flow, or against the way the edge travels, costs extra
     # (unless the two nodes share a rank, where side to side is the natural way)
     if flow == "y":
@@ -3040,10 +3059,11 @@ def _orthogonal_route(
 
     for side, (dx, dy) in _SIDES.items():
         for node, found in ((a, starts), (b, ends)):
-            for px, py in _side_points(node, side):
+            for (px, py), extra in _side_points(node, side, b if node is a else a):
                 sx, sy = px + dx * stub, py + dy * stub
                 if not blocked(sx, sy):
                     found.append(((px, py), (sx, sy), (dx, dy)))
+                    port_extra[(px, py)] = extra
     if not starts or not ends:
         return None
     xs_set = {o[0] for o in obstacles + soft_rects} | {o[2] for o in obstacles + soft_rects}
@@ -3079,7 +3099,7 @@ def _orthogonal_route(
     first_port: dict[tuple[int, int, int], tuple[float, float]] = {}
     for port, (sx, sy), heading in starts:
         state = (ix[sx], iy[sy], dirs.index(heading))
-        start_cost = stub + side_cost(heading)
+        start_cost = stub + side_cost(heading) + port_extra.get(port, 0.0)
         if start_cost < best.get(state, math.inf):
             best[state] = start_cost
             prev[state] = None
@@ -3094,7 +3114,13 @@ def _orthogonal_route(
             ad = dirs.index(arrive)
             if (dirs[d][0] + arrive[0], dirs[d][1] + arrive[1]) == (0, 0):
                 continue  # would double back into the stub
-            total = cost + stub + (0 if ad == d else _BEND_COST) + side_cost(arrive)
+            total = (
+                cost
+                + stub
+                + (0 if ad == d else _BEND_COST)
+                + side_cost(arrive)
+                + port_extra.get(port, 0.0)
+            )
             if done is None or total < done[0]:
                 done = (total, (i, j, d), port)
         for nd, (dx, dy) in enumerate(dirs):
@@ -4395,6 +4421,7 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         groups[(e.dst, "b" if fwd else "a")].append((i, "in", in_far))
 
     ports: dict[tuple[int, str], _Port] = {}
+    sizes: dict[tuple[int, str], int] = {}
     for (nid, _side), items in groups.items():
         node = fc.nodes[nid]
         centre = minor((node.x + node.w / 2, node.y + node.h / 2))
@@ -4409,6 +4436,24 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
             if spread and n > 1:
                 offset = ((k + 1) / (n + 1) - 0.5) * extent * spread
             ports[(i, role)] = _Port(offset, away[(i, role)] - (n - 1) * step / 2)
+            sizes[(i, role)] = n
+    # An edge alone on both of its ends meets them at one shared position when the two
+    # nodes overlap along the side, so it runs dead straight instead of jogging
+    for i, e in enumerate(fc.edges):
+        if sizes.get((i, "out")) != 1 or sizes.get((i, "in")) != 1 or fc.waypoints.get(i):
+            continue
+        a, b = fc.nodes[e.src], fc.nodes[e.dst]
+        if a.shape not in _PORT_SHAPES or b.shape not in _PORT_SHAPES:
+            continue
+        a0, a1 = (a.y, a.y + a.h) if horizontal else (a.x, a.x + a.w)
+        b0, b1 = (b.y, b.y + b.h) if horizontal else (b.x, b.x + b.w)
+        lo, hi = max(a0, b0) + 14, min(a1, b1) - 14
+        if lo > hi:
+            continue
+        ac, bc = (a0 + a1) / 2, (b0 + b1) / 2
+        at = min(max(ac, lo), hi) if abs(ac - bc) > 1 else ac
+        ports[(i, "out")].offset = at - ac
+        ports[(i, "in")].offset = at - bc
     return ports
 
 
