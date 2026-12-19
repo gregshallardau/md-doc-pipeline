@@ -142,6 +142,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+
+- Mermaid flowcharts: circle/stadium nodes given a light `classDef`/`style` fill no longer keep the white terminal label colour (unreadable); the label now contrasts with the custom fill. Near-parallel edge runs are pushed apart.
 - Mermaid flowcharts: a line may cross another group's frame at a cost instead of being forced round the whole diagram (Curated zone → Consumption no longer wraps the right-hand side); decisions' branches leave by the diamond's corners and middle, and arrive in their own slots.
 - Mermaid flowcharts: the branch whose target sits straight across a node leaves its middle (a decision's "Yes" drops dead straight, the others fan either side); a long edge's lane no longer steps a few pixels from rank to rank; small sidesteps and stray jogs in routes are straightened; group titles that no line can avoid sit on a pill.
 - Mermaid flowcharts: loop-back edges leave one side of a node and enter the other side up the margin; lane nodes of long/back edges no longer pull real nodes out of line, so a simple chain with a loop stays in one column; the router passes through narrow gaps between nodes and is about twice as fast on dense charts.

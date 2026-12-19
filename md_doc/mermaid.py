@@ -5485,6 +5485,9 @@ def _render_node(node: Node, t: dict[str, str]) -> str:
 
     terminal = node.shape in ("stadium", "circle")
     text_color = t["term_text"] if terminal else t["ink"]
+    custom_fill = css_color_to_hex(node.css.get("fill", "")) if node.css else None
+    if custom_fill and not node.css.get("color"):
+        text_color = _text_on(custom_fill, t)
     if node.shape == "diamond":
         fill, stroke = t["diamond_fill"], t["diamond_stroke"]
     elif terminal:
