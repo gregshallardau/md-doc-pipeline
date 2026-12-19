@@ -142,6 +142,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- Mermaid flowcharts: edges sharing a node side get evenly spaced slots (centre-out comb); fan-ins and fan-outs run in nested channels so they never cross; group titles move clear of lines; pixel-sized jogs are snapped flat; group layouts are relaxed and hill-climbed so nodes line up with their neighbours.
 
 - Mermaid flowcharts with subgraphs get a final polish: groups and their members are slid and swapped, keeping a change only when an estimate of the drawn lines improves (crossings first, then lines through unrelated nodes, bends, length). Rows of different lengths line up with the nodes they connect to and most lines run straight.
 

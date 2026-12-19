@@ -1844,3 +1844,47 @@ def test_group_rows_of_different_length_line_up_with_their_sources() -> None:
     edges = [p for p in paths if p.startswith("M ") and not p.endswith("Z")]
     assert len(edges) == 2
     assert not any(" Q " in p for p in edges)  # both lines run straight: no bends
+
+
+def test_fan_in_runs_nest_without_crossing() -> None:
+    src = """flowchart TD
+    subgraph U[Up]
+      A[A]
+      B[B]
+      C[C]
+      D[D]
+    end
+    subgraph L[Low]
+      T[Target]
+      O[Other]
+    end
+    A --> T
+    B --> T
+    C --> T
+    D --> T
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    paths = [
+        p
+        for p in re.findall(r'<path d="([^"]+)"', svg)
+        if p.startswith("M ") and not p.endswith("Z")
+    ]
+    pts = [
+        [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)]
+        for p in paths
+    ]
+    crossings = sum(
+        m._segments_cross(a0, a1, b0, b1)
+        for i, p in enumerate(pts)
+        for q in pts[i + 1 :]
+        for a0, a1 in zip(p, p[1:])
+        for b0, b1 in zip(q, q[1:])
+    )
+    assert crossings == 0
+
+
+def test_tidy_route_snaps_pixel_jogs_flat() -> None:
+    pts = [(10.0, 0.0), (10.02, 50.0), (10.1, 50.0), (10.1, 90.0)]
+    assert m._tidy_route(pts) == [(10.0, 0.0), (10.0, 90.0)]
+    z = [(0.0, 0.0), (0.0, 40.0), (60.0, 40.0), (60.0, 90.0)]
+    assert m._tidy_route(z) == z

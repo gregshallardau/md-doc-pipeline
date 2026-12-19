@@ -105,6 +105,7 @@ class Subgraph:
     h: float = 0.0
     direction: str = ""  # ``direction TB`` inside the group; empty inherits the parent's
     css: dict[str, str] = field(default_factory=dict)  # ``style`` / ``class`` on the group
+    title_at: float | None = None  # left of the title when a line would cross its usual spot
 
 
 @dataclass
@@ -2954,10 +2955,22 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                     ]
 
         def refit(sg: Subgraph) -> None:
-            """Re-wrap a free group's frame around its members along the chart's cross axis."""
-            ns = [fc.nodes[n] for n in sg.node_ids if n in fc.nodes]
-            lo = min(pos(n) for n in ns) - _SG_PAD
-            hi = max(pos(n) + size(n) for n in ns) + _SG_PAD
+            """Re-wrap a group's frame around its members along the chart's cross axis."""
+            spans = [
+                (pos(fc.nodes[n]), pos(fc.nodes[n]) + size(fc.nodes[n]))
+                for n in sg.node_ids
+                if n in fc.nodes
+            ]
+            for cid in sg.children:
+                child = by_id.get(cid)
+                if child is not None and child.w > 0:
+                    spans.append(
+                        (child.y, child.y + child.h) if horizontal else (child.x, child.x + child.w)
+                    )
+            if not spans:
+                return
+            lo = min(a for a, _ in spans) - _SG_PAD
+            hi = max(b for _, b in spans) + _SG_PAD
             need = _text_w(sg.label, _FS_SM, 600) + 2 * _SG_PAD
             if hi - lo < need:
                 lo -= (need - (hi - lo)) / 2
@@ -2969,6 +2982,11 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
             frame = routing.frames.get(sg.id)
             if frame is not None:
                 frame.x, frame.y, frame.w, frame.h = sg.x, sg.y, sg.w, sg.h
+
+        def refit_all() -> None:
+            for g in reversed(fc.subgraphs):  # inner groups are listed after their parents
+                if g.w > 0:
+                    refit(g)
 
         def legal() -> bool:
             ns = [(nid, n) for nid, n in fc.nodes.items() if n.w > 0]
@@ -3021,6 +3039,85 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                             out.add(round(centre(fc.nodes[o]) - centre(fc.nodes[n])))
             return sorted(out)
 
+        def relax() -> None:
+            """Pull every node toward the middle of the nodes it connects to.
+
+            Nodes sharing a row keep their order and a gap; a group boundary costs extra room.
+            Connected nodes end up over one another, which the moves below then snap straight.
+            """
+            real = [nid for nid, n in fc.nodes.items() if n.w > 0]
+            owner: dict[str, str] = {}
+            for g in fc.subgraphs:
+                for n in g.node_ids:
+                    owner[n] = g.id
+
+            def band(n: Node) -> tuple[float, float]:
+                return (n.x, n.x + n.w) if horizontal else (n.y, n.y + n.h)
+
+            below: dict[str, list[tuple[str, float]]] = defaultdict(list)  # left neighbours
+            above: dict[str, list[tuple[str, float]]] = defaultdict(list)  # right neighbours
+            for i, a in enumerate(real):
+                for b in real[i + 1 :]:
+                    na, nb = fc.nodes[a], fc.nodes[b]
+                    (a0, a1), (b0, b1) = band(na), band(nb)
+                    if not (a0 < b1 and b0 < a1):
+                        continue
+                    lo, hi = (a, b) if centre(na) <= centre(nb) else (b, a)
+                    want = (
+                        (size(na) + size(nb)) / 2
+                        + 24
+                        + (2 * _SG_PAD if owner.get(a) != owner.get(b) else 0)
+                    )
+                    have = centre(fc.nodes[hi]) - centre(fc.nodes[lo])
+                    sep = min(want, have)
+                    below[hi].append((lo, sep))
+                    above[lo].append((hi, sep))
+            slot_now = _edge_slots(fc, horizontal)
+            links: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
+            for ei, e in enumerate(fc.edges):
+                if e.invisible or e.src == e.dst or e.src not in fc.nodes or e.dst not in fc.nodes:
+                    continue
+                src_n, dst_n = fc.nodes[e.src], fc.nodes[e.dst]
+                fwd = centre(src_n) <= centre(dst_n)
+                w = 1.0 if fwd else 0.4
+                gap = slot_now.get((ei, "in"), 0.0) - slot_now.get((ei, "out"), 0.0)
+                links[e.src].append((e.dst, w, gap))  # where the far end's slot sits
+                links[e.dst].append((e.src, w, -gap))
+            c = {n: centre(fc.nodes[n]) for n in real}
+            start = dict(c)
+            for _ in range(400):
+                moved = 0.0
+                for n in real:
+                    if not links[n]:
+                        continue
+                    # 1/(distance + 3) re-weighting turns the mean into a median: edges that
+                    # can be made straight are pulled in, the rest stop dragging the node
+                    pull = [(o, w / (abs(c[o] + g - c[n]) + 3.0), g) for o, w, g in links[n]]
+                    tot = sum(w for _o, w, _g in pull) + 0.0005
+                    goal = (sum((c[o] + g) * w for o, w, g in pull) + start[n] * 0.0005) / tot
+                    lo_b = max((c[a] + sep for a, sep in below[n]), default=-math.inf)
+                    hi_b = min((c[b] - sep for b, sep in above[n]), default=math.inf)
+                    new = min(max(goal, lo_b), hi_b) if lo_b <= hi_b else c[n]
+                    moved = max(moved, abs(new - c[n]))
+                    c[n] = new
+                if moved < 0.05:
+                    break
+            for n in real:
+                move_node(fc.nodes[n], c[n] - centre(fc.nodes[n]))
+            refit_all()
+
+        snapshot = {n: (v.x, v.y) for n, v in fc.nodes.items()}
+        frames_before = {g.id: (g.x, g.y, g.w, g.h) for g in fc.subgraphs}
+        before_cost = _layout_cost(fc, horizontal)
+        relax()
+        if not legal() or _layout_cost(fc, horizontal) > before_cost:
+            for n, (x, y) in snapshot.items():
+                fc.nodes[n].x, fc.nodes[n].y = x, y
+            for g in fc.subgraphs:
+                g.x, g.y, g.w, g.h = frames_before[g.id]
+                fr = routing.frames.get(g.id)
+                if fr is not None:
+                    fr.x, fr.y, fr.w, fr.h = g.x, g.y, g.w, g.h
         best = _layout_cost(fc, horizontal)
         for _round in range(4):
             gained = False
@@ -3041,39 +3138,80 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                 if trial:
                     shift_group(sg, trial[1])
                     best, gained = trial[0], True
-            # slide single members of free groups, and swap neighbours
+            # slide a node together with the chain of nodes it is already straight with
+            done: set[str] = set()
+            for nid, node in list(fc.nodes.items()):
+                if node.w <= 0 or nid in done:
+                    continue
+                chain = {nid}
+                frontier = [nid]
+                while frontier:
+                    cur = frontier.pop()
+                    for e in fc.edges:
+                        if cur in (e.src, e.dst) and e.src != e.dst:
+                            o = e.dst if e.src == cur else e.src
+                            if (
+                                o in fc.nodes
+                                and o not in chain
+                                and abs(centre(fc.nodes[o]) - centre(fc.nodes[cur])) < 1
+                            ):
+                                chain.add(o)
+                                frontier.append(o)
+                done |= chain
+                wanted: set[float] = set()
+                slot_here = _edge_slots(fc, horizontal)
+                for member in chain:
+                    near = []
+                    for ei, e in enumerate(fc.edges):
+                        if member not in (e.src, e.dst) or e.src == e.dst:
+                            continue
+                        o = e.dst if e.src == member else e.src
+                        if o not in fc.nodes or o in chain:
+                            continue
+                        mine = slot_here.get((ei, "out" if e.src == member else "in"), 0.0)
+                        theirs = slot_here.get((ei, "in" if e.src == member else "out"), 0.0)
+                        near.append(centre(fc.nodes[o]) + theirs - mine)
+                    for c in near:
+                        wanted.add(round(c - centre(fc.nodes[member])))
+                    if len(near) > 1:
+                        near.sort()
+                        wanted.add(round(near[len(near) // 2] - centre(fc.nodes[member])))
+                        wanted.add(round(sum(near) / len(near) - centre(fc.nodes[member])))
+                trial = None
+                for d in sorted(wanted):
+                    if abs(d) < 1:
+                        continue
+                    for member in chain:
+                        move_node(fc.nodes[member], d)
+                    refit_all()
+                    cost = _layout_cost(fc, horizontal) if legal() else math.inf
+                    for member in chain:
+                        move_node(fc.nodes[member], -d)
+                    refit_all()
+                    if cost < best - 1e-6 and (trial is None or cost < trial[0]):
+                        trial = (cost, d)
+                if trial:
+                    for member in chain:
+                        move_node(fc.nodes[member], trial[1])
+                    refit_all()
+                    best, gained = trial[0], True
+            # swap neighbouring members of free groups
             for sg in free_sg:
                 ns = [fc.nodes[n] for n in sg.node_ids if n in fc.nodes]
-                for n in ns:
-                    trial = None
-                    for d in wishes([next(k for k, v in fc.nodes.items() if v is n)]):
-                        if abs(d) < 1:
-                            continue
-                        move_node(n, d)
-                        refit(sg)
-                        cost = _layout_cost(fc, horizontal) if legal() else math.inf
-                        move_node(n, -d)
-                        refit(sg)
-                        if cost < best - 1e-6 and (trial is None or cost < trial[0]):
-                            trial = (cost, d)
-                    if trial:
-                        move_node(n, trial[1])
-                        refit(sg)
-                        best, gained = trial[0], True
                 row = sorted(ns, key=pos)
                 for a, b in zip(row, row[1:]):
                     left, gap = pos(a), pos(b) - pos(a) - size(a)
                     old = (pos(a), pos(b))
                     move_node(b, left - pos(b))
                     move_node(a, left + size(b) + gap - pos(a))
-                    refit(sg)
+                    refit_all()
                     cost = _layout_cost(fc, horizontal) if legal() else math.inf
                     if cost < best - 1e-6:
                         best, gained = cost, True
                     else:
                         move_node(a, old[0] - pos(a))
                         move_node(b, old[1] - pos(b))
-                        refit(sg)
+                        refit_all()
                     row = sorted(ns, key=pos)
             if not gained:
                 break
@@ -3197,9 +3335,10 @@ def _estimate_lines(
 ) -> tuple[list[tuple[int, list[tuple[float, float]]]], int]:
     """Cheap stand-in for the routed lines, in (across, along) coordinates.
 
-    Two nodes whose spans overlap get one straight run through the overlap; otherwise
-    a Z (along, across, along). Returns the polylines and the total bend count.
+    Each end sits at its slot on the node side; equal slots give one straight run,
+    otherwise a Z (along, across, along). Returns the polylines and the bend count.
     """
+    slots = _edge_slots(fc, horizontal)
 
     def box(n: Node) -> tuple[float, float, float, float]:
         return (n.y, n.x, n.y + n.h, n.x + n.w) if horizontal else (n.x, n.y, n.x + n.w, n.y + n.h)
@@ -3210,14 +3349,15 @@ def _estimate_lines(
         if e.invisible or e.src == e.dst or e.src not in fc.nodes or e.dst not in fc.nodes:
             continue
         a, b = box(fc.nodes[e.src]), box(fc.nodes[e.dst])
-        up, low = (a, b) if (a[1] + a[3]) <= (b[1] + b[3]) else (b, a)
+        a_up = (a[1] + a[3]) <= (b[1] + b[3])
+        up, low = (a, b) if a_up else (b, a)
         if abs((up[1] + up[3]) - (low[1] + low[3])) < 1:
             continue  # same rank: side to side
-        ucx, lcx = (up[0] + up[2]) / 2, (low[0] + low[2]) / 2
-        lo, hi = max(up[0], low[0]) + 14, min(up[2], low[2]) - 14
-        if lo <= hi:
-            x = min(max((ucx + lcx) / 2, lo), hi)
-            pts = [(x, up[3]), (x, low[1])]
+        up_slot = slots.get((i, "out" if a_up else "in"), 0.0)
+        low_slot = slots.get((i, "in" if a_up else "out"), 0.0)
+        ucx, lcx = (up[0] + up[2]) / 2 + up_slot, (low[0] + low[2]) / 2 + low_slot
+        if abs(ucx - lcx) < 1:
+            pts = [(ucx, up[3]), (ucx, low[1])]
         else:
             mid = (up[3] + low[1]) / 2
             pts = [(ucx, up[3]), (ucx, mid), (lcx, mid), (lcx, low[1])]
@@ -3299,33 +3439,63 @@ def _side_point(n: Node, side: str) -> tuple[float, float]:
     }[side]
 
 
+def _edge_slots(fc: Flowchart, horizontal: bool) -> dict[tuple[int, str], float]:
+    """Where each edge meets its nodes along the side that faces the other end.
+
+    Edges sharing a node side get evenly spaced slots, in the order of where they come
+    from, so a fan-in lands as an even comb with no crossings. A lone edge, and any node
+    whose outline is not a straight side, uses the middle (offset 0).
+    """
+
+    def flow(n: Node) -> float:
+        return n.x + n.w / 2 if horizontal else n.y + n.h / 2
+
+    def across(n: Node) -> float:
+        return n.y + n.h / 2 if horizontal else n.x + n.w / 2
+
+    groups: dict[tuple[str, str], list[tuple[int, str, float]]] = defaultdict(list)
+    for i, e in enumerate(fc.edges):
+        if e.invisible or e.src == e.dst or e.src not in fc.nodes or e.dst not in fc.nodes:
+            continue
+        a, b = fc.nodes[e.src], fc.nodes[e.dst]
+        if abs(flow(a) - flow(b)) < 1:
+            continue
+        fwd = flow(a) < flow(b)
+        groups[(e.src, "after" if fwd else "before")].append((i, "out", across(b)))
+        groups[(e.dst, "before" if fwd else "after")].append((i, "in", across(a)))
+    out: dict[tuple[int, str], float] = {}
+    for (nid, _side), items in groups.items():
+        node = fc.nodes[nid]
+        extent = node.h if horizontal else node.w
+        spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
+        n = len(items)
+        for k, (i, role, _far) in enumerate(sorted(items, key=lambda it: (it[2], it[0]))):
+            out[(i, role)] = (
+                ((k + 1) / (n + 1) - 0.5) * extent * spread if n > 1 and spread else 0.0
+            )
+    return out
+
+
 _ENTRY_SHARES = (-0.3, 0.3)  # flank positions along a side, from its middle
 _FLANK_COST = 30.0  # a flank costs this much more than the middle or a straight-through point
 
 
 def _side_points(
-    n: Node, side: str, other: Node | None = None
+    n: Node, side: str, slot: float | None = None
 ) -> list[tuple[tuple[float, float], float]]:
     """Points (and their extra cost) a detour may leave or enter ``side`` of ``n`` by.
 
-    The middle is free, and so is the point that lines up with ``other`` (a dead-straight
-    run when the two overlap); flanks on straight sides cost extra, so they are used only
-    when the middle is taken or crossed.
+    With a ``slot`` the edge has its own place on this side and uses nothing else. Otherwise
+    the middle is free and flanks on straight sides cost extra, so they are used only when
+    the middle is taken or crossed.
     """
     px, py = _side_point(n, side)
+    along_x = side in ("top", "bottom")
+    if slot is not None:
+        return [((px + slot, py) if along_x else (px, py + slot), 0.0)]
     pts: list[tuple[tuple[float, float], float]] = [((px, py), 0.0)]
     if n.shape in ("diamond", "circle", "ellipse", "doublecircle", "hexagon"):
         return pts
-    along_x = side in ("top", "bottom")
-    size = n.w if along_x else n.h
-    mid = px if along_x else py
-    if other is not None:
-        o0, o1 = (other.x, other.x + other.w) if along_x else (other.y, other.y + other.h)
-        lo, hi = max(mid - size / 2, o0) + 14, min(mid + size / 2, o1) - 14
-        if lo <= hi:
-            aim = min(max((mid + (o0 + o1) / 2) / 2, lo), hi)  # the same point from both ends
-            if abs(aim - mid) > 1:
-                pts.append(((aim, py) if along_x else (px, aim), 0.0))
     for f in _ENTRY_SHARES:
         pts.append(((px + f * n.w, py) if along_x else (px, py + f * n.h), _FLANK_COST))
     return pts
@@ -3338,6 +3508,7 @@ def _orthogonal_route(
     stub: float = 14.0,
     soft: list[_Rect] | None = None,
     flow: str | None = None,
+    slots: tuple[float | None, float | None] = (None, None),
 ) -> list[tuple[float, float]] | None:
     """Shortest right-angled path from ``a`` to ``b`` that keeps clear of ``obstacles``.
 
@@ -3396,7 +3567,20 @@ def _orthogonal_route(
 
     for side, (dx, dy) in _SIDES.items():
         for node, found in ((a, starts), (b, ends)):
-            for (px, py), extra in _side_points(node, side, b if node is a else a):
+            slot = slots[0] if node is a else slots[1]
+            if slot is not None and flow is not None:
+                # the side facing the other node carries the edge's slot
+                faces = (
+                    ("bottom" if b.y >= a.y else "top")
+                    if flow == "y"
+                    else ("right" if b.x >= a.x else "left")
+                )
+                if node is b:
+                    faces = {"bottom": "top", "top": "bottom", "right": "left", "left": "right"}[
+                        faces
+                    ]
+                slot = slot if side == faces else None
+            for (px, py), extra in _side_points(node, side, slot):
                 sx, sy = px + dx * stub, py + dy * stub
                 if not blocked(sx, sy):
                     found.append(((px, py), (sx, sy), (dx, dy)))
@@ -3576,13 +3760,7 @@ def _route_obstacles(fc: Flowchart, idx: int) -> tuple[list[_Rect], list[_Rect]]
         if sg.w <= 0:
             continue
         if holds(sg, e.src_group, e.src) or holds(sg, e.dst_group, e.dst):
-            # the edge may cross its own group's frame, but not the title in it
-            if sg.label:
-                title_w = _text_w(sg.label, _FS_SM, 600) + 14
-                # (pre-shrunk: the router inflates every obstacle by 10)
-                nodes.append(
-                    (sg.x + 10, sg.y + 10, sg.x + min(title_w, sg.w) - 10, sg.y + _SG_TITLE - 10)
-                )
+            # (the edge may cross its own group's frame, and the strip holding its title)
             continue
         frames.append((sg.x, sg.y, sg.x + sg.w, sg.y + sg.h))
     return nodes, frames
@@ -3601,6 +3779,10 @@ def _group_within(by_id: dict[str, Subgraph], inner: str, outer: str) -> bool:
             return True
         stack.extend(by_id[gid].children if gid in by_id else [])
     return False
+
+
+def _polyline_hits_any(lines: list[list[tuple[float, float]]], rect: _Rect) -> bool:
+    return any(_polyline_hits(pts, [rect]) for pts in lines)
 
 
 def _polyline_hits(pts: list[tuple[float, float]], rects: list[_Rect]) -> bool:
@@ -3948,6 +4130,153 @@ def _segments_cross(
     return int(inside and min(v0[1], v1[1]) + 1 < y < max(v0[1], v1[1]) - 1)
 
 
+def _stack_fans(
+    fc: Flowchart,
+    ends: dict[int, tuple[Node, Node, str]],
+    routes: dict[int, list[tuple[float, float]]],
+    usual: dict[int, list[tuple[float, float]]],
+) -> None:
+    """Give edges that fan in to (or out of) one node side nested, crossing-free channels.
+
+    Each member becomes a vertical, a horizontal run in its own channel, and a vertical
+    (a plain straight line when both slots line up). The member furthest to the side runs
+    in the channel nearest the shared node, so the runs nest like brackets and none of
+    them crosses another. The new shapes replace the old ones only when they hit nothing
+    and cross no more lines than before.
+    """
+    by_end: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for idx, (src, dst, direction) in ends.items():
+        e = fc.edges[idx]
+        if src is dst or e.invisible or idx in fc.fixed_routes or e.src_group or e.dst_group:
+            continue
+        if e.src not in fc.nodes or e.dst not in fc.nodes or src is not fc.nodes[e.src]:
+            continue
+        horiz = direction in ("LR", "RL")
+        if direction in ("BT", "RL"):
+            continue
+        a_f = src.x + src.w / 2 if horiz else src.y + src.h / 2
+        b_f = dst.x + dst.w / 2 if horiz else dst.y + dst.h / 2
+        if b_f - a_f < 30:
+            continue
+        by_end[(e.dst, "in")].append(idx)
+        by_end[(e.src, "out")].append(idx)
+    done: set[int] = set()
+    for (nid, role), members in by_end.items():
+        members = [m for m in members if m not in done]
+        if len(members) < 2 or not any(m in routes for m in members):
+            continue
+        horiz = ends[members[0]][2] in ("LR", "RL")
+        if any((ends[m][2] in ("LR", "RL")) != horiz for m in members):
+            continue
+        slot_map = _edge_slots(fc, horiz)
+
+        def port(node: Node, side: str, slot: float | None) -> tuple[float, float]:
+            return _side_points(node, side, slot)[0][0]
+
+        def flip(p: tuple[float, float]) -> tuple[float, float]:
+            return (p[1], p[0]) if horiz else p
+
+        plan: list[tuple[int, tuple[float, float], tuple[float, float]]] = []
+        for m in members:
+            src, dst, _d = ends[m]
+            s_side, d_side = ("right", "left") if horiz else ("bottom", "top")
+            p0 = flip(port(src, s_side, slot_map.get((m, "out"))))
+            p1 = flip(port(dst, d_side, slot_map.get((m, "in"))))
+            plan.append((m, p0, p1))
+        # Cross-axis positions are x here (the chart is treated as running downward)
+        shared = [p1 if role == "in" else p0 for _m, p0, p1 in plan]
+        lo = max(p0[1] for _m, p0, _p1 in plan) + 10
+        hi = min(p1[1] for _m, _p0, p1 in plan) - 10
+        common_y = min(p[1] for p in shared)
+        if hi - lo < 8:
+            continue
+        movers = [(m, p0, p1) for m, p0, p1 in plan if abs(p0[0] - p1[0]) > 0.5]
+        side_of = {m: (p0[0] > p1[0]) for m, p0, p1 in movers}  # source right of target
+        levels: dict[int, float] = {}
+        nlevel = max(sum(1 for m, _a, _b in movers if side_of[m] == flag) for flag in (True, False))
+        spacing = (hi - lo) / (nlevel + 1)
+        if nlevel and spacing < 6:
+            continue
+        for flag in (True, False):
+            same = [(m, p0, p1) for m, p0, p1 in movers if side_of[m] == flag]
+            # furthest from the shared end runs nearest to it
+            same.sort(key=lambda it: abs(it[1][0] - it[2][0]))
+            for r, (m, _a, _b) in enumerate(same):
+                near_common = nlevel - len(same) + r  # 0 = furthest from the shared node
+                # position index counted from the lo side
+                pos = near_common + 1 if role == "in" else nlevel - near_common
+                levels[m] = lo + pos * spacing
+        new: dict[int, list[tuple[float, float]]] = {}
+        for m, p0, p1 in plan:
+            if m in levels:
+                pts = [p0, (p0[0], levels[m]), (p1[0], levels[m]), p1]
+            else:
+                pts = [p0, p1]
+            new[m] = [flip(q) for q in pts]
+        _ = common_y
+        blockers: list[_Rect] = []
+        bad = False
+        for m in members:
+            nodes_, frames_ = _route_obstacles(fc, m)
+            blockers = _inflate(nodes_, -1) + frames_
+            if _polyline_hits(new[m], blockers):
+                bad = True
+                break
+        if bad:
+            continue
+        others = {k: v for k, v in [*usual.items(), *routes.items()] if k not in members}
+        before = {m: routes.get(m) or usual.get(m) for m in members}
+        if any(v is None for v in before.values()):
+            continue
+
+        def score(group: dict[int, list[tuple[float, float]]]) -> tuple[int, int]:
+            cross = 0
+            bends = 0
+            ks = list(group)
+            for i, k in enumerate(ks):
+                cross += _route_quality(group[k], others)[0]
+                bends += max(len(group[k]) - 2, 0)
+                for k2 in ks[i + 1 :]:
+                    cross += _route_quality(group[k], {0: group[k2]})[0]
+            return cross, bends
+
+        old_s = score({m: v for m, v in before.items() if v is not None})
+        new_s = score(new)
+        if new_s <= old_s:
+            for m, pts in new.items():
+                routes[m] = pts
+                usual.pop(m, None)
+                done.add(m)
+
+
+def _tidy_route(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Snap coordinates a pixel or so apart together and drop the bends that leaves flat."""
+
+    def snap(vals: list[float]) -> list[float]:
+        kept: list[float] = []
+        out: list[float] = []
+        for v in vals:
+            near = next((k for k in kept if abs(k - v) < 1.5), None)
+            if near is None:
+                kept.append(v)
+                near = v
+            out.append(near)
+        return out
+
+    xs, ys = snap([p[0] for p in pts]), snap([p[1] for p in pts])
+    flat: list[tuple[float, float]] = []
+    for q in zip(xs, ys):
+        if not flat or q != flat[-1]:
+            flat.append(q)
+    out = flat[:1]
+    for k in range(1, len(flat) - 1):
+        a, b, c = out[-1], flat[k], flat[k + 1]
+        if (a[0] == b[0] == c[0]) or (a[1] == b[1] == c[1]):
+            continue
+        out.append(b)
+    return out + flat[-1:] if len(flat) > 1 else flat
+
+
 def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     """Route and draw every frame, edge and node of a laid-out flowchart."""
     parts: list[str] = []
@@ -4034,8 +4363,39 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                     changed = True
             if not changed:
                 break
+    if fc.subgraphs:
+        _stack_fans(fc, ends, routes, usual)
     if fc.subgraphs:  # detours that share a corridor are fanned apart
         _nudge_overlaps(routes, [k for k in routes if k not in fc.fixed_routes])
+    for _k in [k for k in routes if k not in fc.fixed_routes]:
+        routes[_k] = _tidy_route(routes[_k])
+    # A group title a line would cross moves to the other end of the frame's top edge
+    for sg in fc.subgraphs:
+        if sg.w <= 0 or not sg.label:
+            continue
+        tw = min(_text_w(sg.label, _FS_SM, 600) + 14, sg.w)
+        left = (sg.x, sg.y, sg.x + tw, sg.y + _SG_TITLE)
+        every = list(routes.values()) + [
+            _route_points(
+                s_,
+                d_,
+                fc.waypoints.get(k) or [],
+                dr in ("LR", "RL"),
+                fc.edges[k].label,
+                ports.get((k, "out")),
+                ports.get((k, "in")),
+                _edge_lane(fc, fc.edges[k]),
+            )[0]
+            for k, (s_, d_, dr) in ends.items()
+            if k not in routes and s_ is not d_
+        ]
+        if _polyline_hits_any(every, left):
+            span = sg.w - tw
+            for start in [span, *(k * 16.0 for k in range(1, int(span // 16) + 1))]:
+                box = (sg.x + start, sg.y, sg.x + start + tw, sg.y + _SG_TITLE)
+                if not _polyline_hits_any(every, box):
+                    sg.title_at = start
+                    break
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
@@ -4067,11 +4427,12 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     ]
     for sg in fc.subgraphs:
         if sg.w > 0 and sg.label:
+            left_x = sg.x + (sg.title_at or 0.0)
             obstacles.append(
                 (
-                    sg.x,
+                    left_x,
                     sg.y,
-                    sg.x + min(_text_w(sg.label, _FS_SM, 600) + 14, sg.w),
+                    left_x + min(_text_w(sg.label, _FS_SM, 600) + 14, sg.w),
                     sg.y + _SG_TITLE,
                 )
             )
@@ -4364,13 +4725,16 @@ def _avoid_frames(
         )
         if not _polyline_hits(pts, frames):
             return None
+    horizontal = direction in ("LR", "RL")
+    slot_map = _edge_slots(fc, horizontal)
     return _orthogonal_route(
         src,
         dst,
         _inflate(nodes, 10) + _inflate(frames, 12),
         stub=18.0,
         soft=soft,
-        flow="x" if direction in ("LR", "RL") else "y",
+        flow="x" if horizontal else "y",
+        slots=(slot_map.get((idx, "out")), slot_map.get((idx, "in"))),
     )
 
 
@@ -4512,7 +4876,7 @@ def _render_subgraph(sg: Subgraph, t: dict[str, str]) -> str:
         [
             f'<rect x="{sg.x}" y="{sg.y}" width="{sg.w}" height="{sg.h}" '
             f'rx="8" fill="{_escape(fill)}" stroke="{_escape(stroke)}" stroke-width="{_escape(width)}"{extra}/>',
-            f'<text x="{sg.x + 10}" y="{sg.y + 15}" '
+            f'<text x="{sg.x + (sg.title_at or 0.0) + 10}" y="{sg.y + 15}" '
             f'font-family="{font}" font-size="{_FS_SM:g}" font-weight="600" '
             f'fill="{_escape(label_color)}">{_escape(sg.label)}</text>',
         ]
@@ -4758,7 +5122,6 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         groups[(e.dst, "b" if fwd else "a")].append((i, "in", in_far))
 
     ports: dict[tuple[int, str], _Port] = {}
-    sizes: dict[tuple[int, str], int] = {}
     for (nid, _side), items in groups.items():
         node = fc.nodes[nid]
         centre = minor((node.x + node.w / 2, node.y + node.h / 2))
@@ -4773,24 +5136,6 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
             if spread and n > 1:
                 offset = ((k + 1) / (n + 1) - 0.5) * extent * spread
             ports[(i, role)] = _Port(offset, away[(i, role)] - (n - 1) * step / 2)
-            sizes[(i, role)] = n
-    # An edge alone on both of its ends meets them at one shared position when the two
-    # nodes overlap along the side, so it runs dead straight instead of jogging
-    for i, e in enumerate(fc.edges):
-        if sizes.get((i, "out")) != 1 or sizes.get((i, "in")) != 1 or fc.waypoints.get(i):
-            continue
-        a, b = fc.nodes[e.src], fc.nodes[e.dst]
-        if a.shape not in _PORT_SHAPES or b.shape not in _PORT_SHAPES:
-            continue
-        a0, a1 = (a.y, a.y + a.h) if horizontal else (a.x, a.x + a.w)
-        b0, b1 = (b.y, b.y + b.h) if horizontal else (b.x, b.x + b.w)
-        lo, hi = max(a0, b0) + 14, min(a1, b1) - 14
-        if lo > hi:
-            continue
-        ac, bc = (a0 + a1) / 2, (b0 + b1) / 2
-        at = min(max(ac, lo), hi) if abs(ac - bc) > 1 else ac
-        ports[(i, "out")].offset = at - ac
-        ports[(i, "in")].offset = at - bc
     return ports
 
 
@@ -4884,6 +5229,8 @@ def _route_points(
     )
 
     pts = [start, *via, end]
+    if via and all(abs(p[mx] - start[mx]) < 1.5 for p in pts):
+        pts = [start, end]  # waypoints a pixel off the line are no reason to bend it
     last = len(pts) - 2
     verts = [pts[0]]
     mid = 0.0
