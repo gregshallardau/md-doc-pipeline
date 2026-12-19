@@ -142,6 +142,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Mermaid hexagon nodes survive templating.** `id{{label}}` was read as a Jinja expression, so
+  `MQ{{Message queue}}` aborted the build with a syntax error and `h{{Hex}}` drew as a plain box. Inside
+  `mermaid` fences a `{{ … }}` written straight after a node id is now the hexagon shape; a standalone
+  `{{ variable }}` is still a variable, in both the build and `md-doc lint`.
 - **Mermaid subgraphs no longer swallow strangers.** Every diagram with a `subgraph` is now laid
   out block by block (each group arranged on its own, then the groups arranged as units), not just
   those with a group `direction` or an edge to a group. Frames can no longer overlap, hold nodes

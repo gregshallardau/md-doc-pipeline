@@ -685,6 +685,14 @@ flowchart LR
     n3 --> node_1
 ```
 
+## F58 · Hexagon with a space in its label (used to abort the whole build)
+
+```mermaid
+flowchart LR
+    A[Order] --> MQ{{Message queue}} --> B[Notify]
+    MQ --> H{{Hex}}
+```
+
 # 9. State diagrams
 
 ## S1 · Baseline
