@@ -2837,7 +2837,18 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                 )
                 for n in ids
             )
-            shift = gaps[len(gaps) // 2]
+            # Best shift: closest to every member's wish, with a mild pull toward the middle
+            # of the whole chart so the rows read as one centred grid
+            axis = sum(
+                (o.y + o.h / 2) if horizontal else (o.x + o.w / 2) for o in fc.subgraphs if o.w > 0
+            ) / max(sum(1 for o in fc.subgraphs if o.w > 0), 1)
+            here = (sg.y + sg.h / 2) if horizontal else (sg.x + sg.w / 2)
+            pull = 0.08 * len(gaps)
+            cands = [*gaps, axis - here]
+            shift = min(
+                cands,
+                key=lambda c: sum(abs(g - c) for g in gaps) + pull * abs(here + c - axis),
+            )
             if abs(shift) < 1:
                 continue
             x0, y0, x1, y1 = sg.x, sg.y, sg.x + sg.w, sg.y + sg.h
@@ -2853,8 +2864,15 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                 and o.y < y1
                 and y0 < o.y + o.h
                 for o in fc.subgraphs
+            ) or any(
+                nid not in sg.node_ids
+                and n.x < x1
+                and x0 < n.x + n.w
+                and n.y < y1
+                and y0 < n.y + n.h
+                for nid, n in fc.nodes.items()
             ):
-                continue  # no room: another frame is in the way
+                continue  # no room: another frame or node is in the way
             for n in sg.node_ids:
                 if n in fc.nodes:
                     if horizontal:
