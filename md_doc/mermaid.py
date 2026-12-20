@@ -4921,6 +4921,9 @@ def _bundle_fans(
             continue
         if dn * (1 if dd else -1) <= 0:
             continue
+        edge = fc.edges[i]
+        if edge.style != "solid" or edge.css or edge.tail != "none" or edge.head != "arrow":
+            continue  # a dotted, thick or styled line would be hidden under the trunk
         groups[(ends[i][0].id, f"{'v' if vertical else 'h'}{'+' if dd else '-'}")].append(i)
 
     for (src_id, side), members in groups.items():
