@@ -5079,6 +5079,9 @@ def _runs_along(
     return False
 
 
+_HOOK_MIN = 32.0  # a bundled branch this close to its trunk would make a tiny jog
+
+
 def _bundle_fans(
     fc: Flowchart,
     ends: dict[int, tuple[Node, Node, str]],
@@ -5142,6 +5145,17 @@ def _bundle_fans(
         if any(not (lo <= tr(points[i][0])[0] <= hi) for i in members):
             continue
         mid = (lo + hi) / 2
+        # Put the trunk where no branch has to hook a few pixels in or out: the middle, or in
+        # line with one of the branches (which then drops straight onto it)
+        branch_at = [tr(points[i][2])[0] for i in members]
+        spots = [mid, *(x for x in branch_at if lo + 8 <= x <= hi - 8)]
+        mid = min(
+            spots,
+            key=lambda c: (
+                sum(1 for x in branch_at if 0.5 < abs(x - c) < _HOOK_MIN) * 100
+                + abs(c - (lo + hi) / 2)
+            ),
+        )
         y0 = tr(points[members[0]][0])[1]
         chans = [tr(points[i][1])[1] for i in members]
         yc = min(chans) if fwd else max(chans)
