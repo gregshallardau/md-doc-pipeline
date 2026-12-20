@@ -4305,6 +4305,81 @@ def _nudge_overlaps(routes: dict[int, list[tuple[float, float]]], keys: Iterable
                         pts[j] = (q[0], q[1])
 
 
+_TRACK_GAP = 14.0  # least distance between two parallel runs of unrelated edges
+
+
+def _spread_channels(
+    routes: dict[int, list[tuple[float, float]]],
+    ends: dict[int, tuple[str, str]],
+    gap: float = _TRACK_GAP,
+) -> set[int]:
+    """Give unrelated edges that share a channel a track each, so no two read as one line.
+
+    Edges that cross the same gap between ranks each turn at a height of their own, and
+    two of them can end up a few pixels apart over a long stretch: they look like a
+    single doubled line. Runs closer than ``gap`` that overlap along the line are moved
+    onto separate tracks. Edges with the same source or target are left alone, since
+    those are meant to travel together. Returns the edges that moved.
+    """
+    moved: set[int] = set()
+    for axis in (0, 1):  # 0: vertical runs (shared x); 1: horizontal runs (shared y)
+        runs: list[tuple[float, int, int, float, float]] = []  # coord, edge, index, lo, hi
+        for k, pts in routes.items():
+            if k not in ends:
+                continue
+            for i in range(1, len(pts) - 2):  # the first and last runs are pinned to ports
+                a, b = pts[i], pts[i + 1]
+                if abs(a[axis] - b[axis]) < 0.01 and abs(a[1 - axis] - b[1 - axis]) > 1:
+                    lo, hi = sorted((a[1 - axis], b[1 - axis]))
+                    runs.append((a[axis], k, i, lo, hi))
+        runs.sort()
+
+        def related(
+            r: tuple[float, int, int, float, float], o: tuple[float, int, int, float, float]
+        ) -> bool:
+            return r[1] == o[1] or ends[r[1]][0] == ends[o[1]][0] or ends[r[1]][1] == ends[o[1]][1]
+
+        bundles: list[list[tuple[float, int, int, float, float]]] = []
+        for run in runs:
+            hits = [
+                bundle
+                for bundle in bundles
+                if run[0] - bundle[-1][0] < gap
+                and any(
+                    min(run[4], o[4]) - max(run[3], o[3]) > 6 and not related(run, o)
+                    for o in bundle
+                )
+            ]
+            if not hits:
+                bundles.append([run])
+                continue
+            hits[0].append(run)
+            for other in hits[1:]:  # the run ties several bundles together
+                hits[0].extend(other)
+                bundles.remove(other)
+        for bundle in bundles:
+            if len({r[1] for r in bundle}) < 2:
+                continue
+            bundle.sort(key=lambda r: (r[0], r[1], r[2]))
+            step = min(gap, 28.0 / max(len(bundle) - 1, 1))
+            coords = [r[0] for r in bundle]
+            placed = list(coords)
+            for n in range(1, len(placed)):
+                placed[n] = max(placed[n], placed[n - 1] + step)
+            drift = sum(placed) / len(placed) - sum(coords) / len(coords)
+            for (c, k, i, _lo, _hi), new_c in zip(bundle, placed):
+                shift = new_c - drift - c
+                if abs(shift) < 0.01:
+                    continue
+                pts = routes[k]
+                for j in (i, i + 1):
+                    q = list(pts[j])
+                    q[axis] += shift
+                    pts[j] = (q[0], q[1])
+                moved.add(k)
+    return moved
+
+
 def _route_label_xy(pts: list[tuple[float, float]]) -> tuple[float, float]:
     """Label position: the middle of the longest run, centred on the line."""
     p, q = max(zip(pts, pts[1:]), key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1]))
@@ -5369,26 +5444,34 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 else:
                     sg.title_halo = True
     trunks: list[list[tuple[float, float]]] = []
+    cur: dict[int, list[tuple[float, float]]] = {}
+    for edge_idx, (src, dst, direction) in ends.items():
+        edge = fc.edges[edge_idx]
+        cur[edge_idx] = (
+            routes.get(edge_idx)
+            or _route_points(
+                src,
+                dst,
+                fc.waypoints.get(edge_idx) or [],
+                direction in ("LR", "RL"),
+                edge.label,
+                ports.get((edge_idx, "out")),
+                ports.get((edge_idx, "in")),
+                _edge_lane(fc, edge),
+            )[0]
+        )
+    if not clusters:
+        spread = _spread_channels(
+            {i: p for i, p in cur.items() if i not in fc.fixed_routes},
+            {i: (src.id, dst.id) for i, (src, dst, _d) in ends.items()},
+        )
+        for i in spread:
+            routes[i] = cur[i]
     if t.get("bundle_edges") != "0":
-        cur: dict[int, list[tuple[float, float]]] = {}
-        for edge_idx, (src, dst, direction) in ends.items():
-            edge = fc.edges[edge_idx]
-            cur[edge_idx] = (
-                routes.get(edge_idx)
-                or _route_points(
-                    src,
-                    dst,
-                    fc.waypoints.get(edge_idx) or [],
-                    direction in ("LR", "RL"),
-                    edge.label,
-                    ports.get((edge_idx, "out")),
-                    ports.get((edge_idx, "in")),
-                    _edge_lane(fc, edge),
-                )[0]
-            )
         trunks = _bundle_fans(fc, ends, routes, cur)
-        # Fan-in is not bundled: lines that merge on their way in can no longer be traced
-        # back to where each one came from
+        for i, p in routes.items():
+            cur[i] = p
+        trunks += _bundle_fans(fc, ends, routes, cur, incoming=True)
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)

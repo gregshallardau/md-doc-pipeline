@@ -1577,10 +1577,11 @@ read as a set:
   `%%{ mddoc: { keep_direction: true } }%%`; the diagram then stays as written and shrinks to
   the column instead. Turn fitting off altogether with
   `%%{init: {"flowchart": {"autoFit": false}}}%%`. Word and PowerPoint use the same sizes.
-- *Bundled fans.* When three or more lines leave one side of a node along a channel, they
-  travel together as one trunk on the node's centre line and split later. Lines arriving at a
-  node are never merged: each keeps its own line and arrowhead so it can be traced back to its
-  source. Switch the fan-out trunk off with `%%{ mddoc: { bundle_edges: false } }%%`.
+- *Bundled fans.* When three or more lines leave (or arrive at) one side of a node along a
+  channel, they travel together as one trunk (drawn like any other line) on the node's centre
+  line and split later. A trunk never runs along another edge's line, and unrelated lines that
+  share a channel are kept at least 14px apart so two never read as one. Switch bundling off with
+  `%%{ mddoc: { bundle_edges: false } }%%`.
 - *Tall diagrams.* A flowchart, state, use case or agent flow diagram taller than the page's
   text area is split across pages, in PDF and in Word: it is cut between ranks (or between
   wrapped rows), never through a node, with extra space opened at each cut. Every line that
