@@ -5790,6 +5790,17 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         away = {(it[0], it[1]): k * step for k, it in enumerate(ranked)}
         spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
         offsets = _slot_offsets(items, centre, extent, spread)
+        # A line that runs down a lane close beside the node leaves close beside the middle
+        # too: from a distant slot it would hairpin back to its lane
+        laned = {(i, role) for i, role, _f in items if fc.waypoints.get(i)}
+        for i, role, far in items:
+            key = (i, role)
+            if key in laned and offsets[key] and abs(far - centre) + 20 < abs(offsets[key]):
+                same_side = [o for k, o in offsets.items() if k != key and o * offsets[key] > 0]
+                floor = max((abs(o) for o in same_side if abs(o) < abs(offsets[key])), default=0.0)
+                want = max(abs(far - centre), floor + 8.0)
+                if want < abs(offsets[key]) and not any(abs(abs(o) - want) < 6 for o in same_side):
+                    offsets[key] = want if offsets[key] > 0 else -want
         for i, role, _far in items:
             ports[(i, role)] = _Port(offsets[(i, role)], away[(i, role)] - (n - 1) * step / 2)
     return ports
