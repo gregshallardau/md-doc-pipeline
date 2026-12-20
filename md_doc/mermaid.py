@@ -2483,13 +2483,13 @@ def _layout_layered(
                 if j > 0 and r[j - 1] not in block:
                     left = r[j - 1]
                     if center[m] + d < (
-                        center[left] + minor(left) / 2 + spacing(left, m) + minor(m) / 2
+                        center[left] + minor(left) / 2 + spacing(left, m) + minor(m) / 2 - 0.01
                     ):
                         return False
                 if j + 1 < len(r) and r[j + 1] not in block:
                     right = r[j + 1]
                     if center[m] + d > (
-                        center[right] - minor(right) / 2 - spacing(m, right) - minor(m) / 2
+                        center[right] - minor(right) / 2 - spacing(m, right) - minor(m) / 2 + 0.01
                     ):
                         return False
             return True
@@ -2585,9 +2585,6 @@ def _layout_layered(
                             need = short if short > 0 else 0.0
                         if not need:
                             break
-                        if fc.nodes[m].shape == "dummy":
-                            ok = False
-                            break
                         deltas[m] = need
                         prev = m
                     if not ok or len(deltas) == 1:
@@ -2607,6 +2604,52 @@ def _layout_layered(
                     for member in best_move[0]:
                         center[member] += best_move[1]
                     moved = True
+
+        def snap_chain(chain: list[str]) -> bool:
+            """Line a drifting chain up on one of its members' lines, if all have room."""
+            spread_ = max(center[m] for m in chain) - min(center[m] for m in chain)
+            if spread_ < 1.5 or spread_ > 60:
+                return False
+            base = total()
+            best_gain, best_x = 1e-9, None
+            for x in sorted({round(center[m], 1) for m in chain}):
+                deltas = {m: x - center[m] for m in chain}
+                if not all(room_for([m], dm) for m, dm in deltas.items() if abs(dm) > 0.01):
+                    continue
+                for m, dm in deltas.items():
+                    center[m] += dm
+                gain = base - total()
+                for m, dm in deltas.items():
+                    center[m] -= dm
+                if gain > best_gain:
+                    best_gain, best_x = gain, x
+            if best_x is None:
+                return False
+            for m in chain:
+                center[m] = best_x
+            return True
+
+        # A one-to-one chain lines up on one of its own members' lines, when every member
+        # has room to get there: the whole chain straight rather than a drift down it
+        seen: set[str] = set()
+        for lvl in sorted(order):
+            for n in order[lvl]:
+                if n in seen or fc.nodes[n].shape == "dummy":
+                    continue
+                whole = chain_of(n)
+                seen.update(whole)
+                # the stretch of the chain that merely drifts: links within 40px of straight
+                runs: list[list[str]] = [[whole[0]]]
+                for u, v in zip(whole, whole[1:]):
+                    if abs(center[u] - center[v]) <= 40:
+                        runs[-1].append(v)
+                    else:
+                        runs.append([v])
+                for chain in runs:
+                    if len(chain) < 3 or any(fc.nodes[m].shape == "dummy" for m in chain):
+                        continue
+                    if snap_chain(chain):
+                        moved = True
         return moved
 
     for _round in range(10):

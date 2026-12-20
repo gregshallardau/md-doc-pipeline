@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: lane markers beside a row can give way when a node needs to straighten its link, and the room check no longer fails on a float rounding at exactly-tight spacing.
+
 - Mermaid flowcharts: a short first run followed by a small sidestep (a loop leaving the top of a node) is straightened too.
 
 - Mermaid flowcharts: the alignment pass can also move a node while its row neighbours give way only as far as they must, so a tight row no longer blocks a straightening move.
