@@ -900,6 +900,8 @@ def _svg_root(width: float, height: float, body: str | list[str], font: str = ""
     if isinstance(body, list):
         body = "\n".join(body)
     font_attr = f' font-family="{_escape(font)}"' if font else ""
+    for tr in re.findall(r'data-title-right="(\d+)"', body):
+        width = max(width, float(tr) + 8)  # a long title is never clipped by the canvas
     surface = _ACTIVE_SURFACE.get()
     surface_attr = f' data-surface="{surface}"' if surface else ""
     if surface and 'data-panel="1"' not in body:
@@ -6072,7 +6074,12 @@ def _chart_title(title: str, t: dict[str, str], x: float = 0.0) -> tuple[list[st
     """Left-aligned chart title; returns (elements, height consumed)."""
     if not title:
         return [], 0.0
-    return [_svg_text(x, _FS_TITLE, title, t, _FS_TITLE, weight=600)], _FS_TITLE + 14
+    right = x + _text_w(title, _FS_TITLE, 600)
+    return [
+        f'<g data-title-right="{right:.0f}">'
+        + _svg_text(x, _FS_TITLE, title, t, _FS_TITLE, weight=600)
+        + "</g>"
+    ], _FS_TITLE + 14
 
 
 def _wrap_words(text: str, max_w: float, size: float = _FS) -> list[str]:
