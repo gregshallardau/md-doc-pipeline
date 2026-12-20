@@ -587,7 +587,7 @@ checkout), shows which are installed, and installs or removes them. Notes for wh
 6. **`--ai-refresh`:** acceptable as `md-doc ai refresh`, or must plugins be able to add options to `md-doc build`?
 7. **Extract: decided (2026-12-20).** Extract becomes a plugin, `plugins/extract`, which owns `md-doc extract`, `extractors.py` and the `markitdown` dependency. Core no longer installs markitdown. The editor's import and the LLM agent's file import depend on the extract plugin, so the registry needs plugin-to-plugin dependencies, declared in each plugin's `pyproject.toml` and checked at load time with a clear "install the extract plugin" message.
 8. **Editor in the single lock:** accept core resolving to `weasyprint==68.1` in the workspace, or relax the editor's pin?
-9. **nvim move:** symlink for one release, or a hard move with a CHANGELOG notice?
+9. **nvim move: decided (2026-12-20).** Hard move to `plugins/nvim`, no symlink. The owner is the only user. Add a CHANGELOG line.
 10. **BPMN input:** modeler XML with DI (feasible), a text DSL needing auto-layout (Mermaid-flowchart-sized effort), or both? Inline fence, linked `.bpmn` file, or both?
 11. **MCP vs the LLM agent:** share one tool layer, owned by `md_doc.api`, between `plugins/mcp` and `plugins/llm`?
 12. **Per-workspace enable/disable** of plugins (a `plugins:` config key)? This matters for remote workspaces opened in the editor.
