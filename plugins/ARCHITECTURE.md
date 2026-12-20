@@ -506,13 +506,29 @@ Editor contributions manifest (`/api/plugins`: insert items, highlight keys, sta
 
 ## 9. Open questions for the owner
 
+### Idea: install plugins from the editor (owner, 2026-12-20)
+
+A **Plugins** menu in the web editor that lists available plugins (from `plugins/*` in the
+checkout), shows which are installed, and installs or removes them. Notes for when it's built:
+
+- Install means running `uv sync --extra <name>` (or `--all-extras`) in the repo, then
+  restarting the editor's worker so the entry points are re-read. Python can't reliably
+  hot-load a newly installed distribution into a running process.
+- List from the same entry-point metadata the registry uses, plus each plugin's
+  `pyproject.toml` (name, description, extra), so the menu never keeps its own list.
+- **Security:** installing runs package-manager commands. Allow it only when the editor is
+  bound to `127.0.0.1`, and disable it under `--host 0.0.0.0` unless explicitly enabled.
+- Fits after the editor moves to `plugins/web-editor` (stage 3), since it depends on the
+  registry API.
+
+
 1. **Goal priority:** smaller install, smaller core codebase, or third-party extensibility? That sets how early to freeze `API_VERSION`.
 2. **Defaults:** must `pip install md-doc-pipeline` keep rendering Mermaid (and building pptx) with no changes through 0.5.x? Is dropping them from the default install in 0.6 acceptable?
 3. **Compatibility shims:** how long to keep `from md_doc.mermaid import render_to_svg` (documented) and `md_doc.charts` working?
 4. **Distribution: decided (2026-12-20).** Plugins aren't published. They're installed from the repo with `uv sync` (`uv sync --extra mermaid`, `uv sync --all-extras`), resolving as workspace members through `[tool.uv.sources] md-doc-mermaid = { workspace = true }`. Consequences: `release.yml` stays core-only for now. The core wheel attached to a GitHub release must not list plugin distributions in its extras, or `pip install "md-doc-pipeline[mermaid]"` from that wheel fails to resolve. Either drop those extras from the released metadata or note that plugins need a repo checkout. Revisit if anyone installs outside the repo.
 5. **`_brief.md`:** a core concept (people read briefs, and the MCP/VS Code plugins would use them too) or LLM-plugin-only? This decides whether `md-doc brief` and the `_brief.md` lint live in core or `plugins/llm`.
 6. **`--ai-refresh`:** acceptable as `md-doc ai refresh`, or must plugins be able to add options to `md-doc build`?
-7. **`markitdown` → `[extract]`:** acceptable? It changes `md-doc extract` for existing installs and is needed by the editor import and the LLM agent's file import.
+7. **Extract: decided (2026-12-20).** Extract becomes a plugin, `plugins/extract`, which owns `md-doc extract`, `extractors.py` and the `markitdown` dependency. Core no longer installs markitdown. The editor's import and the LLM agent's file import depend on the extract plugin, so the registry needs plugin-to-plugin dependencies, declared in each plugin's `pyproject.toml` and checked at load time with a clear "install the extract plugin" message.
 8. **Editor in the single lock:** accept core resolving to `weasyprint==68.1` in the workspace, or relax the editor's pin?
 9. **nvim move:** symlink for one release, or a hard move with a CHANGELOG notice?
 10. **BPMN input:** modeler XML with DI (feasible), a text DSL needing auto-layout (Mermaid-flowchart-sized effort), or both? Inline fence, linked `.bpmn` file, or both?
