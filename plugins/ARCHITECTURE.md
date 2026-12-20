@@ -506,6 +506,36 @@ Editor contributions manifest (`/api/plugins`: insert items, highlight keys, sta
 
 ## 9. Open questions for the owner
 
+### Decision: briefs live in `_meta.yml`, not `_brief.md` (owner, 2026-12-20)
+
+`feature/llm-integration` hasn't been reviewed yet. When it's reworked as `plugins/llm`,
+replace the separate `_brief.md` files with a `brief` key in `_meta.yml` and in document
+frontmatter:
+
+```yaml
+# _meta.yml
+brief: |
+  Proposals for Stormfront. Formal tone, Australian English, always quote in AUD.
+brief_inherit: false   # optional: drop the briefs from folders above (was `inherit: false`)
+```
+
+What has to carry over from the branch's `load_brief` / `render_brief` (`md_doc/config.py`):
+
+- **Additive cascade, not override.** Every other `_meta.yml` key is shallow-merged, so the
+  deepest value wins. Briefs on the branch are concatenated root → document, each under a
+  "Brief for <folder>" heading. So the config-key hook needs a per-key **merge strategy**
+  (`replace` by default, `append` for `brief`), which is another genuine core hook need.
+- `inherit: false` becomes `brief_inherit: false`. The branch's `title` brief key can be
+  dropped, since the folder name or the `_meta.yml` `title` serves.
+- The size warning (32k characters) moves to a lint rule on the resolved `brief`.
+- Trade-off accepted: long Markdown inside a YAML block scalar loses Markdown preview and
+  highlighting in editors. If that hurts later, allow `brief_file: notes.md` as an escape
+  hatch rather than bringing back a magic filename.
+- Ownership: `plugins/llm` contributes the `brief` / `brief_inherit` keys and the merge
+  strategy through the config-key hook, so the core gets no brief-specific code. Other
+  plugins (MCP, VS Code) read the resolved `brief` like any config value.
+
+
 ### Idea: guided setup after `git clone` (owner, 2026-12-20)
 
 Nobody should have to remember `uv sync --extra …` incantations. After cloning, one command
@@ -548,7 +578,7 @@ checkout), shows which are installed, and installs or removes them. Notes for wh
 2. **Defaults:** must `pip install md-doc-pipeline` keep rendering Mermaid (and building pptx) with no changes through 0.5.x? Is dropping them from the default install in 0.6 acceptable?
 3. **Compatibility shims:** how long to keep `from md_doc.mermaid import render_to_svg` (documented) and `md_doc.charts` working?
 4. **Distribution: decided (2026-12-20).** Plugins aren't published. They're installed from the repo with `uv sync` (`uv sync --extra mermaid`, `uv sync --all-extras`), resolving as workspace members through `[tool.uv.sources] md-doc-mermaid = { workspace = true }`. Consequences: `release.yml` stays core-only for now. The core wheel attached to a GitHub release must not list plugin distributions in its extras, or `pip install "md-doc-pipeline[mermaid]"` from that wheel fails to resolve. Either drop those extras from the released metadata or note that plugins need a repo checkout. Revisit if anyone installs outside the repo.
-5. **`_brief.md`:** a core concept (people read briefs, and the MCP/VS Code plugins would use them too) or LLM-plugin-only? This decides whether `md-doc brief` and the `_brief.md` lint live in core or `plugins/llm`.
+5. **`_brief.md`: decided.** Briefs become a `brief` key in `_meta.yml` / frontmatter with an append merge strategy. See the decision above.
 6. **`--ai-refresh`:** acceptable as `md-doc ai refresh`, or must plugins be able to add options to `md-doc build`?
 7. **Extract: decided (2026-12-20).** Extract becomes a plugin, `plugins/extract`, which owns `md-doc extract`, `extractors.py` and the `markitdown` dependency. Core no longer installs markitdown. The editor's import and the LLM agent's file import depend on the extract plugin, so the registry needs plugin-to-plugin dependencies, declared in each plugin's `pyproject.toml` and checked at load time with a clear "install the extract plugin" message.
 8. **Editor in the single lock:** accept core resolving to `weasyprint==68.1` in the workspace, or relax the editor's pin?
