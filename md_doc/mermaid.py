@@ -3865,8 +3865,66 @@ def _side_exit_route(
     return [start, (dcx + arrive, start[1]), (dcx + arrive, dst.y)]
 
 
+def _side_half(shape: str, extent: float) -> float:
+    """Half the stretch of a node side that edges may meet (see ``_PORT_SPREAD``)."""
+    spread = 0.8 if shape in _PORT_SHAPES else _PORT_SPREAD.get(shape, 0.0)
+    return 0.5 * extent * spread
+
+
+def _meet(a_c: float, a_half: float, b_c: float, b_half: float) -> float:
+    """Where an edge between two nodes should cross, so it is straight at both ends.
+
+    Both ends can take the edge anywhere in the overlap of their usable stretches; the
+    middle of the two centres, held inside it, splits the offset between them. With no
+    overlap there is no straight line, and the far centre is returned.
+    """
+    lo, hi = max(a_c - a_half, b_c - b_half), min(a_c + a_half, b_c + b_half)
+    if lo > hi:
+        return b_c
+    return min(max((a_c + b_c) / 2, lo), hi)
+
+
+_AIM_REACH = 40.0  # how far off-centre a lone edge may meet a side to run straight
+_SLOT_GAP = 9.0  # least room between two edges sharing a node side
+
+
+def _projected_slots(targets: list[float], half: float) -> list[float] | None:
+    """Slots that put each edge straight under (over) its far end, or None if they don't fit.
+
+    ``targets`` are the far ends' offsets from the middle of the side, in order. An edge
+    whose far end lies within the side meets it right there, so it runs dead straight;
+    neighbours closer than ``_SLOT_GAP`` are pushed apart, as little as possible and
+    never past each other. When any far end is beyond the side (or the slots would
+    overflow it) the caller falls back to an even comb.
+    """
+    n = len(targets)
+    if any(abs(t) > half for t in targets) or _SLOT_GAP * (n - 1) > 2 * half:
+        return None
+    if any(b - a < _SLOT_GAP * 1.6 for a, b in zip(targets, targets[1:])):
+        return None  # crowded: an even comb reads better than lines squeezed together
+    # isotonic fit of t_i - i*gap (pool adjacent violators), then add the spacing back
+    blocks: list[list[float]] = []  # [sum, count]
+    for i, t in enumerate(targets):
+        blocks.append([t - i * _SLOT_GAP, 1.0])
+        while len(blocks) > 1 and blocks[-2][0] / blocks[-2][1] > blocks[-1][0] / blocks[-1][1]:
+            tail = blocks.pop()
+            blocks[-1][0] += tail[0]
+            blocks[-1][1] += tail[1]
+    slots: list[float] = []
+    for total, count in blocks:
+        slots += [total / count] * int(count)
+    slots = [v + i * _SLOT_GAP for i, v in enumerate(slots)]
+    if slots[0] < -half or slots[-1] > half:
+        return None
+    return [0.0 if abs(v) < 1.0 else v for v in slots]
+
+
 def _slot_offsets(
-    items: list[tuple[int, str, float]], centre: float, extent: float, spread: float
+    items: list[tuple[int, str, float]],
+    centre: float,
+    extent: float,
+    spread: float,
+    aim: dict[tuple[int, str], float] | None = None,
 ) -> dict[tuple[int, str], float]:
     """Offsets from the middle of a node side for the edges (index, role, far end) using it.
 
@@ -3875,10 +3933,24 @@ def _slot_offsets(
     where they go, so they never cross.
     """
     out: dict[tuple[int, str], float] = {}
-    if len(items) < 2 or not spread:
+    if not spread:
         return {(i, role): 0.0 for i, role, _far in items}
+    if len(items) < 2:  # a lone edge takes the middle, or goes straight if its far end is near
+        out1 = {(i, role): 0.0 for i, role, _far in items}
+        for i, role, _far in items:
+            off = aim.get((i, role), centre) - centre if aim else 0.0
+            if abs(off) <= min(0.5 * extent * spread, _AIM_REACH):
+                out1[(i, role)] = off
+        return out1
     ranked = sorted(items, key=lambda it: (it[2], it[0]))
     half = 0.5 * extent * spread
+    straight = (
+        _projected_slots([aim.get((it[0], it[1]), it[2]) - centre for it in ranked], half)
+        if aim
+        else None
+    )
+    if straight is not None:
+        return {(it[0], it[1]): off for it, off in zip(ranked, straight)}
     mid = min(ranked, key=lambda it: abs(it[2] - centre))
     if abs(mid[2] - centre) <= 0.3 * extent:
         left = [it for it in ranked if it is not mid and it[2] < mid[2]]
@@ -3910,6 +3982,7 @@ def _edge_slots(fc: Flowchart, horizontal: bool) -> dict[tuple[int, str], float]
         return n.y + n.h / 2 if horizontal else n.x + n.w / 2
 
     groups: dict[tuple[str, str], list[tuple[int, str, float]]] = defaultdict(list)
+    aims: dict[tuple[int, str], float] = {}
     for i, e in enumerate(fc.edges):
         if e.invisible or e.src == e.dst or e.src not in fc.nodes or e.dst not in fc.nodes:
             continue
@@ -3921,6 +3994,13 @@ def _edge_slots(fc: Flowchart, horizontal: bool) -> dict[tuple[int, str], float]
             # leaves by a corner of the diamond (no slot there) but still arrives in a slot
             groups[(e.dst, "before")].append((i, "in", across(a)))
             continue
+        meet = _meet(
+            across(a),
+            _side_half(a.shape, a.h if horizontal else a.w),
+            across(b),
+            _side_half(b.shape, b.h if horizontal else b.w),
+        )
+        aims[(i, "out")] = aims[(i, "in")] = meet
         groups[(e.src, "after" if fwd else "before")].append((i, "out", across(b)))
         groups[(e.dst, "before" if fwd else "after")].append((i, "in", across(a)))
     out: dict[tuple[int, str], float] = {}
@@ -3928,7 +4008,7 @@ def _edge_slots(fc: Flowchart, horizontal: bool) -> dict[tuple[int, str], float]
         node = fc.nodes[nid]
         extent = node.h if horizontal else node.w
         spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
-        out.update(_slot_offsets(items, across(node), extent, spread))
+        out.update(_slot_offsets(items, across(node), extent, spread, aims))
     return out
 
 
@@ -6063,6 +6143,7 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         return pt[1] if horizontal else pt[0]
 
     groups: dict[tuple[str, str], list[tuple[int, str, float]]] = defaultdict(list)
+    aims: dict[tuple[int, str], float] = {}
     for i, e in enumerate(fc.edges):
         src, dst = fc.nodes.get(e.src), fc.nodes.get(e.dst)
         if not src or not dst or abs(major(src) - major(dst)) < 1:
@@ -6078,6 +6159,13 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
             continue
         out_far = minor(via[0]) if via else minor(dst_c)
         in_far = minor(via[-1]) if via else minor(src_c)
+        if not via:
+            aims[(i, "out")] = aims[(i, "in")] = _meet(
+                minor(src_c),
+                _side_half(src.shape, src.h if horizontal else src.w),
+                minor(dst_c),
+                _side_half(dst.shape, dst.h if horizontal else dst.w),
+            )
         groups[(e.src, "a" if fwd else "b")].append((i, "out", out_far))
         groups[(e.dst, "b" if fwd else "a")].append((i, "in", in_far))
 
@@ -6091,7 +6179,7 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
         ranked = sorted(items, key=lambda it: -abs(it[2] - centre))
         away = {(it[0], it[1]): k * step for k, it in enumerate(ranked)}
         spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
-        offsets = _slot_offsets(items, centre, extent, spread)
+        offsets = _slot_offsets(items, centre, extent, spread, aims)
         # A line that runs down a lane close beside the node leaves close beside the middle
         # too: from a distant slot it would hairpin back to its lane
         laned = {(i, role) for i, role, _f in items if fc.waypoints.get(i)}
