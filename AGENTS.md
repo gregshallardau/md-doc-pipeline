@@ -18,6 +18,25 @@ Build everything: `md-doc build workspace/`
 
 `md-doc build` without a path defaults to `.` (current directory) — run from a project folder or pass the path explicitly.
 
+## Branch names
+
+Never use auto-generated branch names (for example `claude/<adjective>-<name>-<hash>` or
+`codex/...`). Every branch is named `<type>/<short-kebab-description>`, where the type says
+what the work is:
+
+| Type | Use for |
+|------|---------|
+| `feature/` | New user-facing capability |
+| `fix/` | Bug fix |
+| `refactor/` | Restructuring with no behaviour change |
+| `docs/` | Documentation only |
+| `test/` | Tests only |
+| `chore/` | Tooling, dependencies, CI, housekeeping |
+
+Examples: `feature/llm-integration`, `refactor/plugin-architecture`, `fix/docx-table-spacing`.
+If your tool or harness starts you on an auto-named branch, create a correctly named branch
+before your first commit and push only to that one.
+
 ## Commands
 
 ```bash
