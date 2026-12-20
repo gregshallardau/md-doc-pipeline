@@ -383,3 +383,13 @@ def test_mermaid_standalone_variable_is_still_a_variable(tmp_path):
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     doc.write_text("```mermaid\nflowchart TD\n  A[{{ name }}] --> B\n```\n", encoding="utf-8")
     assert "A[Zed]" in render(doc, repo_root=tmp_path, extra_context={"name": "Zed"})
+
+
+def test_heading_followed_by_heading_travels_with_it():
+    from md_doc.builders.pdf import _keep_heading_with_next
+
+    html = "<h2>Section</h2>\n<h3>Case</h3>\n<p>Body text</p>\n"
+    out = _keep_heading_with_next(html)
+    assert out.count('class="keep-with-next"') == 1
+    wrapped = out.split('class="keep-with-next">')[1].split("</div>")[0]
+    assert "<h2>Section</h2>" in wrapped and "<h3>Case</h3>" in wrapped

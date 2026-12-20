@@ -617,10 +617,16 @@ def _keep_heading_with_next(html_body: str, *, split_tables: bool = False) -> st
     result: list[str] = []
 
     i = 0
+    carried = ""  # a heading directly followed by another travels with it
     while i < len(parts):
         if heading_re.fullmatch(parts[i]):
-            heading = parts[i]
+            heading = carried + parts[i]
+            carried = ""
             tail = parts[i + 1] if i + 1 < len(parts) else ""
+            if not tail.strip() and i + 2 < len(parts) and heading_re.fullmatch(parts[i + 2]):
+                carried = heading + tail
+                i += 2
+                continue
             grouped: list[re.Match[str]] = []
             previous_end = 0
             for match in _BLOCK_RE.finditer(tail):
