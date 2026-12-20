@@ -114,7 +114,7 @@ read as a set:
   the column instead. Turn fitting off altogether with
   `%%{init: {"flowchart": {"autoFit": false}}}%%`. Word and PowerPoint use the same sizes.
 - *Bundled fans.* When three or more lines leave (or arrive at) one side of a node along a
-  channel, they travel together as one thick trunk on the node's centre line and split later
+  channel, they travel together as one trunk (drawn like any other line) on the node's centre line and split later
   (the shared stretch is drawn heavier). Switch it off with
   `%%{ mddoc: { bundle_edges: false } }%%`.
 - *Tall diagrams.* A flowchart, state, use case or agent flow diagram taller than the page's

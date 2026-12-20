@@ -4993,7 +4993,7 @@ def _bundle_fans(
     then along a channel) are moved onto the node's centre line and onto the
     nearest channel, so they travel together and split at the branch.  ``points``
     holds every edge's current line; bundled ones are written into ``routes``.
-    Returns the shared stretches (drawn thicker, as one compound line).
+    Returns the shared stretches (drawn as one line).
     """
     if incoming:  # fan-in: the same thing read backwards, from the shared target
         scratch: dict[int, list[tuple[float, float]]] = {}
@@ -5441,9 +5441,9 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     for sg in fc.subgraphs:
         parts.append(_render_subgraph(sg, t))
 
-    for trunk in trunks:  # shared stretch of a bundled fan: one thick compound line
+    for trunk in trunks:  # shared stretch of a bundled fan: one line
         parts.append(
-            f'<path d="{_round_polyline(trunk)}" stroke="{t["edge"]}" stroke-width="3.5" '
+            f'<path d="{_round_polyline(trunk)}" stroke="{t["edge"]}" stroke-width="1.25" '
             'fill="none" stroke-linejoin="round"/>'
         )
 

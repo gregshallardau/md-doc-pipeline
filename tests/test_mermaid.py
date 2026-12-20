@@ -1990,9 +1990,12 @@ def test_no_flowchart_line_runs_through_a_node():
 _FAN = "flowchart TD\n  S --> A\n  S --> B\n  S --> C\n  S --> D\n  S --> E\n"
 
 
-def test_fan_out_leaves_as_one_thick_trunk():
-    svg = m.render_to_svg(_FAN, m.DEFAULT_THEME)
-    assert 'stroke-width="3.5"' in svg
+def test_fan_out_leaves_as_one_trunk_drawn_like_any_other_line():
+    on = m.render_to_svg(_FAN, m.DEFAULT_THEME)
+    cfg = m._config_theme(m._diagram_config("%%{ mddoc: { bundle_edges: false } }%%\n" + _FAN))
+    off = m.render_to_svg(_FAN, {**m.DEFAULT_THEME, **cfg})
+    assert on != off  # bundled
+    assert 'stroke-width="3.5"' not in on  # but never heavier than the other lines
 
 
 def test_bundle_edges_can_be_switched_off():
