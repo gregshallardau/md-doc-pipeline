@@ -4592,6 +4592,30 @@ def render_svg(fc: Flowchart, theme: dict[str, str] | None = None) -> str:
     return render_svg_parts(fc, theme, split=False)[0]
 
 
+def _drop_repeated_labels(fc: Flowchart) -> None:
+    """Say each label once where several edges with the same text meet at one target.
+
+    "Approve" into the same step from three decisions, or "no response in 5 days" from
+    two steps into one, is read once. A node keeps at least one labelled exit, so a
+    decision whose branches were all merged away would still tell its answers apart.
+    """
+    seen: dict[tuple[str, str, str], int] = {}
+    kept: dict[str, int] = defaultdict(int)
+    for e in fc.edges:
+        if e.label and not e.invisible:
+            kept[e.src] += 1
+    for i, e in enumerate(fc.edges):
+        text = e.label.strip()
+        if not text or e.invisible or e.src == e.dst:
+            continue
+        key = (e.dst, e.dst_group, text.lower())
+        if key not in seen:
+            seen[key] = i
+        elif kept[e.src] > 1 or e.style != "solid":
+            e.label = ""
+            kept[e.src] -= 1
+
+
 def render_svg_parts(
     fc: Flowchart, theme: dict[str, str] | None = None, split: bool = True
 ) -> list[str]:
@@ -4605,6 +4629,7 @@ def render_svg_parts(
     top of the next.
     """
     t = _tokens(theme)
+    _drop_repeated_labels(fc)
     layout(fc, t)
     _fit_to_column(fc, t)
 
@@ -5362,9 +5387,8 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 )[0]
             )
         trunks = _bundle_fans(fc, ends, routes, cur)
-        for i, p in routes.items():
-            cur[i] = p
-        trunks += _bundle_fans(fc, ends, routes, cur, incoming=True)
+        # Fan-in is not bundled: lines that merge on their way in can no longer be traced
+        # back to where each one came from
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
@@ -6160,6 +6184,8 @@ def _assign_ports(fc: Flowchart) -> dict[tuple[int, str], _Port]:
             continue
         out_far = minor(via[0]) if via else minor(dst_c)
         in_far = minor(via[-1]) if via else minor(src_c)
+        if via:  # a laned edge runs straight down its lane: meet the node right at it
+            aims[(i, "out")], aims[(i, "in")] = out_far, in_far
         if not via:
             aims[(i, "out")] = aims[(i, "in")] = _meet(
                 minor(src_c),
