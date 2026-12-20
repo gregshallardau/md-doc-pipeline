@@ -4884,6 +4884,8 @@ def _bundle_fans(
     ends: dict[int, tuple[Node, Node, str]],
     routes: dict[int, list[tuple[float, float]]],
     points: dict[int, list[tuple[float, float]]],
+    incoming: bool = False,
+    arrow: float = 0.0,
 ) -> list[list[tuple[float, float]]]:
     """Merge the starts of fanning edges into one shared trunk that branches later.
 
@@ -4893,6 +4895,18 @@ def _bundle_fans(
     holds every edge's current line; bundled ones are written into ``routes``.
     Returns the shared stretches (drawn thicker, as one compound line).
     """
+    if incoming:  # fan-in: the same thing read backwards, from the shared target
+        scratch: dict[int, list[tuple[float, float]]] = {}
+        thick_in = _bundle_fans(
+            fc,
+            {i: (d, sr, dr) for i, (sr, d, dr) in ends.items()},
+            scratch,
+            {i: p[::-1] for i, p in points.items()},
+            arrow=14.0,
+        )
+        for i, p in scratch.items():
+            routes[i] = p[::-1]
+        return thick_in
     thick: list[list[tuple[float, float]]] = []
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
     for i, route in points.items():
@@ -4913,6 +4927,8 @@ def _bundle_fans(
         if len(members) < 3:
             continue
         src = fc.nodes[src_id]
+        if src.shape in ("diamond", "circle", "doublecircle", "hexagon"):
+            continue  # their sides slant: a line on the centre would meet them at a point
         vert = side[0] == "v"
         fwd = side[1] == "+"
 
@@ -4926,6 +4942,9 @@ def _bundle_fans(
         y0 = tr(points[members[0]][0])[1]
         chans = [tr(points[i][1])[1] for i in members]
         yc = min(chans) if fwd else max(chans)
+        if abs(yc - y0) < 18 + arrow:
+            continue
+        ys = y0 + (arrow if fwd else -arrow)  # where the compound line starts
         new: dict[int, list[tuple[float, float]]] = {}
         for i in members:
             r = [tr(p) for p in points[i]]
@@ -4939,14 +4958,14 @@ def _bundle_fans(
         ):
             continue
         routes.update(new)
-        thick.append([tr((mid, y0)), tr((mid, yc - 7 if fwd else yc + 7))])
+        thick.append([tr((mid, ys)), tr((mid, yc - 7 if fwd else yc + 7))])
         for sign in (-1, 1):
             xs = sorted(
                 abs(tr(r[2])[0] - mid) for r in new.values() if (tr(r[2])[0] - mid) * sign > 0
             )
             if len(xs) >= 2:
                 far = mid + sign * xs[-2]
-                thick.append([tr((mid, y0)), tr((mid, yc)), tr((far, yc))])
+                thick.append([tr((mid, ys)), tr((mid, yc)), tr((far, yc))])
     return thick
 
 
@@ -5230,6 +5249,9 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 )[0]
             )
         trunks = _bundle_fans(fc, ends, routes, cur)
+        for i, p in routes.items():
+            cur[i] = p
+        trunks += _bundle_fans(fc, ends, routes, cur, incoming=True)
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
