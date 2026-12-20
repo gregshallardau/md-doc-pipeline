@@ -1941,3 +1941,29 @@ def test_decision_branches_leave_by_the_corners_and_the_middle() -> None:
     # each branch turns at most once: a corner exit runs sideways first, the middle one is straight
     bends = sorted(len({round(x) for x, _y in e}) for e in edges)
     assert bends[0] == 1  # the middle branch is a straight vertical line
+
+
+def test_double_circle_node_parses_and_draws_two_rings():
+    svg = m.render_to_svg("flowchart LR\n a[A] --> m(((Done))) --> n>Flag]\n", m.DEFAULT_THEME)
+    assert "Done" in svg
+    assert svg.count("<circle") >= 2
+
+
+def test_chain_straightens_as_one_unit(monkeypatch):
+    seen = {}
+    orig = m._draw_flowchart
+
+    def spy(fc, t):
+        seen.update({k: n.x + n.w / 2 for k, n in fc.nodes.items()})
+        return orig(fc, t)
+
+    monkeypatch.setattr(m, "_draw_flowchart", spy)
+    src = (
+        "flowchart TD\n a[Rectangle] --> b(Rounded) --> c([Stadium]) --> d[[Subroutine]]\n"
+        " d --> e[(Database)] --> f((Circle)) --> g{Diamond} --> h{{Hexagon}}\n"
+        " h --> i[/Parallelogram/] --> j[\\Alt parallelogram\\] --> k[/Trapezoid\\]\n"
+        " n>Flag]\n"
+    )
+    m.render_to_svg(src, m.DEFAULT_THEME)
+    xs = [x for k, x in seen.items() if k != "n"]
+    assert max(xs) - min(xs) <= 2

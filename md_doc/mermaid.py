@@ -1123,6 +1123,7 @@ _NODE_PATTERNS = [
     # ---- Unquoted labels (the common Mermaid form, e.g. A[Plan]) ----
     # Ordered specific-first so multi-char delimiters win over single-char ones.
     (re.compile(r"^([A-Za-z_]\w*)\(\[([^\]]+)\]\)$"), "stadium"),  # A([label])
+    (re.compile(r"^([A-Za-z_]\w*)\(\(\(([^)]+)\)\)\)$"), "doublecircle"),  # A(((label)))
     (re.compile(r"^([A-Za-z_]\w*)\(\(([^)]+)\)\)$"), "circle"),  # A((label))
     (re.compile(r"^([A-Za-z_]\w*)\[\(([^)]+)\)\]$"), "cylinder"),  # A[(label)]
     (re.compile(r"^([A-Za-z_]\w*)\{\{([^}]+)\}\}$"), "hexagon"),  # A{{label}}
@@ -2458,6 +2459,39 @@ def _layout_layered(
                         t += 0.6 * abs(mean - center[n]) / 100
             return t
 
+        slot_of = {m: (lv, j) for lv, r in order.items() for j, m in enumerate(r)}
+
+        def chain_of(n: str) -> list[str]:
+            """``n`` with every node linked to it one-to-one, above and below."""
+            run = [n]
+            cur = n
+            while len(ups_of.get(cur, [])) == 1 and len(kids_of.get(ups_of[cur][0], [])) == 1:
+                cur = ups_of[cur][0]
+                run.insert(0, cur)
+            cur = n
+            while len(kids_of.get(cur, [])) == 1 and len(ups_of.get(kids_of[cur][0], [])) == 1:
+                cur = kids_of[cur][0]
+                run.append(cur)
+            return run
+
+        def room_for(block: list[str], d: float) -> bool:
+            for m in block:
+                lv, j = slot_of[m]
+                r = order[lv]
+                if j > 0 and r[j - 1] not in block:
+                    left = r[j - 1]
+                    if center[m] + d < (
+                        center[left] + minor(left) / 2 + spacing(left, m) + minor(m) / 2
+                    ):
+                        return False
+                if j + 1 < len(r) and r[j + 1] not in block:
+                    right = r[j + 1]
+                    if center[m] + d > (
+                        center[right] - minor(right) / 2 - spacing(m, right) - minor(m) / 2
+                    ):
+                        return False
+            return True
+
         for lvl in sorted(order):
             row = order[lvl]
             for i, n in enumerate(row):
@@ -2482,8 +2516,20 @@ def _layout_layered(
                     if abs(d) < 1.5 or abs(d) > 90:
                         continue
                     # the node alone, or with everything beside it on the side it moves toward
-                    for block in ([n], row[i:] if d > 0 else row[: i + 1]):
-                        if block == [n]:
+                    chain = chain_of(n)
+                    at = chain.index(n)
+                    for block in (
+                        [n],
+                        row[i:] if d > 0 else row[: i + 1],
+                        chain[at:],
+                        chain[: at + 1],
+                    ):
+                        if block is not chain and len(block) > 1 and block[0] in chain:
+                            if any(fc.nodes[m].shape == "dummy" for m in block) or not room_for(
+                                block, d
+                            ):
+                                continue
+                        elif block == [n]:
                             if i > 0:
                                 left = row[i - 1]
                                 if center[n] + d < (
@@ -2542,20 +2588,30 @@ def _widen_for_fans(fc: Flowchart) -> None:
     horizontal = fc.direction in ("LR", "RL")
     outs: dict[str, int] = defaultdict(int)
     ins: dict[str, int] = defaultdict(int)
+    labelled: set[str] = set()
     for e in fc.edges:
         if e.invisible or e.src == e.dst or e.src not in fc.nodes or e.dst not in fc.nodes:
             continue
         outs[e.src] += 1
         ins[e.dst] += 1
+        if e.label:
+            # parallel labelled edges each need a line tall enough for their own label
+            if sum(1 for o in fc.edges if (o.src, o.dst) == (e.src, e.dst)) > 1:
+                labelled.update((e.src, e.dst))
     for nid, node in fc.nodes.items():
         n = max(outs[nid], ins[nid])
-        if n < 3 or node.shape in ("start", "end", "dummy", "fixed"):
+        lane = _FAN_LANE
+        if nid in labelled and n >= 2:
+            lane = 18.0
+        elif n < 3:
+            continue
+        if node.shape in ("start", "end", "dummy", "fixed"):
             continue
         spread = 0.8 if node.shape in _PORT_SHAPES else _PORT_SPREAD.get(node.shape, 0.0)
         if not spread:
             continue
-        need = _FAN_LANE * (n + 1) / spread
-        if node.shape in ("circle",):
+        need = lane * (n + 1) / spread
+        if node.shape in ("circle", "doublecircle"):
             node.w = node.h = max(node.w, need)
         elif horizontal:
             node.h = max(node.h, need)
@@ -2591,7 +2647,7 @@ def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
         if node.shape == "diamond":
             node.w = max(node.w * 1.4, 100)
             node.h = max(node.h * 1.4, 60)
-        elif node.shape == "circle":
+        elif node.shape in ("circle", "doublecircle"):
             diameter = max(node.w, node.h) * 1.1
             node.w = diameter
             node.h = diameter
@@ -5509,6 +5565,13 @@ def _render_node(node: Node, t: dict[str, str]) -> str:
     elif node.shape == "circle":
         r = min(node.w, node.h) / 2
         parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" {style}/>')
+    elif node.shape == "doublecircle":
+        r = min(node.w, node.h) / 2
+        parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" {style}/>')
+        parts.append(
+            f'<circle cx="{cx}" cy="{cy}" r="{r - 4}" fill="none" stroke="{stroke}" '
+            f'stroke-width="{sw}"/>'
+        )
     elif node.shape == "ellipse":
         parts.append(f'<ellipse cx="{cx}" cy="{cy}" rx="{node.w / 2}" ry="{node.h / 2}" {style}/>')
     elif node.shape == "document":
@@ -5584,6 +5647,7 @@ _PORT_SHAPES = ("rect", "rounded", "stadium", "subroutine", "fixed")
 _PORT_SPREAD = {
     "diamond": 0.86,
     "circle": 0.8,
+    "doublecircle": 0.8,
     "ellipse": 0.8,
     "hexagon": 0.8,
     "cylinder": 0.7,
@@ -5610,7 +5674,7 @@ def _port_inset(node: Node, offset: float, horizontal: bool) -> float:
     o = min(abs(offset), half_side * 0.98)
     if node.shape == "diamond":
         return o / half_side * half_flow
-    if node.shape in ("circle", "ellipse"):
+    if node.shape in ("circle", "doublecircle", "ellipse"):
         return half_flow * (1 - math.sqrt(1 - (o / half_side) ** 2))
     return 0.0
 

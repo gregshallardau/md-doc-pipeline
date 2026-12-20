@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: a straight chain is straightened as one unit (no more small drifts down a long chain); `A(((label)))` double circles are supported; boxes with several labelled parallel edges grow so each label has its own line.
+
 - Mermaid flowcharts: circle/stadium nodes given a light `classDef`/`style` fill no longer keep the white terminal label colour (unreadable); the label now contrasts with the custom fill. Near-parallel edge runs are pushed apart.
 - Mermaid flowcharts: a line may cross another group's frame at a cost instead of being forced round the whole diagram (Curated zone → Consumption no longer wraps the right-hand side); decisions' branches leave by the diamond's corners and middle, and arrive in their own slots.
 - Mermaid flowcharts: the branch whose target sits straight across a node leaves its middle (a decision's "Yes" drops dead straight, the others fan either side); a long edge's lane no longer steps a few pixels from rank to rank; small sidesteps and stray jogs in routes are straightened; group titles that no line can avoid sit on a pill.
