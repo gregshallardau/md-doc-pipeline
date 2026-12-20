@@ -8277,9 +8277,14 @@ def render_quadrant_svg(qc: QuadrantChart, theme: dict[str, str] | None = None) 
     parts, top = _chart_title(qc.title, t)
     size_w = float(conf.get("chartWidth", 380))
     size_h = float(conf.get("chartHeight", 380))
-    axis_pad = 26.0
-    x0, y0 = axis_pad, top + 4
     hw, hh = size_w / 2, size_h / 2
+    # Names wider than their half of the chart wrap onto up to two lines
+    y_lines = {t_: _wrap_words(t_, hh - 12, _FS_SM) for t_ in (qc.y_low, qc.y_high) if t_}
+    x_lines = {t_: _wrap_words(t_, hw - 12, _FS_SM) for t_ in (qc.x_low, qc.x_high) if t_}
+    q_lines = {t_: _wrap_words(t_, hw - 12, _FS) for t_ in qc.quadrants if t_}
+    axis_pad = 26.0 + 12.0 * (max((len(v) for v in y_lines.values()), default=1) - 1)
+    x0, y0 = axis_pad, top + 4
+    x_extra = 12.0 * (max((len(v) for v in x_lines.values()), default=1) - 1)
     tints = [
         _tint(t["primary"], 0.8, t),  # 1: top right
         _tint(t["primary"], 0.89, t),  # 2: top left
@@ -8295,27 +8300,33 @@ def render_quadrant_svg(qc: QuadrantChart, theme: dict[str, str] | None = None) 
         f'stroke="{t["surface"]}" stroke-width="2"/>'
     )
     for (bx, by), text in zip(boxes, qc.quadrants):
-        if text:
-            parts.append(_svg_text(bx + hw / 2, by + 20, text, t, _FS, t["ink2"], 600, "middle"))
+        for k, line in enumerate(q_lines.get(text, [])):
+            parts.append(
+                _svg_text(bx + hw / 2, by + 20 + 15 * k, line, t, _FS, t["ink2"], 600, "middle")
+            )
 
     # Axis labels: x under each half, y beside each half (rotated)
     for text, cx in ((qc.x_low, x0 + hw / 2), (qc.x_high, x0 + hw * 1.5)):
-        if text:
+        for k, line in enumerate(x_lines.get(text, [])):
             parts.append(
-                _svg_text(cx, y0 + size_h + 18, text, t, _FS_SM, t["ink2"], anchor="middle")
+                _svg_text(
+                    cx, y0 + size_h + 18 + 12 * k, line, t, _FS_SM, t["ink2"], anchor="middle"
+                )
             )
     for text, cy in ((qc.y_low, y0 + hh * 1.5), (qc.y_high, y0 + hh / 2)):
-        if text:
+        lines_ = y_lines.get(text, [])
+        for k, line in enumerate(lines_):
             parts.append(
                 _svg_text(
                     0,
                     0,
-                    text,
+                    line,
                     t,
                     _FS_SM,
                     t["ink2"],
                     anchor="middle",
-                    extra=f' transform="translate({axis_pad - 10:g},{cy:g}) rotate(-90)"',
+                    extra=f' transform="translate({axis_pad - 10 - 12 * (len(lines_) - 1 - k):g},'
+                    f'{cy:g}) rotate(-90)"',
                 )
             )
 
@@ -8352,10 +8363,40 @@ def render_quadrant_svg(qc: QuadrantChart, theme: dict[str, str] | None = None) 
             (cx, cy - r - 6, "middle", (cx - w / 2 - 2, cy - r - 18, cx + w / 2 + 2, cy - r - 3)),
             (cx, cy + r + 14, "middle", (cx - w / 2 - 2, cy + r + 2, cx + w / 2 + 2, cy + r + 17)),
         ]
-        choice = next((c for c in candidates if clear(c[3])), candidates[0])
+        choice = next((c for c in candidates if clear(c[3])), None)
+        if choice is None:
+            # crowded: try further out, on diagonals too, and join the label to its dot
+            far: list[tuple[float, float, str, tuple[float, float, float, float]]] = []
+            for dist in (22.0, 38.0, 54.0):
+                for ux, uy in (
+                    (1, -1),
+                    (1, 1),
+                    (-1, -1),
+                    (-1, 1),
+                    (0, -1),
+                    (0, 1),
+                    (1, 0),
+                    (-1, 0),
+                ):
+                    lx, ly = cx + ux * dist, cy + uy * dist
+                    anchor = "start" if ux > 0 else "end" if ux < 0 else "middle"
+                    x_a = lx if ux >= 0 else lx - w
+                    if ux == 0:
+                        x_a = lx - w / 2
+                    far.append((lx, ly + 4, anchor, (x_a - 2, ly - 8, x_a + w + 2, ly + 6)))
+            choice = next((c for c in far if clear(c[3])), candidates[0])
+            if choice is not candidates[0]:
+                gx = choice[0] - (
+                    w / 2 if choice[2] == "end" else -w / 2 if choice[2] == "start" else 0
+                )
+                parts.append(
+                    f'<path d="M {cx:.1f},{cy:.1f} L {choice[0]:.1f},{choice[1] - 4:.1f}" '
+                    f'stroke="{t["ink2"]}" stroke-width="0.75" fill="none" opacity="0.6"/>'
+                )
+                _ = gx
         placed.append(choice[3])
         parts.append(_svg_text(choice[0], choice[1], name, t, 11, t["ink"], anchor=choice[2]))
-    return _svg_root(x0 + size_w + 6, y0 + size_h + 28, parts, t["font"])
+    return _svg_root(x0 + size_w + 6, y0 + size_h + 28 + x_extra, parts, t["font"])
 
 
 # ---------------------------------------------------------------------------

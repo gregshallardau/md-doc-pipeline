@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid quadrant charts: long quadrant and axis names wrap instead of overlapping, and crowded point labels move out with a leader line instead of printing over each other.
+
 - Mermaid flowcharts: plain `---` links between members of one group pull the members into a column, so a stack of channels no longer staircases.
 
 - Mermaid flowcharts: tidying a route never slides a line into a node (a Web→BFF line ran through the iOS box in the layered example).
