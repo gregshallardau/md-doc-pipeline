@@ -4,6 +4,8 @@ Everything optional lives here. The core (`md_doc/` at the repo root) is the md-
 pipeline. It must stay lean and **never imports from `plugins/`**. Plugins depend on the core,
 never the other way round.
 
+The design, hook points and migration plan are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 | Plugin | Status | Kind |
 |--------|--------|------|
 | [`mcp/`](mcp/README.md) | Planned | MCP server wrapping the CLI |
