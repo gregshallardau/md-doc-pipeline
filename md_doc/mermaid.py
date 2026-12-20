@@ -4879,6 +4879,25 @@ def _separate_parallel(
     return changed
 
 
+def _runs_along(
+    lines: Iterable[list[tuple[float, float]]],
+    others: list[tuple[tuple[float, float], tuple[float, float]]],
+) -> bool:
+    """Does any of the first two stretches of ``lines`` overlap another segment on one line?"""
+    for pts in lines:
+        for (ax, ay), (bx, by) in zip(pts[:3], pts[1:3]):
+            for (cx, cy), (dx, dy) in others:
+                if ax == bx and cx == dx and abs(ax - cx) < 3:
+                    lo, hi = max(min(ay, by), min(cy, dy)), min(max(ay, by), max(cy, dy))
+                elif ay == by and cy == dy and abs(ay - cy) < 3:
+                    lo, hi = max(min(ax, bx), min(cx, dx)), min(max(ax, bx), max(cx, dx))
+                else:
+                    continue
+                if hi - lo > 6:
+                    return True
+    return False
+
+
 def _bundle_fans(
     fc: Flowchart,
     ends: dict[int, tuple[Node, Node, str]],
@@ -4959,6 +4978,13 @@ def _bundle_fans(
             )
             for i in members
         ):
+            continue
+        # the shared channel must not run along another edge's line
+        member_set = set(members)
+        others = [
+            (a, b) for j, pts in points.items() if j not in member_set for a, b in zip(pts, pts[1:])
+        ]
+        if _runs_along(new.values(), others):
             continue
         routes.update(new)
         thick.append([tr((mid, ys)), tr((mid, yc - 7 if fwd else yc + 7))])
