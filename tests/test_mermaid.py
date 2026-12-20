@@ -273,7 +273,9 @@ def test_dense_chart_ordering_reduces_crossings():
 
 
 def test_edges_leaving_one_node_use_separate_ports():
-    svg = m.render_to_svg("flowchart TD\n A --> B\n A --> C\n A --> D\n A --> E")
+    svg = m.render_to_svg(
+        "%%{ mddoc: { bundle_edges: false } }%%\nflowchart TD\n A --> B\n A --> C\n A --> D\n A --> E"
+    )
     starts = {
         line.split('d="M ')[1].split(" L")[0]
         for line in svg.splitlines()
@@ -283,7 +285,9 @@ def test_edges_leaving_one_node_use_separate_ports():
 
 
 def test_branch_turns_are_staggered():
-    svg = m.render_to_svg("flowchart TD\n A --> B\n A --> C\n A --> D\n A --> E")
+    svg = m.render_to_svg(
+        "%%{ mddoc: { bundle_edges: false } }%%\nflowchart TD\n A --> B\n A --> C\n A --> D\n A --> E"
+    )
     turns = {
         line.split(" L ")[1].split(",")[1]
         for line in svg.splitlines()
@@ -1981,3 +1985,18 @@ def test_no_flowchart_line_runs_through_a_node():
     boxes = [(n.x + 3, n.y + 3, n.x + n.w - 3, n.y + n.h - 3) for n in fc.nodes.values() if n.w > 0]
     for pts in drawing.lines:
         assert not m._polyline_hits(pts, boxes)
+
+
+_FAN = "flowchart TD\n  S --> A\n  S --> B\n  S --> C\n  S --> D\n  S --> E\n"
+
+
+def test_fan_out_leaves_as_one_thick_trunk():
+    svg = m.render_to_svg(_FAN, m.DEFAULT_THEME)
+    assert 'stroke-width="3.5"' in svg
+
+
+def test_bundle_edges_can_be_switched_off():
+    cfg = m._config_theme(m._diagram_config("%%{ mddoc: { bundle_edges: false } }%%\n" + _FAN))
+    assert cfg["bundle_edges"] == "0"
+    svg = m.render_to_svg(_FAN, {**m.DEFAULT_THEME, **cfg})
+    assert 'stroke-width="3.5"' not in svg

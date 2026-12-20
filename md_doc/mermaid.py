@@ -4879,6 +4879,77 @@ def _separate_parallel(
     return changed
 
 
+def _bundle_fans(
+    fc: Flowchart,
+    ends: dict[int, tuple[Node, Node, str]],
+    routes: dict[int, list[tuple[float, float]]],
+    points: dict[int, list[tuple[float, float]]],
+) -> list[list[tuple[float, float]]]:
+    """Merge the starts of fanning edges into one shared trunk that branches later.
+
+    Edges leaving one side of a node (three or more, each going straight out and
+    then along a channel) are moved onto the node's centre line and onto the
+    nearest channel, so they travel together and split at the branch.  ``points``
+    holds every edge's current line; bundled ones are written into ``routes``.
+    Returns the shared stretches (drawn thicker, as one compound line).
+    """
+    thick: list[list[tuple[float, float]]] = []
+    groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for i, route in points.items():
+        if i not in ends or len(route) < 4 or ends[i][0] is ends[i][1]:
+            continue
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = route[:4]
+        if x0 == x1 and y0 != y1 and y1 == y2 and x2 == x3 and x2 != x1:
+            vertical, dd, dn = True, y1 > y0, y3 - y2
+        elif y0 == y1 and x0 != x1 and x1 == x2 and y2 == y3 and y2 != y1:
+            vertical, dd, dn = False, x1 > x0, x3 - x2
+        else:
+            continue
+        if dn * (1 if dd else -1) <= 0:
+            continue
+        groups[(ends[i][0].id, f"{'v' if vertical else 'h'}{'+' if dd else '-'}")].append(i)
+
+    for (src_id, side), members in groups.items():
+        if len(members) < 3:
+            continue
+        src = fc.nodes[src_id]
+        vert = side[0] == "v"
+        fwd = side[1] == "+"
+
+        def tr(pt: tuple[float, float], vert: bool = vert) -> tuple[float, float]:
+            return pt if vert else (pt[1], pt[0])
+
+        lo, hi = (src.x, src.x + src.w) if vert else (src.y, src.y + src.h)
+        if any(not (lo <= tr(points[i][0])[0] <= hi) for i in members):
+            continue
+        mid = (lo + hi) / 2
+        y0 = tr(points[members[0]][0])[1]
+        chans = [tr(points[i][1])[1] for i in members]
+        yc = min(chans) if fwd else max(chans)
+        new: dict[int, list[tuple[float, float]]] = {}
+        for i in members:
+            r = [tr(p) for p in points[i]]
+            new[i] = [tr(q) for q in [(mid, y0), (mid, yc), (r[2][0], yc), *r[3:]]]
+        skip = {src_id} | {ends[i][1].id for i in members}
+        blockers = [
+            (n.x, n.y, n.x + n.w, n.y + n.h)
+            for n in fc.nodes.values()
+            if n.w > 0 and n.id not in skip
+        ]
+        if any(_polyline_hits(r[:3], blockers) for r in new.values()):
+            continue
+        routes.update(new)
+        thick.append([tr((mid, y0)), tr((mid, yc - 7 if fwd else yc + 7))])
+        for sign in (-1, 1):
+            xs = sorted(
+                abs(tr(r[2])[0] - mid) for r in new.values() if (tr(r[2])[0] - mid) * sign > 0
+            )
+            if len(xs) >= 2:
+                far = mid + sign * xs[-2]
+                thick.append([tr((mid, y0)), tr((mid, yc)), tr((far, yc))])
+    return thick
+
+
 def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     """Route and draw every frame, edge and node of a laid-out flowchart."""
     parts: list[str] = []
@@ -5140,6 +5211,25 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                         break
                 else:
                     sg.title_halo = True
+    trunks: list[list[tuple[float, float]]] = []
+    if t.get("bundle_edges") != "0":
+        cur: dict[int, list[tuple[float, float]]] = {}
+        for edge_idx, (src, dst, direction) in ends.items():
+            edge = fc.edges[edge_idx]
+            cur[edge_idx] = (
+                routes.get(edge_idx)
+                or _route_points(
+                    src,
+                    dst,
+                    fc.waypoints.get(edge_idx) or [],
+                    direction in ("LR", "RL"),
+                    edge.label,
+                    ports.get((edge_idx, "out")),
+                    ports.get((edge_idx, "in")),
+                    _edge_lane(fc, edge),
+                )[0]
+            )
+        trunks = _bundle_fans(fc, ends, routes, cur)
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
@@ -5202,6 +5292,12 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     # Draw subgraphs (behind everything)
     for sg in fc.subgraphs:
         parts.append(_render_subgraph(sg, t))
+
+    for trunk in trunks:  # shared stretch of a bundled fan: one thick compound line
+        parts.append(
+            f'<path d="{_round_polyline(trunk)}" stroke="{t["edge"]}" stroke-width="3.5" '
+            'fill="none" stroke-linejoin="round"/>'
+        )
 
     # Draw edges (behind nodes)
     for edge_idx, edge in enumerate(fc.edges):
@@ -10568,6 +10664,8 @@ def _config_theme(config: dict) -> dict[str, str]:
         isinstance(mddoc, dict) and mddoc.get("keep_direction") is True
     ):
         out["keep_direction"] = "1"
+    if isinstance(mddoc, dict) and mddoc.get("bundle_edges") is False:
+        out["bundle_edges"] = "0"
     return out
 
 

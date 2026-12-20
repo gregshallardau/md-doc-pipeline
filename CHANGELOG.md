@@ -7,6 +7,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+
+- Mermaid flowcharts: fans of three or more lines leaving one node now share a thick compound
+  trunk that branches later (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
 - **`callouts` and `callout_style`.** Callout kinds are now yours to declare: `::: callout` is a
   neutral box that needs no config, and the `callouts` key adds any others with their own
   label and colours (the label colour defaults to one that meets WCAG AA on the fill).
