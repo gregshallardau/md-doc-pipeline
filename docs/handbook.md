@@ -4517,6 +4517,14 @@ the slide's text to white.
   "Title Slide", "Section Header", and "Title Only" layouts carry your brand.
 - Unknown layout names degrade to the default content layout with a warning —
   a typo won't break the build.
+- **The same file as a web deck.**
+  [presentation-framework](https://github.com/gregshallardau/presentation-framework)'s
+  `npm run deck -- import <deck.md>` reads this dialect and turns each slide into a reveal.js
+  slide:
+  - the directives map onto its layouts, with backgrounds, notes and Mermaid kept;
+  - `{{ variables }}` are resolved from the file's own front matter only, not parent
+    `_meta.yml` files;
+  - `deck theme import` brings the theme's colours and font across.
 
 
 <a id="themes"></a>
