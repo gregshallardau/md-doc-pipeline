@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: tidying a route never slides a line into a node (a Web→BFF line ran through the iOS box in the layered example).
+
 - Mermaid charts: a title wider than the chart widens the canvas instead of being clipped.
 
 - Mermaid flowcharts: a decision only leaves by its corner when every branch toward that side can; otherwise the branches fan from the bottom in nested channels, so they never cross each other. Wide edge labels also try spots further off their line.

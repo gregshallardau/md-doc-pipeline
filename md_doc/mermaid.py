@@ -4942,7 +4942,18 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
     if fc.subgraphs:  # detours that share a corridor are fanned apart
         _nudge_overlaps(routes, [k for k in routes if k not in fc.fixed_routes])
     for _k in [k for k in routes if k not in fc.fixed_routes]:
-        routes[_k] = _tidy_route(routes[_k])
+        tidy = _tidy_route(routes[_k])
+        if tidy != routes[_k] and _k in ends:
+            # tidying slides runs sideways: never into a node the line had cleared
+            s_, d_, _dr = ends[_k]
+            clear_of = [
+                (n.x, n.y, n.x + n.w, n.y + n.h)
+                for n in fc.nodes.values()
+                if n.w > 0 and n is not s_ and n is not d_
+            ]
+            if _polyline_hits(tidy, _inflate(clear_of, -1)):
+                continue
+        routes[_k] = tidy
     # Lines that run side by side a few pixels apart are pushed clear of each other
     spread_lines: dict[int, list[tuple[float, float]]] = {}
     for k, (s_, d_, dr) in ends.items():

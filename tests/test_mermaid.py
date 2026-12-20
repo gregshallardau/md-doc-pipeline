@@ -1967,3 +1967,17 @@ def test_chain_straightens_as_one_unit(monkeypatch):
     m.render_to_svg(src, m.DEFAULT_THEME)
     xs = [x for k, x in seen.items() if k != "n"]
     assert max(xs) - min(xs) <= 2
+
+
+def test_no_flowchart_line_runs_through_a_node():
+    import re
+
+    text = open("examples/chart-stress-test/flowcharts-realistic.md").read()
+    src = re.findall(r"```mermaid\n(.*?)```", text, re.S)[12]  # R13: stacked channel column
+    fc = m.parse(src)
+    th = m._tokens(dict(m.DEFAULT_THEME))
+    m.layout(fc, th)
+    drawing = m._draw_flowchart(fc, th)
+    boxes = [(n.x + 3, n.y + 3, n.x + n.w - 3, n.y + n.h - 3) for n in fc.nodes.values() if n.w > 0]
+    for pts in drawing.lines:
+        assert not m._polyline_hits(pts, boxes)
