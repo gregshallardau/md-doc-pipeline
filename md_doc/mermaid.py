@@ -4982,7 +4982,10 @@ def _bundle_fans(
         # the shared channel must not run along another edge's line
         member_set = set(members)
         others = [
-            (a, b) for j, pts in points.items() if j not in member_set for a, b in zip(pts, pts[1:])
+            (a, b)
+            for j, pts in points.items()
+            if j not in member_set and j in ends and not (ends[j][0].id == src_id and len(pts) < 3)
+            for a, b in zip(pts, pts[1:])
         ]
         if _runs_along(new.values(), others):
             continue
