@@ -4930,13 +4930,13 @@ def _bundle_fans(
         for i in members:
             r = [tr(p) for p in points[i]]
             new[i] = [tr(q) for q in [(mid, y0), (mid, yc), (r[2][0], yc), *r[3:]]]
-        skip = {src_id} | {ends[i][1].id for i in members}
-        blockers = [
-            (n.x, n.y, n.x + n.w, n.y + n.h)
-            for n in fc.nodes.values()
-            if n.w > 0 and n.id not in skip
-        ]
-        if any(_polyline_hits(r[:3], blockers) for r in new.values()):
+        rects = {n.id: (n.x, n.y, n.x + n.w, n.y + n.h) for n in fc.nodes.values() if n.w > 0}
+        if any(
+            _polyline_hits(
+                new[i], [r for k, r in rects.items() if k not in (src_id, ends[i][1].id)]
+            )
+            for i in members
+        ):
             continue
         routes.update(new)
         thick.append([tr((mid, y0)), tr((mid, yc - 7 if fwd else yc + 7))])
