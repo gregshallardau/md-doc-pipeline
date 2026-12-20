@@ -4127,7 +4127,8 @@ def _orthogonal_route(
             if (abs(heading[0]), abs(heading[1])) == sideways:
                 # the right-hand (or lower) margin is the usual one for a loop
                 return 0.0 if heading[1 - axis] > 0 else 12.0
-            return _SIDE_PENALTY
+            # no side is open: leaving upward (toward the target) beats looping out underneath
+            return _SIDE_PENALTY * (0.35 if heading[axis] == toward else 1.0)
         if (abs(heading[0]), abs(heading[1])) == sideways:
             return _SIDE_PENALTY
         return _SIDE_PENALTY if heading[axis] == -toward else 0.0
