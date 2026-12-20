@@ -574,7 +574,12 @@ checkout), shows which are installed, and installs or removes them. Notes for wh
   registry API.
 
 
-1. **Goal priority:** smaller install, smaller core codebase, or third-party extensibility? That sets how early to freeze `API_VERSION`.
+1. **Goal priority: decided (2026-12-20).** The goal is **containing the effects of a change**. Changing one thing today ripples through the codebase, and with a few real users each change is risky. Writing more plugins safely, mainly by the owner, follows from that. Install size is secondary. Consequences for the plan:
+   - The public `md_doc.api` surface and the hook contracts are the most important deliverable. Define them early, version them (`API_VERSION`), and treat changes to them as breaking.
+   - CI enforces the boundary. Core must not import from `plugins/` (import-linter contract). A plugin may import only `md_doc.api`, never `md_doc._*` or builder internals.
+   - CI runs the core test suite **with no plugins installed**, plus a job per plugin, so a plugin change can't break core unnoticed and the reverse shows up as a failing contract test.
+   - Golden-output tests: a few reference documents built to PDF and DOCX, checked for unintended changes, catch the cascading effects that unit tests miss.
+   - Extract Mermaid first anyway. It's the biggest coupling (about 600 shared lines) and proves the API under real load.
 2. **Defaults:** must `pip install md-doc-pipeline` keep rendering Mermaid (and building pptx) with no changes through 0.5.x? Is dropping them from the default install in 0.6 acceptable?
 3. **Compatibility shims:** how long to keep `from md_doc.mermaid import render_to_svg` (documented) and `md_doc.charts` working?
 4. **Distribution: decided (2026-12-20).** Plugins aren't published. They're installed from the repo with `uv sync` (`uv sync --extra mermaid`, `uv sync --all-extras`), resolving as workspace members through `[tool.uv.sources] md-doc-mermaid = { workspace = true }`. Consequences: `release.yml` stays core-only for now. The core wheel attached to a GitHub release must not list plugin distributions in its extras, or `pip install "md-doc-pipeline[mermaid]"` from that wheel fails to resolve. Either drop those extras from the released metadata or note that plugins need a repo checkout. Revisit if anyone installs outside the repo.
