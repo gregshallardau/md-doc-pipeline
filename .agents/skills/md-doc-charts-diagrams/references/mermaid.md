@@ -37,6 +37,7 @@ which installs `cairosvg`; without it the code block stays as text).
 | Use case (UML) | `usecase-beta` |
 | Swimlanes | `swimlane-beta` |
 | Agent flow | `agentflow-beta` |
+| BPMN 2.0 (ISO/IEC 19510) | `bpmn` |
 | Tree view | `treeView-beta` |
 | Ishikawa (fishbone) | `ishikawa-beta` |
 | Venn | `venn-beta` |
@@ -178,6 +179,7 @@ read as a set:
 | Use case | `actor Name`, `Id("Use case")` ellipses, `Id[Label]` boxes, `systemBoundary Name ... end`, `A --> B`, `A ..> : include B` / `: extend B` (drawn as «include» / «extend»), `A --\|> B` generalisation, `direction LR \| TB` |
 | Swimlanes | `swimlane-beta LR \| TB`; each top-level `subgraph` is a lane, steps sit in their lane in flow order; full flowchart node and edge syntax |
 | Agent flow | `agentflow-beta TB \| LR`, `flow id["Agent"] ... end` groups, `global ... end`, typed shapes `@{ shape: task \| tool \| input \| decision \| refdoc \| action }`, `id@{ view: collapsed }` folds a flow into one node, `--x` failure edges in red |
+| BPMN | `bpmn LR \| TB`; elements `id@{ shape: start-event \| intermediate-event \| end-event \| task \| user-task \| service-task \| script-task \| manual-task \| send-task \| receive-task \| business-rule-task \| subprocess \| xor-gateway \| and-gateway \| or-gateway \| event-gateway \| data-object \| data-store, label: "Text", trigger: message \| timer \| error \| signal \| escalation \| terminate }`; `pool Name ... end` and `lane Name ... end`; `-->` sequence flow, `-.->` message flow, `-.-` association |
 | Tree view | indented lines or pasted `tree` output (`├──`, `└──`); names ending `/` are folders, `## note` adds a description, `:::highlight` marks a row, `icon(...)`; config `treeView.showIcons` |
 | Ishikawa | first line is the effect; indented categories alternate above and below the spine, with causes and sub-causes nested under them |
 | Venn | `title`, `set Id["Label"]:size`, `union A,B["Label"]:size` (two or more sets), indented `text Id["Label"]` items, `style Id fill:...,color:...,stroke:...,fill-opacity:...`, `classDef name ...` with `set Id:::name`, `union A,B:::name` or `class A,B name` (a `style` on the same set still wins) |

@@ -75,6 +75,8 @@ class Node:
     h: float = 0.0
     classes: list[str] = field(default_factory=list)
     css: dict[str, str] = field(default_factory=dict)  # resolved style overrides
+    kind: str = ""  # BPMN element type (``user-task``, ``gateway-xor`` ...); "" for plain nodes
+    trigger: str = ""  # BPMN event trigger (``message``, ``timer`` ...)
 
 
 @dataclass
@@ -1223,6 +1225,9 @@ def _ensure_node(fc: Flowchart, token: str) -> str:
         node.classes.extend(c for c in classes if c not in node.classes)
         if meta.get("shape"):
             node.shape = _SHAPE_ALIASES.get(meta["shape"].lower(), "rect")
+            node.kind = meta["shape"].lower()
+        if meta.get("trigger"):
+            node.trigger = meta["trigger"].lower()
         if meta.get("label"):
             node.label = meta["label"]
     return nid
@@ -2758,6 +2763,9 @@ def layout(fc: Flowchart, theme: dict[str, str] | None = None) -> None:
             node.w = node.h = 20
             continue
         if node.shape == "fixed":  # caller-sized (ER entity cards)
+            continue
+        if node.kind in _BPMN_ELEMENTS:
+            _bpmn_size(node, font_size)
             continue
         lines = re.split(r"<br\s*/?>|\n", node.label)
         num_lines = len(lines)
@@ -6090,6 +6098,9 @@ def _render_node(node: Node, t: dict[str, str]) -> str:
     cy = node.y + node.h / 2
     parts: list[str] = []
     sw = 1.25
+
+    if node.kind in _BPMN_ELEMENTS:
+        return _render_bpmn_node(node, t)
 
     if node.shape in ("start", "end"):
         primary = t["term_fill"]
@@ -11153,6 +11164,410 @@ def parse_agentflow(source: str) -> Flowchart:
     return fc
 
 
+# ---------------------------------------------------------------------------
+# BPMN 2.0 (ISO/IEC 19510)
+# ---------------------------------------------------------------------------
+
+_BPMN = "bpmn:"
+_BPMN_ALIASES = {
+    "start": "start-event",
+    "start-event": "start-event",
+    "event": "intermediate-event",
+    "intermediate": "intermediate-event",
+    "intermediate-event": "intermediate-event",
+    "end": "end-event",
+    "end-event": "end-event",
+    "task": "task",
+    "user-task": "user-task",
+    "user": "user-task",
+    "service-task": "service-task",
+    "service": "service-task",
+    "script-task": "script-task",
+    "script": "script-task",
+    "manual-task": "manual-task",
+    "manual": "manual-task",
+    "send-task": "send-task",
+    "send": "send-task",
+    "receive-task": "receive-task",
+    "receive": "receive-task",
+    "business-rule-task": "business-rule-task",
+    "rule": "business-rule-task",
+    "subprocess": "subprocess",
+    "sub-process": "subprocess",
+    "call-activity": "subprocess",
+    "gateway": "xor-gateway",
+    "xor": "xor-gateway",
+    "xor-gateway": "xor-gateway",
+    "exclusive-gateway": "xor-gateway",
+    "and": "and-gateway",
+    "and-gateway": "and-gateway",
+    "parallel-gateway": "and-gateway",
+    "or": "or-gateway",
+    "or-gateway": "or-gateway",
+    "inclusive-gateway": "or-gateway",
+    "event-gateway": "event-gateway",
+    "data-object": "data-object",
+    "data": "data-object",
+    "data-store": "data-store",
+    "store": "data-store",
+}
+_BPMN_FAMILY = {
+    "start-event": "event",
+    "intermediate-event": "event",
+    "end-event": "event",
+    "task": "task",
+    "user-task": "task",
+    "service-task": "task",
+    "script-task": "task",
+    "manual-task": "task",
+    "send-task": "task",
+    "receive-task": "task",
+    "business-rule-task": "task",
+    "subprocess": "task",
+    "xor-gateway": "gateway",
+    "and-gateway": "gateway",
+    "or-gateway": "gateway",
+    "event-gateway": "gateway",
+    "data-object": "data",
+    "data-store": "data",
+}
+_BPMN_ELEMENTS = {_BPMN + k: v for k, v in _BPMN_FAMILY.items()}
+_BPMN_EVENT_D = 36.0
+_BPMN_GATEWAY_D = 50.0
+_BPMN_TRIGGERS = ("message", "timer", "error", "signal", "terminate", "escalation", "none")
+
+
+def _bpmn_size(node: Node, font_size: float) -> None:
+    family = _BPMN_ELEMENTS[node.kind]
+    lines = re.split(r"<br\s*/?>|\n", node.label)
+    text_w = max(_text_w(line, font_size, 500) for line in lines)
+    if family == "event":
+        node.w = node.h = _BPMN_EVENT_D
+    elif family == "gateway":
+        node.w = node.h = _BPMN_GATEWAY_D
+    elif family == "data":
+        node.w = max(text_w + 16, 70)
+        node.h = 50
+    else:  # activities: the label sits inside
+        node.w = max(text_w + 36, 100)
+        node.h = max(len(lines) * font_size * 1.3 + 30, 60)
+
+
+def _bpmn_icon(kind: str, x: float, y: float, ink: str, surface: str) -> str:
+    """A task-type marker, drawn in a 14px box with its corner at (x, y)."""
+    g = f'<g fill="none" stroke="{ink}" stroke-width="1.1" stroke-linejoin="round">'
+    if kind in ("user-task",):
+        return (
+            f'{g}<circle cx="{x + 7:g}" cy="{y + 4:g}" r="3"/>'
+            f'<path d="M {x + 1:g},{y + 14:g} Q {x + 1:g},{y + 8:g} {x + 7:g},{y + 8:g} '
+            f'Q {x + 13:g},{y + 8:g} {x + 13:g},{y + 14:g} Z"/></g>'
+        )
+    if kind == "service-task":
+        cx, cy = x + 7, y + 7
+        spokes = "".join(
+            f"M {cx + 4.5 * math.cos(a):g},{cy + 4.5 * math.sin(a):g} "
+            f"L {cx + 7 * math.cos(a):g},{cy + 7 * math.sin(a):g} "
+            for a in (i * math.pi / 4 for i in range(8))
+        )
+        return f'{g}<circle cx="{cx:g}" cy="{cy:g}" r="4.5"/><circle cx="{cx:g}" cy="{cy:g}" r="1.8"/><path d="{spokes}"/></g>'
+    if kind == "script-task":
+        return (
+            f'{g}<path d="M {x + 3:g},{y:g} H {x + 13:g} V {y + 14:g} H {x + 3:g} Z"/>'
+            f'<path d="M {x + 5:g},{y + 4:g} H {x + 11:g} M {x + 5:g},{y + 7:g} H {x + 11:g} '
+            f'M {x + 5:g},{y + 10:g} H {x + 11:g}"/></g>'
+        )
+    if kind in ("send-task", "receive-task"):
+        fill = ink if kind == "send-task" else "none"
+        stroke = surface if kind == "send-task" else ink
+        return (
+            f'{g}<rect x="{x:g}" y="{y + 2:g}" width="14" height="10" fill="{fill}"/>'
+            f'<path d="M {x:g},{y + 2:g} L {x + 7:g},{y + 8:g} L {x + 14:g},{y + 2:g}" '
+            f'stroke="{stroke}"/></g>'
+        )
+    if kind == "manual-task":
+        return (
+            f'{g}<path d="M {x + 1:g},{y + 8:g} V {y + 3:g} H {x + 4:g} V {y + 1:g} H {x + 7:g} '
+            f"V {y + 3:g} H {x + 12:g} Q {x + 14:g},{y + 3:g} {x + 14:g},{y + 6:g} "
+            f'V {y + 10:g} Q {x + 14:g},{y + 14:g} {x + 9:g},{y + 14:g} H {x + 6:g} Z"/></g>'
+        )
+    if kind == "business-rule-task":
+        return (
+            f'{g}<rect x="{x:g}" y="{y + 1:g}" width="14" height="12"/>'
+            f'<path d="M {x:g},{y + 5:g} H {x + 14:g} M {x:g},{y + 9:g} H {x + 14:g} '
+            f'M {x + 5:g},{y + 5:g} V {y + 13:g}"/></g>'
+        )
+    return ""
+
+
+def _bpmn_trigger(trigger: str, cx: float, cy: float, r: float, ink: str, fill: str) -> str:
+    """The event-definition symbol inside an event circle of radius ``r``."""
+    g = f'<g fill="none" stroke="{ink}" stroke-width="1.2" stroke-linejoin="round">'
+    k = r * 0.5
+    if trigger == "message":
+        return (
+            f'{g}<rect x="{cx - k:g}" y="{cy - k * 0.7:g}" width="{2 * k:g}" height="{1.4 * k:g}"/>'
+            f'<path d="M {cx - k:g},{cy - k * 0.7:g} L {cx:g},{cy + 0.1 * k:g} '
+            f'L {cx + k:g},{cy - k * 0.7:g}"/></g>'
+        )
+    if trigger == "timer":
+        hands = f"M {cx:g},{cy - k * 0.8:g} V {cy:g} L {cx + k * 0.5:g},{cy + k * 0.3:g}"
+        return f'{g}<circle cx="{cx:g}" cy="{cy:g}" r="{k * 1.1:g}"/><path d="{hands}"/></g>'
+    if trigger == "error":
+        pts = (
+            f"M {cx - k:g},{cy + k:g} L {cx - k * 0.3:g},{cy - k:g} L {cx + k * 0.3:g},{cy + k * 0.2:g} "
+            f"L {cx + k:g},{cy - k:g} L {cx + k * 0.4:g},{cy + k:g} L {cx - k * 0.2:g},{cy - k * 0.1:g} Z"
+        )
+        return f'{g}<path d="{pts}"/></g>'
+    if trigger == "signal":
+        tri = f"M {cx:g},{cy - k:g} L {cx + k:g},{cy + k * 0.8:g} H {cx - k:g} Z"
+        return f'{g}<path d="{tri}"/></g>'
+    if trigger == "escalation":
+        arrow = f"M {cx:g},{cy - k:g} L {cx + k * 0.8:g},{cy + k:g} L {cx:g},{cy + k * 0.3:g} L {cx - k * 0.8:g},{cy + k:g} Z"
+        return f'{g}<path d="{arrow}"/></g>'
+    if trigger == "terminate":
+        return f'<circle cx="{cx:g}" cy="{cy:g}" r="{r * 0.55:g}" fill="{ink}"/>'
+    return ""
+
+
+def _render_bpmn_node(node: Node, t: dict[str, str]) -> str:
+    """Draw one BPMN 2.0 element with its standard symbol."""
+    font = t.get("font", DEFAULT_THEME["font"])
+    family = _BPMN_ELEMENTS[node.kind]
+    kind = node.kind[len(_BPMN) :]
+    ink, stroke = t["ink"], t["node_stroke"]
+    cx, cy = node.x + node.w / 2, node.y + node.h / 2
+    fill = t["node_fill"]
+    parts: list[str] = []
+    label_inside = family in ("task", "data")
+    if family == "event":
+        r = node.w / 2
+        width = 3.5 if kind == "end-event" else 1.5
+        parts.append(
+            f'<circle cx="{cx:g}" cy="{cy:g}" r="{r:g}" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{width}"/>'
+        )
+        if kind == "intermediate-event":
+            parts.append(
+                f'<circle cx="{cx:g}" cy="{cy:g}" r="{r - 3.5:g}" fill="none" stroke="{stroke}" '
+                f'stroke-width="1.5"/>'
+            )
+        parts.append(_bpmn_trigger(node.trigger, cx, cy, r, stroke, fill))
+    elif family == "gateway":
+        d = node.w / 2
+        parts.append(
+            f'<polygon points="{cx:g},{cy - d:g} {cx + d:g},{cy:g} {cx:g},{cy + d:g} '
+            f'{cx - d:g},{cy:g}" fill="{t["diamond_fill"]}" stroke="{t["diamond_stroke"]}" '
+            f'stroke-width="1.5" stroke-linejoin="round"/>'
+        )
+        m = d * 0.38
+        mark = f'fill="none" stroke="{t["diamond_stroke"]}" stroke-width="3"'
+        if kind == "xor-gateway":
+            parts.append(
+                f'<path d="M {cx - m:g},{cy - m:g} L {cx + m:g},{cy + m:g} '
+                f'M {cx + m:g},{cy - m:g} L {cx - m:g},{cy + m:g}" {mark}/>'
+            )
+        elif kind == "and-gateway":
+            parts.append(
+                f'<path d="M {cx - m * 1.2:g},{cy:g} H {cx + m * 1.2:g} '
+                f'M {cx:g},{cy - m * 1.2:g} V {cy + m * 1.2:g}" {mark}/>'
+            )
+        elif kind == "or-gateway":
+            parts.append(f'<circle cx="{cx:g}" cy="{cy:g}" r="{m * 1.35:g}" {mark}/>')
+        else:  # event-based: a pentagon in a double ring
+            ring = f'fill="none" stroke="{t["diamond_stroke"]}" stroke-width="1.2"'
+            parts.append(f'<circle cx="{cx:g}" cy="{cy:g}" r="{m * 1.6:g}" {ring}/>')
+            parts.append(f'<circle cx="{cx:g}" cy="{cy:g}" r="{m * 1.2:g}" {ring}/>')
+            pent = " ".join(
+                f"{cx + m * 0.8 * math.sin(a):g},{cy - m * 0.8 * math.cos(a):g}"
+                for a in (i * 2 * math.pi / 5 for i in range(5))
+            )
+            parts.append(f'<polygon points="{pent}" {ring}/>')
+    elif family == "data" and kind == "data-store":
+        ry = 7
+        top, bottom = node.y + ry, node.y + node.h - ry
+        parts.append(
+            f'<path d="M {node.x:g},{top:g} V {bottom:g} A {node.w / 2:g},{ry} 0 0 0 {node.x + node.w:g},{bottom:g} '
+            f'V {top:g} A {node.w / 2:g},{ry} 0 0 0 {node.x:g},{top:g} Z" fill="{fill}" stroke="{stroke}" stroke-width="1.25"/>'
+        )
+        parts.append(
+            f'<path d="M {node.x:g},{top:g} A {node.w / 2:g},{ry} 0 0 0 {node.x + node.w:g},{top:g}" '
+            f'fill="none" stroke="{stroke}" stroke-width="1.25"/>'
+        )
+    elif family == "data":
+        fold = 10
+        x0, y0, x1, y1 = node.x, node.y, node.x + node.w, node.y + node.h
+        parts.append(
+            f'<path d="M {x0:g},{y0:g} H {x1 - fold:g} L {x1:g},{y0 + fold:g} V {y1:g} H {x0:g} Z" '
+            f'fill="{fill}" stroke="{stroke}" stroke-width="1.25" stroke-linejoin="round"/>'
+        )
+        parts.append(
+            f'<path d="M {x1 - fold:g},{y0:g} V {y0 + fold:g} H {x1:g}" fill="none" '
+            f'stroke="{stroke}" stroke-width="1.25"/>'
+        )
+    else:  # activity
+        parts.append(
+            f'<rect x="{node.x:g}" y="{node.y:g}" width="{node.w:g}" height="{node.h:g}" rx="10" '
+            f'fill="{fill}" stroke="{stroke}" stroke-width="1.5"/>'
+        )
+        parts.append(_bpmn_icon(kind, node.x + 7, node.y + 6, stroke, fill))
+        if kind == "subprocess":
+            bx, by = cx - 7, node.y + node.h - 17
+            parts.append(
+                f'<rect x="{bx:g}" y="{by:g}" width="14" height="14" fill="none" '
+                f'stroke="{stroke}" stroke-width="1.25"/>'
+                f'<path d="M {bx + 3:g},{by + 7:g} H {bx + 11:g} M {bx + 7:g},{by + 3:g} V {by + 11:g}" '
+                f'stroke="{stroke}" stroke-width="1.25" fill="none"/>'
+            )
+    lines = re.sub(r"<br\s*/?>", "\n", node.label).split("\n")
+    lh = _FS * 1.3
+    if label_inside:
+        y0 = cy - (len(lines) - 1) * lh / 2 + (2 if kind == "subprocess" else 0)
+    else:  # events and gateways are labelled just below the symbol
+        y0 = node.y + node.h + 6 + _FS * 0.9
+    surface = t["surface"]
+    for i, text in enumerate(lines):
+        ty = y0 + i * lh + (_FS * 0.35 if label_inside else 0)
+        attrs = (
+            f'x="{cx:g}" y="{ty:g}" text-anchor="middle" font-family="{font}" '
+            f'font-size="{_FS:g}" font-weight="500"'
+        )
+        if not label_inside:  # a halo keeps a line running under the label readable
+            parts.append(
+                f'<text {attrs} fill="{surface}" stroke="{surface}" stroke-width="4" '
+                f'stroke-linejoin="round">{_escape(text.strip())}</text>'
+            )
+        parts.append(f'<text {attrs} fill="{ink}">{_escape(text.strip())}</text>')
+    return "\n".join(p for p in parts if p)
+
+
+def parse_bpmn(source: str) -> Flowchart:
+    """Translate a ``bpmn`` diagram onto the flowchart model, with BPMN 2.0 semantics.
+
+    Elements are written like flowchart nodes with a type: ``A@{ shape: user-task, label: "Review" }``.
+    ``pool Name`` / ``lane Name`` open a pool or lane (closed by ``end``); ``-->`` is a
+    sequence flow, ``-.->`` a message flow, ``-.-`` an association.
+    """
+    out: list[str] = []
+    direction = "LR"
+    for raw in source.strip().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("%%"):
+            continue
+        m = re.match(r"^bpmn(?:-beta)?(?:\s+(TB|TD|BT|LR|RL))?\s*$", line, re.I)
+        if m:
+            direction = (m.group(1) or "LR").upper()
+            continue
+        m = re.match(
+            r'^(pool|lane)\s+(?:([\w-]+)\s*)?(?:\[\s*"?([^"\]]*)"?\s*\]|"([^"]*)"|(.*))?$', line
+        )
+        if m:
+            label = (m.group(3) or m.group(4) or m.group(5) or m.group(2) or m.group(1)).strip()
+            gid = (
+                m.group(2)
+                if (m.group(3) or not (m.group(4) or m.group(5))) and m.group(2)
+                else _slug(label)
+            )
+            out.append(f'subgraph {gid} ["{label}"]')
+            continue
+        out.append(line)
+    fc = parse("flowchart " + ("TD" if direction == "TB" else direction) + "\n" + "\n".join(out))
+    for node in fc.nodes.values():
+        canon = _BPMN_ALIASES.get(node.kind)
+        if canon is None:
+            node.kind = ""
+            continue
+        node.kind = _BPMN + canon
+        family = _BPMN_FAMILY[canon]
+        node.shape = {"event": "circle", "gateway": "diamond", "data": "document"}.get(
+            family, "rounded"
+        )
+        if canon == "data-store":
+            node.shape = "cylinder"
+        if node.trigger and node.trigger not in _BPMN_TRIGGERS:
+            logger.warning("BPMN: unknown event trigger %r on %s", node.trigger, node.id)
+            node.trigger = ""
+    for e in fc.edges:
+        if e.style == "dotted" and e.head == "arrow":  # message flow
+            e.tail, e.head = "circle", "triangle"
+        elif e.style == "dotted":  # association
+            e.head = "none"
+    for issue in bpmn_issues(fc):
+        logger.warning("BPMN: %s", issue)
+    return fc
+
+
+def bpmn_issues(fc: Flowchart) -> list[str]:
+    """Ways a ``bpmn`` diagram departs from BPMN 2.0 (ISO/IEC 19510) well-formedness."""
+    issues: list[str] = []
+    typed = {nid: n for nid, n in fc.nodes.items() if n.kind in _BPMN_ELEMENTS}
+    if not typed:
+        return ["no BPMN elements: give nodes a type, e.g. A@{ shape: user-task }"]
+    child_ids = {c for sg in fc.subgraphs for c in sg.children}
+    pool_of: dict[str, str] = {}
+    for sg in (g for g in fc.subgraphs if g.id not in child_ids):
+        for nid in _subgraph_members(fc, sg):
+            pool_of.setdefault(nid, sg.id)
+    seq_in: dict[str, int] = defaultdict(int)
+    seq_out: dict[str, list[Edge]] = defaultdict(list)
+    for e in fc.edges:
+        if e.invisible:
+            continue
+        message = e.style == "dotted" and e.tail == "circle"
+        association = e.style == "dotted" and not message
+        a, b = typed.get(e.src), typed.get(e.dst)
+        if message:
+            if pool_of.get(e.src) and pool_of.get(e.src) == pool_of.get(e.dst):
+                issues.append(
+                    f"message flow {e.src} -> {e.dst} stays inside one pool; use a sequence flow"
+                )
+            continue
+        if association:
+            continue
+        if pool_of.get(e.src) and pool_of.get(e.dst) and pool_of[e.src] != pool_of[e.dst]:
+            issues.append(
+                f"sequence flow {e.src} -> {e.dst} crosses pools; use a message flow (-.->)"
+            )
+        for node, other, direction in ((a, b, "out"), (b, a, "in")):
+            if node is not None and _BPMN_ELEMENTS[node.kind] == "data":
+                issues.append(
+                    f"data element {node.id} takes part in a sequence flow; use an association (-.-)"
+                )
+        seq_in[e.dst] += 1
+        seq_out[e.src].append(e)
+    starts = [n for n in typed.values() if n.kind == _BPMN + "start-event"]
+    ends = [n for n in typed.values() if n.kind == _BPMN + "end-event"]
+    if not starts:
+        issues.append("the process has no start event")
+    if not ends:
+        issues.append("the process has no end event")
+    for nid, n in typed.items():
+        family = _BPMN_ELEMENTS[n.kind]
+        if family == "data":
+            continue
+        has_in, has_out = seq_in[nid] > 0, bool(seq_out[nid])
+        msg_in = any(e.dst == nid and e.tail == "circle" for e in fc.edges)
+        msg_out = any(e.src == nid and e.tail == "circle" for e in fc.edges)
+        if n.kind == _BPMN + "start-event" and has_in:
+            issues.append(f"start event {nid} has an incoming sequence flow")
+        if n.kind == _BPMN + "end-event" and has_out:
+            issues.append(f"end event {nid} has an outgoing sequence flow")
+        if n.kind != _BPMN + "start-event" and not has_in and not msg_in:
+            issues.append(f"{nid} has no incoming flow")
+        if n.kind != _BPMN + "end-event" and not has_out and not msg_out:
+            issues.append(f"{nid} has no outgoing flow")
+        if family == "gateway":
+            outs = seq_out[nid]
+            if seq_in[nid] <= 1 and len(outs) <= 1:
+                issues.append(f"gateway {nid} neither splits nor joins the flow")
+            if (
+                n.kind in (_BPMN + "xor-gateway", _BPMN + "or-gateway")
+                and len(outs) > 1
+                and any(not e.label for e in outs)
+            ):
+                issues.append(f"gateway {nid} splits without a condition on every outgoing flow")
+    return issues
+
+
 def parse_swimlanes(source: str) -> Flowchart:
     """Swimlanes are flowcharts whose top-level subgraphs are lanes."""
     lines = source.strip().splitlines()
@@ -13194,6 +13609,8 @@ def _detect_diagram_type(source: str) -> str:
             return "swimlanes"
         if re.match(r"^agentflow(-beta)?\b", line, re.IGNORECASE):
             return "agentflow"
+        if re.match(r"^bpmn(-beta)?\b", line, re.IGNORECASE):
+            return "bpmn"
         if re.match(r"^treeView(-beta)?\b", line, re.IGNORECASE):
             return "treeview"
         if re.match(r"^venn(-beta)?\b", line, re.IGNORECASE):
@@ -13387,6 +13804,7 @@ def render_to_svgs(source: str, theme: dict[str, str] | None = None) -> list[str
         "state": lambda text: _state_flowchart(parse_state(text)),
         "usecase": parse_usecase,
         "agentflow": parse_agentflow,
+        "bpmn": parse_bpmn,
     }
     if kind == "sequence" and merged.get("page_px"):
         sd = parse_sequence(body)
@@ -13502,6 +13920,8 @@ def _render_by_type(diagram_type: str, source: str, theme: dict[str, str]) -> st
         return render_swimlanes_svg(parse_swimlanes(source), theme)
     elif diagram_type == "agentflow":
         return render_svg(parse_agentflow(source), theme)
+    elif diagram_type == "bpmn":
+        return render_svg(parse_bpmn(source), theme)
     elif diagram_type == "treeview":
         return render_treeview_svg(parse_treeview(source), theme)
     elif diagram_type == "venn":
