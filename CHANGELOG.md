@@ -8,8 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Mermaid flowcharts: fans of three or more lines leaving or entering one node now share a thick compound
-  trunk that branches later (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
+- Mermaid flowcharts: fans of three or more lines leaving or entering one node share one trunk (drawn like any
+  other line) that branches later; the trunk lines up with a branch so merges don't hook, and unrelated lines
+  sharing a channel stay 14px apart (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
+- Mermaid flowcharts: edges meet node sides straight when both ends have room, a loop-back with no open side
+  leaves upward, and a label repeated on several edges into one target is shown once.
+- **`bpmn` diagrams.** A new diagram type that draws BPMN 2.0 (ISO/IEC 19510): typed events, tasks, gateways,
+  data objects, pools and lanes, sequence/message/association flows, and a check that logs each departure from
+  the standard.
 - **`callouts` and `callout_style`.** Callout kinds are now yours to declare: `::: callout` is a
   neutral box that needs no config, and the `callouts` key adds any others with their own
   label and colours (the label colour defaults to one that meets WCAG AA on the fill).
