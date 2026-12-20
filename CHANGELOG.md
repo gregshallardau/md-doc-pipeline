@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: a decision only leaves by its corner when every branch toward that side can; otherwise the branches fan from the bottom in nested channels, so they never cross each other. Wide edge labels also try spots further off their line.
+
 - Mermaid flowcharts: a group frame too narrow to hold its title beside a line widens (and its parents with it) instead of hiding the line behind a title pill.
 
 - Mermaid flowcharts: a straight chain is straightened as one unit (no more small drifts down a long chain); `A(((label)))` double circles are supported; boxes with several labelled parallel edges grow so each label has its own line.

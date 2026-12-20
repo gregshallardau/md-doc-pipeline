@@ -4779,6 +4779,7 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
             routes[edge_idx] = _self_loop_route(src, direction in ("LR", "RL"))
         ends[edge_idx] = (src, dst, direction)
     # A decision's branches leave by its corners where their targets sit clear to the side
+    corner_try: dict[tuple[str, bool], list[tuple[int, list[tuple[float, float]], bool]]] = {}
     for edge_idx, (src, dst, direction) in ends.items():
         e = fc.edges[edge_idx]
         horizontal = direction in ("LR", "RL")
@@ -4810,9 +4811,23 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 (dst.x, dst.y, dst.x + dst.w, dst.y + dst.h),
             )
         ]
-        if not _polyline_hits(l_route, _inflate(boxes, 3) + frames_):
-            routes[edge_idx] = l_route
-            fc.fixed_routes[edge_idx] = l_route
+        side = (
+            e.src,
+            (
+                (dst.y + dst.h / 2 >= src.y + src.h / 2)
+                if horizontal
+                else (dst.x + dst.w / 2 >= src.x + src.w / 2)
+            ),
+        )
+        clear = not _polyline_hits(l_route, _inflate(boxes, 3) + frames_)
+        corner_try.setdefault(side, []).append((edge_idx, l_route, clear))
+    for tries in corner_try.values():
+        # a corner is only used when every branch toward that side can use it: otherwise
+        # the branches fan from the bottom together and never cross
+        if all(ok for _i, _r, ok in tries):
+            for edge_idx, l_route, _ok in tries:
+                routes[edge_idx] = l_route
+                fc.fixed_routes[edge_idx] = l_route
 
     if not fc.subgraphs:
         # A loop back leaves one side of its node and runs up the margin into the other side
@@ -5407,9 +5422,11 @@ def _place_label(
             if vertical:
                 spots = [(px, py + 3.5, 0.0)]
                 spots += [(px + sd * (w / 2 + 7), py + 3.5, 4.0) for sd in (1, -1)]
+                spots += [(px + sd * (w / 2 + 22), py + 3.5, 9.0) for sd in (1, -1)]
             else:
                 spots = [(px, py + 3.5, 0.0)]
                 spots += [(px, py + sd * 11 + 3.5, 4.0) for sd in (-1, 1)]
+                spots += [(px, py + sd * 25 + 3.5, 9.0) for sd in (-1, 1)]
             for lx, ly, mode_cost in spots:
                 box = _pill_box(lx, ly, w, 1.0)
                 cost = mode_cost
