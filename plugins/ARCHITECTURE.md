@@ -506,6 +506,28 @@ Editor contributions manifest (`/api/plugins`: insert items, highlight keys, sta
 
 ## 9. Open questions for the owner
 
+### Idea: guided setup after `git clone` (owner, 2026-12-20)
+
+Nobody should have to remember `uv sync --extra …` incantations. After cloning, one command
+asks what you want and does the rest.
+
+- **One engine, three front ends.** Add a core `md-doc plugins` command (`list`, `install`,
+  `remove`, `status`) that wraps the `uv sync` calls and reads plugin metadata from the
+  registry and `plugins/*/pyproject.toml`. The setup TUI, the editor's Plugins menu and
+  scripts all call it, so the install logic exists once.
+- **Entry point.** `init.sh` / `init.bat` already check Python, install uv, run `uv sync` and
+  offer the WeasyPrint system libraries. Keep those bootstrap steps, then hand over to
+  `uv run md-doc setup`. It shows a checklist of plugins (Mermaid, charts, PowerPoint,
+  extract, LLM, web editor, sync backends), each with its one-line description and what it
+  installs, then runs the installs and finishes with `md-doc doctor`.
+- **Re-runnable.** `md-doc setup` shows what's installed and lets you add or remove plugins.
+  Selections are just extras, so `uv sync` stays the source of truth with no extra state.
+- **Keep core lean.** The TUI must not drag a large dependency into core. Use a small prompt
+  library (or plain numbered prompts with click) rather than a full TUI framework, and fall
+  back to non-interactive flags (`md-doc setup --with mermaid,extract`, `--all`) for CI and
+  scripts.
+
+
 ### Idea: install plugins from the editor (owner, 2026-12-20)
 
 A **Plugins** menu in the web editor that lists available plugins (from `plugins/*` in the
