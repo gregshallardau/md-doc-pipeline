@@ -87,8 +87,33 @@ def _svg_to_png(svg: str, scale: float = 2.0) -> tuple[bytes, int, int] | None:
     return png, int(vb_w), int(vb_h)
 
 
+_TOP_DOWN_RE = re.compile(r"^(\s*(?:flowchart|graph)\s+)(?:TD|TB)\b", re.MULTILINE)
+
+
+def _render_best_orientation(source: str, theme: dict[str, str] | None, aspect: float) -> list[str]:
+    """Render ``source``; a top-down flowchart that would be tiny in a frame ``aspect``
+    times wider than tall is also tried left-to-right, and the larger result wins."""
+    from ..mermaid import render_to_svgs
+
+    svgs = render_to_svgs(source, theme)
+    if len(svgs) != 1 or not _TOP_DOWN_RE.search(source):
+        return svgs
+    side = render_to_svgs(_TOP_DOWN_RE.sub(r"\1LR", source, count=1), theme)
+    if len(side) != 1:
+        return svgs
+
+    def fit(svg: str) -> float:
+        m = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
+        if not m:
+            return 0.0
+        w, h = float(m.group(1)), float(m.group(2))
+        return min(aspect / max(w, 1.0), 1.0 / max(h, 1.0))
+
+    return side if fit(side[0]) > fit(svgs[0]) * 1.15 else svgs
+
+
 def _render_mermaid_to_images(
-    html: str, theme: dict[str, str] | None
+    html: str, theme: dict[str, str] | None, frame_aspect: float | None = None
 ) -> tuple[str, list[tuple[bytes, int, int]]]:
     """Replace mermaid code blocks in *html* with ``<img src="mermaid://N">``.
 
@@ -104,7 +129,12 @@ def _render_mermaid_to_images(
         source = _unescape_mermaid_source(m.group(1))
         try:
             # A diagram too tall for a page comes back in parts, one picture each
-            pngs = [_svg_to_png(svg) for svg in render_to_svgs(source, theme)]
+            svgs = (
+                _render_best_orientation(source, theme, frame_aspect)
+                if frame_aspect
+                else render_to_svgs(source, theme)
+            )
+            pngs = [_svg_to_png(svg) for svg in svgs]
         except Exception as exc:
             logger.warning("Mermaid render failed: %s", exc)
             pngs = [None]

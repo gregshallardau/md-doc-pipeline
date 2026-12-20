@@ -146,6 +146,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
+  and the version that fills the slide better is used.
+
 - Mermaid flowcharts: a long edge label with no clear spot beside its line wraps onto two lines
   instead of sitting on a neighbouring line.
 

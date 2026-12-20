@@ -986,7 +986,7 @@ def build(
         )
     except Exception:
         mermaid_theme = None
-    html, images = _render_mermaid_to_images(html, mermaid_theme)
+    html, images = _render_mermaid_to_images(html, mermaid_theme, frame_aspect=2.0)
     from .docx import _render_component_svgs
 
     html = _render_component_svgs(html, images)
