@@ -4710,7 +4710,7 @@ def _tidy_route(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
                 and abs(p1[1 - ax] - p2[1 - ax]) < 0.5
                 and abs(p3[1 - ax] - p4[1 - ax]) < 0.5
                 and 1.5 <= abs(p1[ax] - p2[ax]) <= 24
-                and abs(p0[1 - ax] - p1[1 - ax]) >= 24
+                and abs(p0[1 - ax] - p1[1 - ax]) >= 12
                 and abs(p2[1 - ax] - p3[1 - ax]) >= 24
             ):
                 for j in (k + 2, k + 3):
