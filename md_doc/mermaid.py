@@ -3348,6 +3348,8 @@ def _layout_clusters(fc: Flowchart, theme: dict[str, str] | None) -> None:
                 src_n, dst_n = fc.nodes[e.src], fc.nodes[e.dst]
                 fwd = centre(src_n) <= centre(dst_n)
                 w = 1.0 if fwd else 0.4
+                if e.head == "none" and owner.get(e.src) and owner.get(e.src) == owner.get(e.dst):
+                    w *= 4.0  # a plain line inside one group is a column: keep it lined up
                 gap = slot_now.get((ei, "in"), 0.0) - slot_now.get((ei, "out"), 0.0)
                 links[e.src].append((e.dst, w, gap))  # where the far end's slot sits
                 links[e.dst].append((e.src, w, -gap))

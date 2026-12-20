@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: plain `---` links between members of one group pull the members into a column, so a stack of channels no longer staircases.
+
 - Mermaid flowcharts: tidying a route never slides a line into a node (a Web→BFF line ran through the iOS box in the layered example).
 
 - Mermaid charts: a title wider than the chart widens the canvas instead of being clipped.
