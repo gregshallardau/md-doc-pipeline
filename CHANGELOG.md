@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: the alignment pass can also move a node while its row neighbours give way only as far as they must, so a tight row no longer blocks a straightening move.
+
 - Mermaid flowcharts: a line running down a lane just beside its node leaves close to the middle of the node side, so it no longer hairpins back from a far slot.
 
 - PDF: a heading directly followed by another heading (`##` then `###`) now travels with it and the content below, so the upper one is no longer stranded at the foot of a page.

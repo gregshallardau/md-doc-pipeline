@@ -2554,7 +2554,56 @@ def _layout_layered(
                             center[member] -= d
                         if gain > best_gain:
                             best_gain, best_move = gain, (block, d)
-                if best_move:
+                # the node moves and its row neighbours give way only as far as they must
+                best_push: dict[str, float] | None = None
+                for x in wants:
+                    d = x - center[n]
+                    if abs(d) < 1.5 or abs(d) > 90:
+                        continue
+                    deltas = {n: d}
+                    prev, ok = n, True
+                    for m in (reversed(row[:i]) if d < 0 else row[i + 1 :]):
+                        if d < 0:
+                            limit = (
+                                center[prev]
+                                + deltas[prev]
+                                - minor(prev) / 2
+                                - spacing(m, prev)
+                                - minor(m) / 2
+                            )
+                            short = center[m] - limit
+                            need = -short if short > 0 else 0.0
+                        else:
+                            limit = (
+                                center[prev]
+                                + deltas[prev]
+                                + minor(prev) / 2
+                                + spacing(prev, m)
+                                + minor(m) / 2
+                            )
+                            short = limit - center[m]
+                            need = short if short > 0 else 0.0
+                        if not need:
+                            break
+                        if fc.nodes[m].shape == "dummy":
+                            ok = False
+                            break
+                        deltas[m] = need
+                        prev = m
+                    if not ok or len(deltas) == 1:
+                        continue  # nothing pushed: the single-node move already covered it
+                    for member, dm in deltas.items():
+                        center[member] += dm
+                    gain = base - total()
+                    for member, dm in deltas.items():
+                        center[member] -= dm
+                    if gain > best_gain:
+                        best_gain, best_push, best_move = gain, deltas, None
+                if best_push:
+                    for member, dm in best_push.items():
+                        center[member] += dm
+                    moved = True
+                elif best_move:
                     for member in best_move[0]:
                         center[member] += best_move[1]
                     moved = True
