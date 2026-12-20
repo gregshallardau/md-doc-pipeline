@@ -146,6 +146,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: a long edge label with no clear spot beside its line wraps onto two lines
+  instead of sitting on a neighbouring line.
+
 - Mermaid flowcharts: a drifting one-to-one chain snaps onto one line as a whole, pushing row neighbours (and lane markers) aside only as far as needed.
 
 - Mermaid flowcharts: lane markers beside a row can give way when a node needs to straighten its link, and the room check no longer fails on a float rounding at exactly-tight spacing.

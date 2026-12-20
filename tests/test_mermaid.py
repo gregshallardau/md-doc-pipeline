@@ -2000,3 +2000,8 @@ def test_bundle_edges_can_be_switched_off():
     assert cfg["bundle_edges"] == "0"
     svg = m.render_to_svg(_FAN, {**m.DEFAULT_THEME, **cfg})
     assert 'stroke-width="3.5"' not in svg
+
+
+def test_split_label_balances_two_lines():
+    assert m._split_label("no response in 5 days") == ["no response", "in 5 days"]
+    assert m._split_label("short") is None

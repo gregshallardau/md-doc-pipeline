@@ -5325,14 +5325,27 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 )
             )
     label_at: dict[int, tuple[float, float]] = {}
+    wrapped: dict[int, list[str]] = {}
     placed: list[_Rect] = []
     labelled = [i for i in final if fc.edges[i].label]
     for edge_idx in sorted(labelled, key=lambda i: -len(fc.edges[i].label)):
-        w = _text_w(fc.edges[edge_idx].label, _FS_SM) + 10
-        lx, ly = _place_label(w, edge_idx, final, obstacles, placed)
+        label = fc.edges[edge_idx].label
+        w = _text_w(label, _FS_SM) + 10
+        rows = 1
+        got: list[float] = []
+        lx, ly = _place_label(w, edge_idx, final, obstacles, placed, 1, got)
+        split = _split_label(label)
+        if split and got and got[0] >= 55:
+            # no clear spot for the long label: two lines are narrower and fit beside the line
+            w2 = max(_text_w(part, _FS_SM) for part in split) + 10
+            got2: list[float] = []
+            x2, y2 = _place_label(w2, edge_idx, final, obstacles, placed, 2, got2)
+            if got2 and got2[0] + 6 < got[0]:
+                lx, ly, w, rows = x2, y2, w2, 2
+                wrapped[edge_idx] = split
         label_at[edge_idx] = (lx, ly)
-        placed.append(_pill_box(lx, ly, w, 1.0))
-        taken.append(_pill_box(lx, ly, w, 2.0))
+        placed.append(_pill_box(lx, ly, w, 1.0, rows))
+        taken.append(_pill_box(lx, ly, w, 2.0, rows))
 
     label_pts = [(b[0], b[1]) for b in placed] + [(b[2], b[3]) for b in placed]
     ox, oy, width, height = _flow_extent(
@@ -5388,6 +5401,7 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                 taken=taken,
                 own=own.get(edge_idx),
                 label_at=label_at.get(edge_idx),
+                label_rows=wrapped.get(edge_idx),
             )
         )
 
@@ -5642,11 +5656,26 @@ _PILL_H = 15.0  # height of the white pill behind an edge label
 _LABEL_END_START = 8.0  # keep labels this far from where an edge leaves its node
 _LABEL_END_ARROW = 16.0  # ... and from its arrowhead
 _LABEL_END_CORNER = 9.0  # ... and from a bend
+_LABEL_ROW = 13.0  # extra height of each further line of a wrapped label
 
 
-def _pill_box(x: float, y: float, w: float, pad: float = 0.0) -> _Rect:
-    """Box of a label pill whose text is centred on ``x`` with baseline ``y``."""
-    return (x - w / 2 - pad, y - 11 - pad, x + w / 2 + pad, y + 4 + pad)
+def _pill_box(x: float, y: float, w: float, pad: float = 0.0, rows: int = 1) -> _Rect:
+    """Box of a label pill whose text is centred on ``x`` with last baseline ``y``."""
+    return (x - w / 2 - pad, y - 11 - pad - (rows - 1) * _LABEL_ROW, x + w / 2 + pad, y + 4 + pad)
+
+
+def _split_label(label: str) -> list[str] | None:
+    """A long edge label broken at the space that balances its two lines."""
+    words = label.split()
+    if len(words) < 3 or _text_w(label, _FS_SM) < 90:
+        return None
+    best = min(
+        range(1, len(words)),
+        key=lambda k: abs(
+            _text_w(" ".join(words[:k]), _FS_SM) - _text_w(" ".join(words[k:]), _FS_SM)
+        ),
+    )
+    return [" ".join(words[:best]), " ".join(words[best:])]
 
 
 def _hits(a: _Rect, b: _Rect) -> bool:
@@ -5659,6 +5688,8 @@ def _place_label(
     lines: dict[int, list[tuple[float, float]]],
     nodes: list[_Rect],
     pills: list[_Rect],
+    rows: int = 1,
+    score: list[float] | None = None,
 ) -> tuple[float, float]:
     """Choose where edge ``idx``'s label pill (``w`` wide) goes.
 
@@ -5691,7 +5722,7 @@ def _place_label(
         vertical = abs(b[0] - a[0]) < 0.01
         if length < 1:
             continue
-        half = _PILL_H / 2 if vertical else w / 2
+        half = (_PILL_H + (rows - 1) * _LABEL_ROW) / 2 if vertical else w / 2
         lo = half + (_LABEL_END_START if k == 0 else _LABEL_END_CORNER)
         hi = length - half - (_LABEL_END_ARROW if k == last else _LABEL_END_CORNER)
         if hi < lo:
@@ -5712,7 +5743,7 @@ def _place_label(
                 spots += [(px, py + sd * 11 + 3.5, 4.0) for sd in (-1, 1)]
                 spots += [(px, py + sd * 25 + 3.5, 9.0) for sd in (-1, 1)]
             for lx, ly, mode_cost in spots:
-                box = _pill_box(lx, ly, w, 1.0)
+                box = _pill_box(lx, ly, w, 1.0, rows)
                 cost = mode_cost
                 cost += 0.015 * (run + along) + 2.0 * abs(frac - 0.5)
                 cost += 1000 * sum(_hits(box, n) for n in nodes)
@@ -5728,6 +5759,8 @@ def _place_label(
     if best is None:  # a zero-length line: the midpoint
         mx, my = route[0][0], route[0][1]
         return mx, my + 3.5
+    if score is not None:
+        score.append(best[0])
     return best[1], best[2]
 
 
@@ -6212,6 +6245,7 @@ def _render_edge(
     taken: list[tuple[float, float, float, float]] | None = None,
     own: list[tuple[float, float, float, float]] | None = None,
     label_at: tuple[float, float] | None = None,
+    label_rows: list[str] | None = None,
 ) -> str:
     """Render an edge between two nodes.
 
@@ -6267,20 +6301,23 @@ def _render_edge(
         else:
             lx += lane * 2.2 if lane else 10
         # White pill behind the text so it reads over crossing lines
-        est_w = _text_w(label, _FS_SM) + 10
+        rows = label_rows or [label]
+        est_w = max(_text_w(r, _FS_SM) for r in rows) + 10
         if label_at is not None:
             lx, ly = label_at
         elif taken is not None:
             lx, ly = _free_label_spot(lx, ly, est_w, taken, own)
+        top = ly - 11 - (len(rows) - 1) * _LABEL_ROW
         parts.append(
-            f'<rect x="{lx - est_w / 2:g}" y="{ly - 11:g}" width="{est_w:g}" height="15" '
-            f'rx="3" fill="{t["surface"]}"/>'
+            f'<rect x="{lx - est_w / 2:g}" y="{top:g}" width="{est_w:g}" '
+            f'height="{15 + (len(rows) - 1) * _LABEL_ROW:g}" rx="3" fill="{t["surface"]}"/>'
         )
-        parts.append(
-            f'<text x="{lx:g}" y="{ly:g}" text-anchor="middle" '
-            f'font-family="{font}" font-size="{_FS_SM:g}" fill="{css.get("color", t["ink2"])}">'
-            f"{_escape(label)}</text>"
-        )
+        for n, row in enumerate(rows):
+            parts.append(
+                f'<text x="{lx:g}" y="{ly - (len(rows) - 1 - n) * _LABEL_ROW:g}" '
+                f'text-anchor="middle" font-family="{font}" font-size="{_FS_SM:g}" '
+                f'fill="{css.get("color", t["ink2"])}">{_escape(row)}</text>'
+            )
 
     return "\n".join(parts)
 
