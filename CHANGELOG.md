@@ -143,6 +143,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Mermaid flowcharts: a group frame too narrow to hold its title beside a line widens (and its parents with it) instead of hiding the line behind a title pill.
+
 - Mermaid flowcharts: a straight chain is straightened as one unit (no more small drifts down a long chain); `A(((label)))` double circles are supported; boxes with several labelled parallel edges grow so each label has its own line.
 
 - Mermaid flowcharts: circle/stadium nodes given a light `classDef`/`style` fill no longer keep the white terminal label colour (unreadable); the label now contrasts with the custom fill. Near-parallel edge runs are pushed apart.

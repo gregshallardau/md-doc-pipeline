@@ -4686,6 +4686,18 @@ def _tidy_route(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
 _PARALLEL_GAP = 10.0  # lines running side by side stay at least this far apart
 
 
+def _encloses(by_id: dict[str, Subgraph], outer: Subgraph, inner_id: str) -> bool:
+    """True when subgraph ``inner_id`` sits (at any depth) inside ``outer``."""
+    stack = list(outer.children)
+    while stack:
+        cid = stack.pop()
+        if cid == inner_id:
+            return True
+        if cid in by_id:
+            stack.extend(by_id[cid].children)
+    return False
+
+
 def _separate_parallel(
     lines: dict[int, list[tuple[float, float]]], blockers: list[_Rect]
 ) -> set[int]:
@@ -4964,7 +4976,21 @@ def _draw_flowchart(fc: Flowchart, t: dict[str, str]) -> _Drawing:
                     sg.title_at = start
                     break
             else:
-                sg.title_halo = True
+                # widen the frame on the right until the title fits clear of the lines
+                for extra in range(8, 57, 8):
+                    start = span + extra
+                    box = (sg.x + start, sg.y, sg.x + start + tw, sg.y + _SG_TITLE)
+                    if not _polyline_hits_any(every, box):
+                        by_id = {g.id: g for g in fc.subgraphs}
+                        sg.w += extra
+                        sg.title_at = start
+                        right = sg.x + sg.w
+                        for g in fc.subgraphs:  # enclosing frames keep their margin
+                            if g.id != sg.id and _encloses(by_id, g, sg.id):
+                                g.w = max(g.w, right + 14 - g.x)
+                        break
+                else:
+                    sg.title_halo = True
     # Detours count as drawn lines: labels keep off them
     taken: list[tuple[float, float, float, float]] = []
     own: dict[int, list[tuple[float, float, float, float]]] = defaultdict(list)
