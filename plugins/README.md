@@ -9,5 +9,6 @@ never the other way round.
 | [`mcp/`](mcp/README.md) | Planned | MCP server wrapping the CLI |
 | [`vscode/`](vscode/README.md) | Planned | VS Code extension |
 
-Planned moves into this folder: Mermaid, charts, BPMN, the LLM integration, the web editor,
+Planned moves into this folder: Mermaid, charts, BPMN, the PowerPoint builder, the LLM
+integration (`feature/llm-integration`), the web editor,
 the Neovim plugin and possibly the sync backends.
