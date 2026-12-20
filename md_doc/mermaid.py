@@ -2605,6 +2605,35 @@ def _layout_layered(
                         center[member] += best_move[1]
                     moved = True
 
+        def with_pushes(first: dict[str, float]) -> dict[str, float]:
+            """``first`` plus the row neighbours that must give way, only as far as they must."""
+            deltas = dict(first)
+            changed = True
+            while changed:
+                changed = False
+                for m, dm in list(deltas.items()):
+                    if abs(dm) < 0.01:
+                        continue
+                    lv, j = slot_of[m]
+                    r = order[lv]
+                    k = j + (1 if dm > 0 else -1)
+                    if not 0 <= k < len(r):
+                        continue
+                    q = r[k]
+                    if dm > 0:
+                        limit = center[m] + dm + minor(m) / 2 + spacing(m, q) + minor(q) / 2
+                        want = limit - center[q]
+                        if want > deltas.get(q, 0.0) + 0.01:
+                            deltas[q] = want
+                            changed = True
+                    else:
+                        limit = center[m] + dm - minor(m) / 2 - spacing(q, m) - minor(q) / 2
+                        want = limit - center[q]
+                        if want < deltas.get(q, 0.0) - 0.01:
+                            deltas[q] = want
+                            changed = True
+            return deltas
+
         def snap_chain(chain: list[str]) -> bool:
             """Line a drifting chain up on one of its members' lines, if all have room."""
             spread_ = max(center[m] for m in chain) - min(center[m] for m in chain)
@@ -2613,9 +2642,7 @@ def _layout_layered(
             base = total()
             best_gain, best_x = 1e-9, None
             for x in sorted({round(center[m], 1) for m in chain}):
-                deltas = {m: x - center[m] for m in chain}
-                if not all(room_for([m], dm) for m, dm in deltas.items() if abs(dm) > 0.01):
-                    continue
+                deltas = with_pushes({m: x - center[m] for m in chain})
                 for m, dm in deltas.items():
                     center[m] += dm
                 gain = base - total()
@@ -2625,8 +2652,8 @@ def _layout_layered(
                     best_gain, best_x = gain, x
             if best_x is None:
                 return False
-            for m in chain:
-                center[m] = best_x
+            for m, dm in with_pushes({m: best_x - center[m] for m in chain}).items():
+                center[m] += dm
             return True
 
         # A one-to-one chain lines up on one of its own members' lines, when every member
