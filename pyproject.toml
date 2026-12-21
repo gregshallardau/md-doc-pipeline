@@ -91,6 +91,10 @@ dev = [
     "cairosvg>=2.7",
     "types-pyyaml>=6.0.12.20260408",
     "types-markdown>=3.10.2.20260408",
+    "pdfplumber>=0.11",
+    "pypdfium2>=4.30",
+    "pillow>=10.0",
+    "numpy>=2.0",
 ]
 
 # A plain `uv sync` keeps the browser editor installed (it is otherwise removed).

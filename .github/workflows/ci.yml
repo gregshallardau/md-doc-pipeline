@@ -30,8 +30,9 @@ jobs:
             libpango-1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0 \
             libgdk-pixbuf2.0-0 libcairo2 libffi-dev shared-mime-info
 
+      # The charts extra lets the chart tests and the golden Vega-Lite fixture run.
       - name: Install dependencies
-        run: uv sync --group dev --group editor
+        run: uv sync --group dev --group editor --extra charts
 
       - name: Lint — ruff
         run: uv run --group editor ruff check .
@@ -43,7 +44,17 @@ jobs:
         run: uv run --group editor mypy md_doc/
 
       - name: Test — pytest (with coverage gate)
+        env:
+          MD_DOC_GOLDEN_ARTIFACTS: golden-artifacts
         run: uv run --group editor pytest tests/ md-doc-web-editor/tests/ --tb=short
+
+      - name: Keep golden-output differences
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-outputs-py${{ matrix.python-version }}
+          path: golden-artifacts/
+          if-no-files-found: ignore
 
   nvim:
     name: Neovim plugin tests

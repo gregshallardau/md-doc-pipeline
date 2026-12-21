@@ -1,0 +1,2492 @@
+<w:document xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:mo="http://schemas.microsoft.com/office/mac/office/2008/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:mv="urn:schemas-microsoft-com:mac:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wpi="http://schemas.microsoft.com/office/word/2010/wordprocessingInk" xmlns:wne="http://schemas.microsoft.com/office/word/2006/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" mc:Ignorable="w14 wp14">
+  <w:body>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblpPr w:horzAnchor="page" w:vertAnchor="page" w:tblpXSpec="left" w:tblpYSpec="top"/>
+        <w:tblOverlap w:val="overlap"/>
+        <w:tblW w:w="11906" w:type="dxa"/>
+        <w:tblBorders>
+          <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        </w:tblBorders>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblCellMar>
+          <w:top w:w="0" w:type="dxa"/>
+          <w:left w:w="0" w:type="dxa"/>
+          <w:bottom w:w="0" w:type="dxa"/>
+          <w:right w:w="0" w:type="dxa"/>
+        </w:tblCellMar>
+        <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="11906"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:trHeight w:val="566" w:hRule="exact"/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="11906" w:type="dxa"/>
+            <w:tcBorders>
+              <w:top w:val="none"/>
+              <w:left w:val="none"/>
+              <w:bottom w:val="none"/>
+              <w:right w:val="none"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+            <w:vAlign w:val="center"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>
+              <w:rPr>
+                <w:sz w:val="2"/>
+              </w:rPr>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblpPr w:horzAnchor="page" w:vertAnchor="page" w:tblpXSpec="left" w:tblpY="567"/>
+        <w:tblOverlap w:val="overlap"/>
+        <w:tblW w:w="340" w:type="dxa"/>
+        <w:tblBorders>
+          <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        </w:tblBorders>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblCellMar>
+          <w:top w:w="0" w:type="dxa"/>
+          <w:left w:w="0" w:type="dxa"/>
+          <w:bottom w:w="0" w:type="dxa"/>
+          <w:right w:w="0" w:type="dxa"/>
+        </w:tblCellMar>
+        <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="340"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:trHeight w:val="6803" w:hRule="exact"/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="340" w:type="dxa"/>
+            <w:tcBorders>
+              <w:top w:val="none"/>
+              <w:left w:val="none"/>
+              <w:bottom w:val="none"/>
+              <w:right w:val="none"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="2E86C1"/>
+            <w:vAlign w:val="center"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>
+              <w:rPr>
+                <w:sz w:val="2"/>
+              </w:rPr>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="2382" w:after="240" w:line="240" w:lineRule="auto"/>
+        <w:ind w:left="170" w:right="567"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <wp:extent cx="914400" cy="304800"/>
+            <wp:docPr id="1" name="Picture 1"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr id="0" name="logo.png"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId13"/>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="914400" cy="304800"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect"/>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="567" w:line="204" w:lineRule="exact"/>
+        <w:ind w:left="170" w:right="567"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:b/>
+          <w:color w:val="2E86C1"/>
+          <w:spacing w:val="50"/>
+          <w:sz w:val="17"/>
+        </w:rPr>
+        <w:t>GOLDEN FIXTURE</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="454" w:line="576" w:lineRule="exact"/>
+        <w:ind w:left="170" w:right="567"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:b/>
+          <w:color w:val="1B4F72"/>
+          <w:sz w:val="48"/>
+        </w:rPr>
+        <w:t>Golden Report</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="454" w:line="336" w:lineRule="exact"/>
+        <w:ind w:left="170" w:right="567"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:b/>
+          <w:color w:val="7F8C9A"/>
+          <w:sz w:val="24"/>
+        </w:rPr>
+        <w:t>Layout features that other changes must not move</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:val="single" w:sz="24" w:space="0" w:color="1B4F72"/>
+        </w:pBdr>
+        <w:spacing w:before="0" w:after="425" w:line="2" w:lineRule="exact"/>
+        <w:ind w:left="170" w:right="6917"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="227" w:line="266" w:lineRule="exact"/>
+        <w:ind w:left="170" w:right="567"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:i/>
+          <w:color w:val="7F8C9A"/>
+          <w:sz w:val="19"/>
+        </w:rPr>
+        <w:t>Version 1.0</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="378" w:lineRule="exact"/>
+        <w:ind w:left="170" w:right="567"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:b/>
+          <w:color w:val="2C3E50"/>
+          <w:sz w:val="21"/>
+        </w:rPr>
+        <w:t xml:space="preserve">Prepared by </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:color w:val="7F8C9A"/>
+          <w:sz w:val="21"/>
+        </w:rPr>
+        <w:t>Golden Fixture</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="378" w:lineRule="exact"/>
+        <w:ind w:left="170" w:right="567"/>
+        <w:jc w:val="left"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:b/>
+          <w:color w:val="2C3E50"/>
+          <w:sz w:val="21"/>
+        </w:rPr>
+        <w:t xml:space="preserve">Date </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:color w:val="7F8C9A"/>
+          <w:sz w:val="21"/>
+        </w:rPr>
+        <w:t>7 October 2026</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:framePr w:w="9185" w:h="0" w:hRule="auto" w:wrap="around" w:hAnchor="page" w:x="1587" w:vAnchor="page" w:y="15534"/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="8" w:space="11" w:color="D5D8DC"/>
+        </w:pBdr>
+        <w:spacing w:before="0" w:after="0" w:line="264" w:lineRule="exact"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:color w:val="7F8C9A"/>
+          <w:sz w:val="16"/>
+        </w:rPr>
+        <w:t>Golden Fixture · Confidential</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:keepNext/>
+        <w:pageBreakBefore/>
+        <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="0"/>
+        <w:ind w:left="246" w:right="246"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="0" w:name="text_and_lists"/>
+      <w:bookmarkEnd w:id="0"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>Text and lists</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr/>
+      <w:r>
+        <w:t xml:space="preserve">Body text with </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:color w:val="1B4F72"/>
+        </w:rPr>
+        <w:t>bold</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:color w:val="7F8C9A"/>
+        </w:rPr>
+        <w:t>italic</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+          <w:color w:val="1B4F72"/>
+          <w:sz w:val="17"/>
+        </w:rPr>
+        <w:t>inline code</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and a </w:t>
+      </w:r>
+      <w:hyperlink r:id="rId15">
+        <w:r>
+          <w:rPr>
+            <w:rStyle w:val="Hyperlink"/>
+          </w:rPr>
+          <w:t>link (https://example.com)</w:t>
+        </w:r>
+      </w:hyperlink>
+      <w:r>
+        <w:t>. A statement with a page footnote.</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteReference w:id="1"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> Another sentence cites a second note.</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteReference w:id="2"/>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet"/>
+      </w:pPr>
+      <w:r>
+        <w:t>First bullet</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet"/>
+      </w:pPr>
+      <w:r>
+        <w:t>Second bullet with a longer line of text that has to wrap onto a second line in the text column so that the wrap point is part of the approved layout</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet"/>
+        <w:ind w:left="720"/>
+      </w:pPr>
+      <w:r>
+        <w:t>Nested bullet</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet"/>
+        <w:ind w:left="720"/>
+      </w:pPr>
+      <w:r>
+        <w:t>Another nested bullet</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet"/>
+      </w:pPr>
+      <w:r>
+        <w:t>Third bullet</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr/>
+      <w:r>
+        <w:t>An ordered list (a paragraph keeps it from joining the bullets above):</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListNumber"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="10"/>
+        </w:numPr>
+      </w:pPr>
+      <w:r>
+        <w:t>First step</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListNumber"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="10"/>
+        </w:numPr>
+      </w:pPr>
+      <w:r>
+        <w:t>Second step</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListNumber"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="11"/>
+        </w:numPr>
+        <w:ind w:left="720"/>
+      </w:pPr>
+      <w:r>
+        <w:t>Sub-step one</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListNumber"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="11"/>
+        </w:numPr>
+        <w:ind w:left="720"/>
+      </w:pPr>
+      <w:r>
+        <w:t>Sub-step two</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListNumber"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="10"/>
+        </w:numPr>
+      </w:pPr>
+      <w:r>
+        <w:t>Third step</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr/>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:color w:val="1B4F72"/>
+        </w:rPr>
+        <w:t>Term</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="280"/>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t>A definition list entry.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="0" w:after="120"/>
+        <w:ind w:left="246" w:right="246"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="1" w:name="callouts_and_quotes"/>
+      <w:bookmarkEnd w:id="1"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>Callouts and quotes</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="2E86C1"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+        <w:spacing w:before="0" w:after="40"/>
+        <w:ind w:left="260"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:i/>
+          <w:color w:val="1B4F72"/>
+        </w:rPr>
+        <w:t>Remember</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="2E86C1"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+        <w:spacing w:before="0" w:after="40"/>
+        <w:ind w:left="260"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:color w:val="7F8C9A"/>
+        </w:rPr>
+        <w:t>A plain blockquote with a list:</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet"/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="2E86C1"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+        <w:spacing w:before="0" w:after="40"/>
+        <w:ind w:left="620"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:color w:val="7F8C9A"/>
+        </w:rPr>
+        <w:t>Quoted item one</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet"/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="2E86C1"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="EEF5FA"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+        <w:spacing w:before="0" w:after="0"/>
+        <w:ind w:left="620"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:color w:val="7F8C9A"/>
+        </w:rPr>
+        <w:t>Quoted item two</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="160" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="E9EFFD"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="E9EFFD"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="E9EFFD"/>
+        <w:spacing w:before="0" w:after="0"/>
+        <w:ind w:left="260"/>
+      </w:pPr>
+      <w:r>
+        <w:t>A neutral callout box.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="160" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="F9EBEA"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="C0392B"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="F9EBEA"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="F9EBEA"/>
+        <w:spacing w:before="0" w:after="40"/>
+        <w:ind w:left="260"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:color w:val="1B4F72"/>
+        </w:rPr>
+        <w:t>WARNING</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="F9EBEA"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="C0392B"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="F9EBEA"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="F9EBEA"/>
+        <w:spacing w:before="0" w:after="0"/>
+        <w:ind w:left="260"/>
+      </w:pPr>
+      <w:r>
+        <w:t>Do not restart the service during business hours.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="0" w:line="160" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="E7F4EC"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="2E9E5B"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="E7F4EC"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="E7F4EC"/>
+        <w:spacing w:before="0" w:after="40"/>
+        <w:ind w:left="260"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:color w:val="1B4F72"/>
+        </w:rPr>
+        <w:t>Tip</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="E7F4EC"/>
+          <w:left w:val="single" w:sz="24" w:space="10" w:color="2E9E5B"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="E7F4EC"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="E7F4EC"/>
+        <w:spacing w:before="0" w:after="280"/>
+        <w:ind w:left="260"/>
+      </w:pPr>
+      <w:r>
+        <w:t>A tip directly after a warning stays a separate box.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="0"/>
+        <w:ind w:left="246" w:right="246"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="2" w:name="tables"/>
+      <w:bookmarkEnd w:id="2"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>Tables</w:t>
+      </w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="9355" w:type="dxa"/>
+        <w:tblInd w:w="0" w:type="dxa"/>
+        <w:tblBorders>
+          <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        </w:tblBorders>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblCellMar>
+          <w:top w:w="100" w:type="dxa"/>
+          <w:left w:w="180" w:type="dxa"/>
+          <w:bottom w:w="100" w:type="dxa"/>
+          <w:right w:w="180" w:type="dxa"/>
+        </w:tblCellMar>
+        <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="3180"/>
+        <w:gridCol w:w="3412"/>
+        <w:gridCol w:w="2763"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+          <w:tblHeader/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3180" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>ITEM</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3412" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>QUANTITY</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2763" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>PRICE</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3180" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Widgets</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3412" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>10</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2763" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>$25.00</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3180" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Gadgets</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3412" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>4</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2763" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>$120.00</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3180" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Sprockets</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3412" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>250</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2763" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>$0.40</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:keepNext/>
+        <w:spacing w:before="0" w:after="160" w:line="40" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="4"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="9355" w:type="dxa"/>
+        <w:tblInd w:w="0" w:type="dxa"/>
+        <w:tblBorders>
+          <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        </w:tblBorders>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblCellMar>
+          <w:top w:w="100" w:type="dxa"/>
+          <w:left w:w="180" w:type="dxa"/>
+          <w:bottom w:w="100" w:type="dxa"/>
+          <w:right w:w="180" w:type="dxa"/>
+        </w:tblCellMar>
+        <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="3551"/>
+        <w:gridCol w:w="5804"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+          <w:tblHeader/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3551" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>SECOND TABLE</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="5804" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>DIRECTLY AFTER THE FIRST</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3551" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Adjacent tables</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="5804" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>stay separate</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:before="0" w:after="160" w:line="40" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="4"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="9355" w:type="dxa"/>
+        <w:tblInd w:w="0" w:type="dxa"/>
+        <w:tblBorders>
+          <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        </w:tblBorders>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblCellMar>
+          <w:top w:w="100" w:type="dxa"/>
+          <w:left w:w="180" w:type="dxa"/>
+          <w:bottom w:w="100" w:type="dxa"/>
+          <w:right w:w="180" w:type="dxa"/>
+        </w:tblCellMar>
+        <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="2806"/>
+        <w:gridCol w:w="6549"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2806" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Signed</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="6549" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Golden Fixture</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2806" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Date</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="6549" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>7 October 2026</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="240"/>
+        <w:ind w:left="246" w:right="246"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="3" w:name="maths"/>
+      <w:bookmarkEnd w:id="3"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>Maths</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:keepNext/>
+        <w:spacing w:line="240" w:lineRule="auto"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The roots are </w:t>
+      </w:r>
+      <m:oMath>
+        <m:box>
+          <m:e>
+            <m:r>
+              <m:rPr>
+                <m:sty m:val="i"/>
+              </m:rPr>
+              <m:t>x</m:t>
+            </m:r>
+            <m:r>
+              <m:rPr>
+                <m:sty m:val="p"/>
+              </m:rPr>
+              <m:t>=</m:t>
+            </m:r>
+            <m:f>
+              <m:num>
+                <m:box>
+                  <m:e>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="p"/>
+                      </m:rPr>
+                      <m:t>−</m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="i"/>
+                      </m:rPr>
+                      <m:t>b</m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="i"/>
+                      </m:rPr>
+                      <m:t>±</m:t>
+                    </m:r>
+                    <m:rad>
+                      <m:radPr>
+                        <m:degHide m:val="1"/>
+                      </m:radPr>
+                      <m:deg/>
+                      <m:e>
+                        <m:box>
+                          <m:e>
+                            <m:box>
+                              <m:e>
+                                <m:sSup>
+                                  <m:e>
+                                    <m:r>
+                                      <m:rPr>
+                                        <m:sty m:val="i"/>
+                                      </m:rPr>
+                                      <m:t>b</m:t>
+                                    </m:r>
+                                  </m:e>
+                                  <m:sup>
+                                    <m:r>
+                                      <m:rPr>
+                                        <m:sty m:val="p"/>
+                                      </m:rPr>
+                                      <m:t>2</m:t>
+                                    </m:r>
+                                  </m:sup>
+                                </m:sSup>
+                                <m:r>
+                                  <m:rPr>
+                                    <m:sty m:val="p"/>
+                                  </m:rPr>
+                                  <m:t>−</m:t>
+                                </m:r>
+                                <m:r>
+                                  <m:rPr>
+                                    <m:sty m:val="p"/>
+                                  </m:rPr>
+                                  <m:t>4</m:t>
+                                </m:r>
+                                <m:r>
+                                  <m:rPr>
+                                    <m:sty m:val="i"/>
+                                  </m:rPr>
+                                  <m:t>a</m:t>
+                                </m:r>
+                                <m:r>
+                                  <m:rPr>
+                                    <m:sty m:val="i"/>
+                                  </m:rPr>
+                                  <m:t>c</m:t>
+                                </m:r>
+                              </m:e>
+                            </m:box>
+                          </m:e>
+                        </m:box>
+                      </m:e>
+                    </m:rad>
+                  </m:e>
+                </m:box>
+              </m:num>
+              <m:den>
+                <m:box>
+                  <m:e>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="p"/>
+                      </m:rPr>
+                      <m:t>2</m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="i"/>
+                      </m:rPr>
+                      <m:t>a</m:t>
+                    </m:r>
+                  </m:e>
+                </m:box>
+              </m:den>
+            </m:f>
+          </m:e>
+        </m:box>
+      </m:oMath>
+      <w:r>
+        <w:t xml:space="preserve"> for any quadratic.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:line="240" w:lineRule="auto"/>
+      </w:pPr>
+      <m:oMathPara>
+        <m:oMath>
+          <m:box>
+            <m:e>
+              <m:nary>
+                <m:naryPr>
+                  <m:chr m:val="∑"/>
+                  <m:limLoc m:val="undOvr"/>
+                </m:naryPr>
+                <m:sub>
+                  <m:box>
+                    <m:e>
+                      <m:r>
+                        <m:rPr>
+                          <m:sty m:val="i"/>
+                        </m:rPr>
+                        <m:t>i</m:t>
+                      </m:r>
+                      <m:r>
+                        <m:rPr>
+                          <m:sty m:val="p"/>
+                        </m:rPr>
+                        <m:t>=</m:t>
+                      </m:r>
+                      <m:r>
+                        <m:rPr>
+                          <m:sty m:val="p"/>
+                        </m:rPr>
+                        <m:t>1</m:t>
+                      </m:r>
+                    </m:e>
+                  </m:box>
+                </m:sub>
+                <m:sup>
+                  <m:box>
+                    <m:e>
+                      <m:r>
+                        <m:rPr>
+                          <m:sty m:val="i"/>
+                        </m:rPr>
+                        <m:t>n</m:t>
+                      </m:r>
+                    </m:e>
+                  </m:box>
+                </m:sup>
+                <m:e>
+                  <m:r>
+                    <m:rPr>
+                      <m:sty m:val="i"/>
+                    </m:rPr>
+                    <m:t>i</m:t>
+                  </m:r>
+                  <m:r>
+                    <m:rPr>
+                      <m:sty m:val="p"/>
+                    </m:rPr>
+                    <m:t>=</m:t>
+                  </m:r>
+                  <m:f>
+                    <m:num>
+                      <m:box>
+                        <m:e>
+                          <m:r>
+                            <m:rPr>
+                              <m:sty m:val="i"/>
+                            </m:rPr>
+                            <m:t>n</m:t>
+                          </m:r>
+                          <m:r>
+                            <m:rPr>
+                              <m:sty m:val="p"/>
+                            </m:rPr>
+                            <m:t>(</m:t>
+                          </m:r>
+                          <m:r>
+                            <m:rPr>
+                              <m:sty m:val="i"/>
+                            </m:rPr>
+                            <m:t>n</m:t>
+                          </m:r>
+                          <m:r>
+                            <m:rPr>
+                              <m:sty m:val="p"/>
+                            </m:rPr>
+                            <m:t>+</m:t>
+                          </m:r>
+                          <m:r>
+                            <m:rPr>
+                              <m:sty m:val="p"/>
+                            </m:rPr>
+                            <m:t>1</m:t>
+                          </m:r>
+                          <m:r>
+                            <m:rPr>
+                              <m:sty m:val="p"/>
+                            </m:rPr>
+                            <m:t>)</m:t>
+                          </m:r>
+                        </m:e>
+                      </m:box>
+                    </m:num>
+                    <m:den>
+                      <m:box>
+                        <m:e>
+                          <m:r>
+                            <m:rPr>
+                              <m:sty m:val="p"/>
+                            </m:rPr>
+                            <m:t>2</m:t>
+                          </m:r>
+                        </m:e>
+                      </m:box>
+                    </m:den>
+                  </m:f>
+                </m:e>
+              </m:nary>
+            </m:e>
+          </m:box>
+        </m:oMath>
+      </m:oMathPara>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pageBreakBefore/>
+        <w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="0" w:after="280"/>
+        <w:ind w:left="245" w:right="245"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="4" w:name="breaks_and_sections"/>
+      <w:bookmarkEnd w:id="4"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>Breaks and sections</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="0"/>
+        <w:ind w:left="246" w:right="246"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="5" w:name="after_a_page_break"/>
+      <w:bookmarkEnd w:id="5"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>After a page break</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr/>
+      <w:r>
+        <w:t>This heading starts a new page after an explicit page break.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="280"/>
+        <w:sectPr>
+          <w:headerReference w:type="default" r:id="rId9"/>
+          <w:footerReference w:type="default" r:id="rId10"/>
+          <w:headerReference w:type="first" r:id="rId11"/>
+          <w:footerReference w:type="first" r:id="rId12"/>
+          <w:pgSz w:w="11906" w:h="16838"/>
+          <w:pgMar w:top="1020" w:right="1134" w:bottom="1247" w:left="1417" w:header="0" w:footer="499" w:gutter="0"/>
+          <w:cols w:space="720"/>
+          <w:titlePg/>
+          <w:docGrid w:linePitch="360"/>
+        </w:sectPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="0"/>
+        <w:ind w:left="246" w:right="246"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="6" w:name="landscape_section"/>
+      <w:bookmarkEnd w:id="6"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>Landscape section</w:t>
+      </w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="14287" w:type="dxa"/>
+        <w:tblInd w:w="0" w:type="dxa"/>
+        <w:tblBorders>
+          <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+        </w:tblBorders>
+        <w:tblLayout w:type="fixed"/>
+        <w:tblCellMar>
+          <w:top w:w="100" w:type="dxa"/>
+          <w:left w:w="180" w:type="dxa"/>
+          <w:bottom w:w="100" w:type="dxa"/>
+          <w:right w:w="180" w:type="dxa"/>
+        </w:tblCellMar>
+        <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="3025"/>
+        <w:gridCol w:w="2418"/>
+        <w:gridCol w:w="2395"/>
+        <w:gridCol w:w="2035"/>
+        <w:gridCol w:w="2126"/>
+        <w:gridCol w:w="2288"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+          <w:tblHeader/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3025" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>QUARTER</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2418" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>NORTH</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2395" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>SOUTH</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2035" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>EAST</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2126" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>WEST</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2288" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>TOTAL</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3025" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Q1</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2418" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>120</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2395" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>98</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2035" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>143</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2126" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>87</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2288" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>448</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3025" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>Q2</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2418" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>131</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2395" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>102</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2035" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>150</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2126" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>91</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2288" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>474</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="280"/>
+        <w:sectPr>
+          <w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>
+          <w:pgMar w:top="1020" w:right="1134" w:bottom="1247" w:left="1417" w:header="0" w:footer="499" w:gutter="0"/>
+          <w:cols w:space="720"/>
+          <w:docGrid w:linePitch="360"/>
+        </w:sectPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:top w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:left w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+          <w:bottom w:val="single" w:sz="2" w:space="6" w:color="2563EB"/>
+          <w:right w:val="single" w:sz="2" w:space="12" w:color="2563EB"/>
+        </w:pBdr>
+        <w:shd w:val="clear" w:color="auto" w:fill="2563EB"/>
+        <w:spacing w:before="0"/>
+        <w:ind w:left="246" w:right="246"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="7" w:name="back_to_portrait"/>
+      <w:bookmarkEnd w:id="7"/>
+      <w:r>
+        <w:rPr>
+          <w:color w:val="FFFFFF"/>
+        </w:rPr>
+        <w:t>Back to portrait</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr/>
+      <w:r>
+        <w:t>The theme's original orientation is restored.</w:t>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1020" w:right="1134" w:bottom="1247" w:left="1417" w:header="0" w:footer="499" w:gutter="0"/>
+      <w:cols w:space="720"/>
+      <w:docGrid w:linePitch="360"/>
+    </w:sectPr>
+  </w:body>
+</w:document>

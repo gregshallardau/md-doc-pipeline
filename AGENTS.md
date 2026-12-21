@@ -114,6 +114,8 @@ uv run md-doc --quiet build workspace/   # errors only  (also: --log-level debug
 # Tests
 uv run pytest                    # All tests
 uv run pytest tests/test_renderer.py -v  # Single file
+uv run pytest tests/test_golden.py --update-golden  # approve intended PDF/DOCX output changes
+                                 #   (docs/handbook.md#word-and-pdf-golden-outputs)
 
 # Linting / formatting
 uv run ruff check .
