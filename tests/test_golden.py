@@ -20,8 +20,10 @@ keep the actual outputs and visual differences of a failing run (CI uploads them
 
 Determinism: the fixture date and author are fixed in ``_meta.yml``, ``SOURCE_DATE_EPOCH`` is
 set, and every font in the fixture theme is ``Golden Sans``, bound with the ``fonts`` key to
-the Liberation Sans files vendored with the web editor's pdf.js, so the PDFs do not depend
-on the fonts installed on the machine. See docs/handbook.md#word-and-pdf-golden-outputs.
+the Liberation Sans files vendored with the web editor's pdf.js. The build also runs under a
+fontconfig file whose only installed font is that family (``_pinned_fonts``), because the
+Word builder and the chart renderer look fonts up on the machine as well. So neither format
+depends on the fonts installed on the machine. See docs/handbook.md#word-and-pdf-golden-outputs.
 """
 
 from __future__ import annotations
@@ -109,6 +111,60 @@ def _round(value: float) -> float:
     return round(float(value) / ROUND) * ROUND
 
 
+def _clear_font_caches() -> None:
+    """Forget the installed-font lookups md-doc caches per process.
+
+    Cleared around the golden build so it neither reuses answers from the machine's fonts
+    nor leaves its pinned answers behind for later tests.
+    """
+    from md_doc import docx_theme, mermaid, table_layout
+
+    docx_theme._resolve_font_stack.cache_clear()
+    table_layout._layout.cache_clear()
+    table_layout._code_pitch.cache_clear()
+    table_layout._row_heights.cache_clear()
+    mermaid._FONT_FILE_CACHE.clear()
+
+
+def _pinned_fonts(font_dir: Path, root: Path) -> Path:
+    """Install the fixture font as ``Golden Sans``; return a fontconfig file with only it.
+
+    The PDF takes the family from the ``fonts`` key, but the Word builder also asks the
+    machine: it resolves CSS fallback lists (``'Golden Sans', sans-serif``), sizes table
+    columns, code lines and form rows by laying them out with WeasyPrint from the theme CSS
+    alone, and measures text with ``fc-match``. On an ordinary machine those find its default
+    sans (Inter on one, DejaVu Sans on the CI runner) and the .docx changes with it. Under the
+    returned file every such lookup, generic families included, finds the Liberation Sans
+    files renamed ``Golden Sans``. Vega-Lite (vl-convert) keeps its own font list, so the
+    renamed files are registered there too and charts are measured with the font they show.
+    """
+    from fontTools.ttLib import TTFont
+
+    installed = root / "installed-fonts"
+    installed.mkdir()
+    for face in FONTS:
+        font = TTFont(font_dir / f"LiberationSans-{face}.ttf")
+        full = "Golden Sans" + {"Regular": "", "BoldItalic": " Bold Italic"}.get(face, f" {face}")
+        name_table = font["name"]
+        name_table.removeNames(nameID=16)  # typographic family/subfamily, if any
+        name_table.removeNames(nameID=17)
+        for name_id, value in {1: "Golden Sans", 4: full, 6: f"GoldenSans-{face}"}.items():
+            name_table.setName(value, name_id, 3, 1, 0x409)
+            name_table.setName(value, name_id, 1, 0, 0)
+        font.save(installed / f"GoldenSans-{face}.ttf")
+    if charts.available():
+        import vl_convert
+
+        vl_convert.register_font_directory(str(installed))
+    conf = root / "fonts.conf"
+    conf.write_text(
+        '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n'
+        f"<fontconfig><dir>{installed}</dir><cachedir>{root / 'fc-cache'}</cachedir>"
+        "</fontconfig>\n"
+    )
+    return conf
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Build every fixture document once, in a throwaway copy of the fixture tree."""
@@ -128,17 +184,25 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     logger = logging.getLogger("md_doc")
     saved = logger.level, list(logger.handlers), logger.propagate
-    previous_epoch = os.environ.get("SOURCE_DATE_EPOCH")
-    os.environ["SOURCE_DATE_EPOCH"] = SOURCE_DATE_EPOCH
+    pinned_env = {
+        "SOURCE_DATE_EPOCH": SOURCE_DATE_EPOCH,
+        # Read afresh by every WeasyPrint FontConfiguration and by fc-match subprocesses.
+        "FONTCONFIG_FILE": str(_pinned_fonts(font_dirs[-1], root)),
+    }
+    previous_env = {key: os.environ.get(key) for key in pinned_env}
+    os.environ.update(pinned_env)
+    _clear_font_caches()
     try:
         result = CliRunner().invoke(
             main, ["--quiet", "build", str(src), "--force", "--strict", "-o", str(out)]
         )
     finally:
-        if previous_epoch is None:
-            os.environ.pop("SOURCE_DATE_EPOCH", None)
-        else:
-            os.environ["SOURCE_DATE_EPOCH"] = previous_epoch
+        for key, value in previous_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        _clear_font_caches()
         logger.setLevel(saved[0])
         logger.handlers[:] = saved[1]
         logger.propagate = saved[2]
@@ -534,6 +598,27 @@ def test_outputs_match_the_manifest(built: Path) -> None:
     }
     stale = sorted(approved - set(OUTPUTS))
     assert not stale, f"approved outputs with no fixture (delete them): {stale}"
+
+
+PINNED_FONT = "Golden Sans"
+
+
+def test_word_fonts_are_pinned(built: Path) -> None:
+    """The Word output names only the pinned family, never a font found on the machine.
+
+    The Word builder resolves the theme's ``'Golden Sans', sans-serif`` against the installed
+    fonts; without ``_pinned_fonts`` that writes the machine's default sans (Inter on one,
+    DejaVu Sans on another) into the .docx.
+    """
+    # The compared parts only: styles.xml keeps the styles the document uses, not the
+    # template's unused ones (whose fixed fonts such as Courier come from python-docx).
+    word_fonts = {
+        font
+        for docx in built.rglob("*.docx")
+        for xml in docx_parts(docx).values()
+        for font in re.findall(r'w:(?:ascii|hAnsi|cs)="([^"]*)"', xml)
+    }
+    assert word_fonts <= {PINNED_FONT}, f"Word output names machine fonts: {sorted(word_fonts)}"
 
 
 @pytest.mark.parametrize("name", [n for n in OUTPUTS if n.endswith(".pdf")])

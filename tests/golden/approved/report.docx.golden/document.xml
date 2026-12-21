@@ -175,7 +175,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:b/>
           <w:color w:val="2E86C1"/>
           <w:spacing w:val="50"/>
@@ -195,7 +195,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:b/>
           <w:color w:val="1B4F72"/>
           <w:sz w:val="48"/>
@@ -214,7 +214,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:b/>
           <w:color w:val="7F8C9A"/>
           <w:sz w:val="24"/>
@@ -246,7 +246,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:i/>
           <w:color w:val="7F8C9A"/>
           <w:sz w:val="19"/>
@@ -265,7 +265,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:b/>
           <w:color w:val="2C3E50"/>
           <w:sz w:val="21"/>
@@ -274,7 +274,7 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:color w:val="7F8C9A"/>
           <w:sz w:val="21"/>
         </w:rPr>
@@ -292,7 +292,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:b/>
           <w:color w:val="2C3E50"/>
           <w:sz w:val="21"/>
@@ -301,7 +301,7 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:color w:val="7F8C9A"/>
           <w:sz w:val="21"/>
         </w:rPr>
@@ -319,7 +319,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:color w:val="7F8C9A"/>
           <w:sz w:val="16"/>
         </w:rPr>
@@ -394,7 +394,7 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:rFonts w:ascii="DejaVu Sans Mono" w:hAnsi="DejaVu Sans Mono"/>
+          <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
           <w:color w:val="1B4F72"/>
           <w:sz w:val="17"/>
         </w:rPr>
@@ -819,9 +819,9 @@
         <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
       </w:tblPr>
       <w:tblGrid>
-        <w:gridCol w:w="3209"/>
-        <w:gridCol w:w="3397"/>
-        <w:gridCol w:w="2749"/>
+        <w:gridCol w:w="3180"/>
+        <w:gridCol w:w="3412"/>
+        <w:gridCol w:w="2763"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -830,7 +830,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3209" w:type="dxa"/>
+            <w:tcW w:w="3180" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -840,7 +840,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -848,7 +848,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -860,7 +860,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3397" w:type="dxa"/>
+            <w:tcW w:w="3412" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -871,7 +871,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -879,7 +879,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -891,7 +891,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2749" w:type="dxa"/>
+            <w:tcW w:w="2763" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -902,7 +902,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -910,7 +910,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -927,7 +927,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3209" w:type="dxa"/>
+            <w:tcW w:w="3180" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -939,13 +939,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Widgets</w:t>
@@ -954,7 +954,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3397" w:type="dxa"/>
+            <w:tcW w:w="3412" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -967,13 +967,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>10</w:t>
@@ -982,7 +982,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2749" w:type="dxa"/>
+            <w:tcW w:w="2763" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -995,13 +995,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>$25.00</w:t>
@@ -1015,7 +1015,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3209" w:type="dxa"/>
+            <w:tcW w:w="3180" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -1028,13 +1028,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Gadgets</w:t>
@@ -1043,7 +1043,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3397" w:type="dxa"/>
+            <w:tcW w:w="3412" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -1057,13 +1057,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>4</w:t>
@@ -1072,7 +1072,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2749" w:type="dxa"/>
+            <w:tcW w:w="2763" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -1086,13 +1086,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>$120.00</w:t>
@@ -1106,7 +1106,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3209" w:type="dxa"/>
+            <w:tcW w:w="3180" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -1118,13 +1118,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Sprockets</w:t>
@@ -1133,7 +1133,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3397" w:type="dxa"/>
+            <w:tcW w:w="3412" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -1146,13 +1146,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>250</w:t>
@@ -1161,7 +1161,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2749" w:type="dxa"/>
+            <w:tcW w:w="2763" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -1174,13 +1174,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>$0.40</w:t>
@@ -1220,8 +1220,8 @@
         <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
       </w:tblPr>
       <w:tblGrid>
-        <w:gridCol w:w="3540"/>
-        <w:gridCol w:w="5815"/>
+        <w:gridCol w:w="3551"/>
+        <w:gridCol w:w="5804"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -1230,7 +1230,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3540" w:type="dxa"/>
+            <w:tcW w:w="3551" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -1240,7 +1240,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -1248,7 +1248,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -1260,7 +1260,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="5815" w:type="dxa"/>
+            <w:tcW w:w="5804" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -1270,7 +1270,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -1278,7 +1278,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -1295,7 +1295,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="3540" w:type="dxa"/>
+            <w:tcW w:w="3551" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -1306,13 +1306,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Adjacent tables</w:t>
@@ -1321,7 +1321,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="5815" w:type="dxa"/>
+            <w:tcW w:w="5804" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -1332,13 +1332,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>stay separate</w:t>
@@ -1397,13 +1397,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Signed</w:t>
@@ -1423,13 +1423,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Golden Fixture</w:t>
@@ -1455,13 +1455,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Date</w:t>
@@ -1482,13 +1482,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>7 October 2026</w:t>
@@ -1899,12 +1899,12 @@
         <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
       </w:tblPr>
       <w:tblGrid>
-        <w:gridCol w:w="2967"/>
-        <w:gridCol w:w="2431"/>
+        <w:gridCol w:w="3025"/>
         <w:gridCol w:w="2418"/>
-        <w:gridCol w:w="2027"/>
-        <w:gridCol w:w="2152"/>
-        <w:gridCol w:w="2292"/>
+        <w:gridCol w:w="2395"/>
+        <w:gridCol w:w="2035"/>
+        <w:gridCol w:w="2126"/>
+        <w:gridCol w:w="2288"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -1913,7 +1913,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2967" w:type="dxa"/>
+            <w:tcW w:w="3025" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -1923,7 +1923,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -1931,44 +1931,13 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
               </w:rPr>
               <w:t>QUARTER</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2431" w:type="dxa"/>
-            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:keepNext/>
-              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
-              <w:jc w:val="right"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
-                <w:color w:val="FFFFFF"/>
-                <w:spacing w:val="8"/>
-                <w:sz w:val="17"/>
-              </w:rPr>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
-                <w:b/>
-                <w:color w:val="FFFFFF"/>
-                <w:spacing w:val="8"/>
-                <w:sz w:val="17"/>
-              </w:rPr>
-              <w:t>NORTH</w:t>
             </w:r>
           </w:p>
         </w:tc>
@@ -1985,7 +1954,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -1993,7 +1962,38 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:b/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+              <w:t>NORTH</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2395" w:type="dxa"/>
+            <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:color w:val="FFFFFF"/>
+                <w:spacing w:val="8"/>
+                <w:sz w:val="17"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -2005,7 +2005,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2027" w:type="dxa"/>
+            <w:tcW w:w="2035" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -2016,7 +2016,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -2024,7 +2024,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -2036,7 +2036,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2152" w:type="dxa"/>
+            <w:tcW w:w="2126" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -2047,7 +2047,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -2055,7 +2055,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -2067,7 +2067,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2292" w:type="dxa"/>
+            <w:tcW w:w="2288" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -2078,7 +2078,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -2086,7 +2086,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -2103,7 +2103,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2967" w:type="dxa"/>
+            <w:tcW w:w="3025" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -2115,44 +2115,16 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Q1</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2431" w:type="dxa"/>
-            <w:tcBorders>
-              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
-            </w:tcBorders>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:keepNext/>
-              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
-              <w:jc w:val="right"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
-                <w:sz w:val="19"/>
-              </w:rPr>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
-                <w:sz w:val="19"/>
-              </w:rPr>
-              <w:t>120</w:t>
             </w:r>
           </w:p>
         </w:tc>
@@ -2171,13 +2143,41 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>120</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2395" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
+            </w:tcBorders>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>98</w:t>
@@ -2186,7 +2186,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2027" w:type="dxa"/>
+            <w:tcW w:w="2035" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -2199,13 +2199,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>143</w:t>
@@ -2214,7 +2214,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2152" w:type="dxa"/>
+            <w:tcW w:w="2126" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -2227,13 +2227,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>87</w:t>
@@ -2242,7 +2242,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2292" w:type="dxa"/>
+            <w:tcW w:w="2288" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="4" w:space="0" w:color="D5D8DC"/>
             </w:tcBorders>
@@ -2255,13 +2255,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>448</w:t>
@@ -2275,7 +2275,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2967" w:type="dxa"/>
+            <w:tcW w:w="3025" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -2287,44 +2287,16 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Q2</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2431" w:type="dxa"/>
-            <w:tcBorders>
-              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
-            </w:tcBorders>
-            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
-              <w:jc w:val="right"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
-                <w:sz w:val="19"/>
-              </w:rPr>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
-                <w:sz w:val="19"/>
-              </w:rPr>
-              <w:t>131</w:t>
             </w:r>
           </w:p>
         </w:tc>
@@ -2343,13 +2315,41 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+              <w:t>131</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2395" w:type="dxa"/>
+            <w:tcBorders>
+              <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
+            </w:tcBorders>
+            <w:shd w:val="clear" w:color="auto" w:fill="EEF5FA"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:spacing w:before="0" w:after="0" w:line="313" w:lineRule="atLeast"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
+                <w:sz w:val="19"/>
+              </w:rPr>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>102</w:t>
@@ -2358,7 +2358,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2027" w:type="dxa"/>
+            <w:tcW w:w="2035" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -2371,13 +2371,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>150</w:t>
@@ -2386,7 +2386,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2152" w:type="dxa"/>
+            <w:tcW w:w="2126" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -2399,13 +2399,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>91</w:t>
@@ -2414,7 +2414,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="2292" w:type="dxa"/>
+            <w:tcW w:w="2288" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -2427,13 +2427,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>474</w:t>

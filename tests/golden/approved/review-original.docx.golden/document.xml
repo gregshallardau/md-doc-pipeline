@@ -50,8 +50,8 @@
         <w:tblLook w:firstColumn="1" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="0" w:noVBand="1" w:val="04A0"/>
       </w:tblPr>
       <w:tblGrid>
-        <w:gridCol w:w="5135"/>
-        <w:gridCol w:w="4220"/>
+        <w:gridCol w:w="5098"/>
+        <w:gridCol w:w="4257"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -60,7 +60,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="5135" w:type="dxa"/>
+            <w:tcW w:w="5098" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -70,7 +70,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -78,7 +78,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -90,7 +90,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="4220" w:type="dxa"/>
+            <w:tcW w:w="4257" w:type="dxa"/>
             <w:shd w:val="clear" w:color="auto" w:fill="1B4F72"/>
           </w:tcPr>
           <w:p>
@@ -100,7 +100,7 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
                 <w:sz w:val="17"/>
@@ -108,7 +108,7 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:b/>
                 <w:color w:val="FFFFFF"/>
                 <w:spacing w:val="8"/>
@@ -125,7 +125,7 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="5135" w:type="dxa"/>
+            <w:tcW w:w="5098" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -136,13 +136,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Owner</w:t>
@@ -151,7 +151,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:w="4220" w:type="dxa"/>
+            <w:tcW w:w="4257" w:type="dxa"/>
             <w:tcBorders>
               <w:bottom w:val="single" w:sz="8" w:space="0" w:color="AAB7C4"/>
             </w:tcBorders>
@@ -162,13 +162,13 @@
             </w:pPr>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
             </w:r>
             <w:r>
               <w:rPr>
-                <w:rFonts w:ascii="Inter" w:hAnsi="Inter"/>
+                <w:rFonts w:ascii="Golden Sans" w:hAnsi="Golden Sans"/>
                 <w:sz w:val="19"/>
               </w:rPr>
               <w:t>Alice</w:t>

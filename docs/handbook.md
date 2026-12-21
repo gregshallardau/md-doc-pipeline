@@ -4926,14 +4926,20 @@ test job fails. To add a fixture, add the document (or its output) under
 The outputs are deterministic: the fixtures fix `date` and `author`, the test sets
 `SOURCE_DATE_EPOCH`, and every font in the fixture theme is `Golden Sans`, which the `fonts` key
 binds to the Liberation Sans files (SIL Open Font License) that ship with the browser editor's
-pdf.js, copied into the build at test time. Two builds produce byte-identical approved files.
-Machine fonts are therefore never used; a glyph missing from Liberation Sans would still fall back
-to a system font, so keep fixture text to Latin characters. The text layout itself comes from the
-system's Pango and HarfBuzz: the approved files are made on Ubuntu 24.04, the same as CI, and the
-position and pixel tolerances absorb sub-point shaping differences on other systems. On a very
-different system, run the suite before changing anything; if it already fails, compare against CI
-rather than approving local output. The Vega-Lite document needs the `charts` extra
-(`uv sync --group dev --extra charts`) and is skipped without it.
+pdf.js, copied into the build at test time. The Word builder also looks fonts up on the machine (it
+resolves CSS fallback lists such as `'Golden Sans', sans-serif` and sizes table columns, code lines
+and form rows with the installed fonts), so the test builds under a fontconfig file whose only
+installed font is the same Liberation Sans renamed `Golden Sans`, and registers it with Vega-Lite
+too; otherwise the `.docx` would name the machine's default sans (Inter on one system, DejaVu Sans
+on another). `test_word_fonts_are_pinned` fails if any other font reaches the Word output. Two
+builds produce byte-identical approved files. Machine fonts are therefore never used; a glyph
+missing from Liberation Sans has no fallback in the test and draws as a missing-glyph box, so keep
+fixture text to Latin characters. The text layout itself comes from the system's Pango and HarfBuzz:
+the approved files are made on Ubuntu 24.04, the same as CI, and the position and pixel tolerances
+absorb sub-point shaping differences on other systems. On a very different system, run the suite
+before changing anything; if it already fails, compare against CI rather than approving local
+output. The Vega-Lite document needs the `charts` extra (`uv sync --group dev --extra charts`) and
+is skipped without it.
 
 <a id="word-and-pdf-known-differences"></a>
 
