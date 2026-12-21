@@ -58,6 +58,33 @@ own window (for a second monitor) until you close it.
 **Ctrl/⌘+Shift+V** toggles the preview and **F6** moves focus to the next panel. The
 [editor guide](../../../../md-doc-web-editor/README.md#panels) has the details.
 
+The Files panel behaves like VS Code's Explorer. New documents and folders are named in the
+tree itself: a name field appears, **Enter** creates, **Escape** cancels. A new folder is
+empty; right-click it → **Add folder settings** to create its `_meta.yml`. Rename edits the
+name in place with only the part before the extension selected, and asks before you change
+an extension. Right-click any file or folder for the same actions as the toolbar. Dialogs
+close on **Escape**, **Cancel** or a finished action, never on a click outside them, so
+nothing you typed is lost.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl/⌘+P | Quick open a file |
+| Ctrl/⌘+K, Ctrl/⌘+Shift+P or F1 | Commands |
+| Ctrl/⌘+S | Save |
+| Ctrl/⌘+N | New document: choose a kind, then name it in the tree (Ctrl/⌘+Alt+N where the browser keeps Ctrl+N) |
+| F2 *(Files tree)* | Rename the focused file in place |
+| Delete *(Files tree)*, ⌘+Backspace on macOS | Move the focused file to the trash; **Undo** in the toast restores it |
+| Enter *(Files tree)* | Open the focused file in the editor |
+| Shift+F10 or the Menu key *(Files tree)* | Context menu for the focused file or folder |
+| ↑ ↓ / ← → *(Files tree)* | Move between rows / collapse and expand a folder |
+| Ctrl/⌘+B | Toggle the sidebar (Bold inside the text editor) |
+| Ctrl/⌘+Shift+V | Toggle the preview |
+| F6 / Shift+F6 | Focus the next / previous panel |
+| Escape | Close a dialog or cancel an inline name |
+
+The *(Files tree)* keys act only while a row in the tree has focus (a click on a file keeps
+focus there), never while you type in the editor. Use ⌘ instead of Ctrl on macOS.
+
 The editor keeps file history, the trash and your layout in a per-user database outside the
 workspace (see [editor-state](commands.md#commands-editor-state)); the workspace holds only your documents.
 

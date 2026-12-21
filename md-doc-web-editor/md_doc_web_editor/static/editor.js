@@ -28,6 +28,8 @@
     settings:
       "M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
     "file-plus": "M14 3H5v18h14V8Z M14 3v5h5 M12 12v6 M9 15h6",
+    "folder-plus":
+      "M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M12 10v6 M9 13h6",
     refresh:
       "M20 8a8 8 0 0 0-14-3L3 8 M3 3v5h5 M4 16a8 8 0 0 0 14 3l3-3 M21 21v-5h-5",
     more: "M5 12h.01 M12 12h.01 M19 12h.01",
@@ -646,6 +648,13 @@
     renderTree();
   }
   function renderTree() {
+    // Re-rendering would drop the name being typed; catch up when the edit ends.
+    if (state.inlineEdit?.input?.isConnected) return;
+    // Keep keyboard focus on the same row across a re-render.
+    const focused = document.activeElement?.closest?.("#md-doc-tree button.tree-file, #md-doc-tree summary[data-folder]");
+    const focusedPath = focused ? (focused.dataset.path ?? focused.dataset.folder) : null;
+    const inline = state.inlineEdit;
+    let inlinePlaced = false;
     const collapsed = readStorage("rootCollapsed", false);
     $("md-doc-tree").hidden = state.nav !== "files" || collapsed;
     $("tree-root-toggle").setAttribute("aria-expanded", String(!collapsed));
@@ -664,11 +673,17 @@
         details.append(el("p", null, warning.path + ": " + warning.message));
       $("md-doc-tree").append(details);
     }
-    const build = (nodes) => {
+    const build = (nodes, dir = "") => {
       const list = el("ul", "tree-list");
+      if (inline && inline.mode !== "rename" && inline.dir === dir && !inlinePlaced) {
+        inlinePlaced = true;
+        const item = el("li");
+        item.append(inlineRow(inline));
+        list.append(item);
+      }
       for (const node of nodes) {
         if (node.type === "dir") {
-          const children = build(node.children);
+          const children = build(node.children, node.path);
           if (filter && !children.childElementCount) continue;
           const item = el("li");
           const details = el("details", "tree-folder");
@@ -728,6 +743,12 @@
         } else {
           if (filter && !node.path.toLowerCase().includes(filter)) continue;
           const item = el("li");
+          if (inline?.mode === "rename" && inline.path === node.path && !inlinePlaced) {
+            inlinePlaced = true;
+            item.append(inlineRow(inline));
+            list.append(item);
+            continue;
+          }
           const button = el(
             "button",
             "tree-file " +
@@ -755,7 +776,10 @@
             dirty(state.buffers.get(node.path))
           )
             button.append(el("span", "dirty-dot"));
-          button.onclick = () => openFile(node.path);
+          // As in VS Code: a click opens and keeps focus in the tree (so F2 and
+          // Delete apply to it); a double-click or Enter moves into the editor.
+          button.onclick = () => openFile(node.path, null, false, false);
+          button.ondblclick = () => focusEditor();
           button.oncontextmenu = (event) => {
             event.preventDefault();
             fileActions(node.path, { x: event.clientX, y: event.clientY });
@@ -806,6 +830,10 @@
       $("md-doc-tree").append(head, list);
     }
     markTargetFolder();
+    if (focusedPath !== null && !inline) {
+      const rows = $("md-doc-tree").querySelectorAll("button.tree-file, summary[data-folder]");
+      [...rows].find((row) => (row.dataset.path ?? row.dataset.folder) === focusedPath)?.focus();
+    }
     $("tree-root-toggle").oncontextmenu = (event) => {
       event.preventDefault();
       folderMenu("", event);
@@ -1333,7 +1361,8 @@
       if (state.jobKey === jobKey) reportError(error);
     }
   }
-  async function openFile(path, line = null, dependency = false) {
+  // focus = false keeps keyboard focus where it is (a single click in the tree).
+  async function openFile(path, line = null, dependency = false, focus = true) {
     const file = state.files.find((file) => file.path === path);
     if (file && FILE_PREVIEW.test(path)) {
       if ($("preview-toggle").getAttribute("aria-pressed") !== "true") {
@@ -1380,7 +1409,7 @@
         state.editor.setPosition({ lineNumber: line, column: 1 });
         state.editor.revealLineInCenter(line);
       }
-      state.editor.focus();
+      if (focus) state.editor.focus();
     } else if (state.fallback) state.fallback.value = buffer.content;
     state.switching = false;
     $("welcome").hidden = true;
@@ -3234,18 +3263,242 @@
       blank: `# ${title}\n\n`,
     }[kind];
   }
-  // Creates untitled.md (or the next free name) and opens it; rename it from the file menu.
-  async function createDocument(kind) {
-    const path = freeImportPath(targetDir() + "untitled.md", importTaken());
-    const title = path.split("/").pop().replace(/\.md$/, "").replace(/[-_]/g, " ");
-    await api("/api/files/action", {
-      method: "POST",
-      body: JSON.stringify({ action: "new", path, content: scaffold(kind, title) }),
-    });
-    await loadTree();
-    await openFile(path);
+  // ── Inline create and rename in the tree (as VS Code's Explorer does) ────
+  // One editable row at a time: { mode: "file" | "folder" | "rename", dir, path, kind }.
+  // Enter confirms, Escape cancels, and moving focus away confirms a non-empty name.
+  const dirOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+  const joinPath = (dir, name) => (dir ? dir + "/" + name : name);
+  const extensionOf = (name) => (name.lastIndexOf(".") > 0 ? name.slice(name.lastIndexOf(".")) : "");
+  const stemLength = (name) => (extensionOf(name) ? name.length - extensionOf(name).length : name.length);
+  const targetFolder = () => targetDir().replace(/\/$/, "");
+  function treeEntries() {
+    const paths = new Set(state.files.map((file) => file.path));
+    const walk = (nodes) =>
+      nodes.forEach((node) => {
+        if (node.type === "dir") {
+          paths.add(node.path);
+          walk(node.children || []);
+        }
+      });
+    walk(state.tree);
+    return paths;
   }
-  const newDocumentMenu = (anchor = menuAnchor()) =>
+  // The name the server receives: a new document without an extension becomes .md.
+  const inlineFinalName = (edit, name) =>
+    edit.mode === "file" && !extensionOf(name) ? name + ".md" : name;
+  function inlineProblem(edit, raw) {
+    const name = raw.trim();
+    if (!name) return "A file or folder name must be provided.";
+    if (/[\\/]/.test(name)) return "Enter a name without folder separators.";
+    if (name.startsWith(".")) return "Names starting with a dot are hidden from the workspace.";
+    const final = inlineFinalName(edit, name);
+    if (edit.mode === "file" && ![".md", ".css", ".yml", ".yaml"].includes(extensionOf(final).toLowerCase()))
+      return "Use a Markdown (.md), YAML (.yml) or CSS (.css) name.";
+    const dir = edit.mode === "rename" ? dirOf(edit.path) : edit.dir;
+    const path = joinPath(dir, final);
+    if (path !== edit.path && treeEntries().has(path))
+      return `A file or folder ${final} already exists at this location. Choose a different name.`;
+    return "";
+  }
+  // Opens the Files view and the folders down to `dir`, so the row can be shown.
+  function revealInTree(dir) {
+    if (state.panels && !state.panels.isShown("explorer")) {
+      state.panels.show("explorer");
+      applyLayout();
+    }
+    if (state.nav !== "files") nav("files");
+    store("rootCollapsed", false);
+    store("treeSections", {});
+    $("file-filter").value = "";
+    const folders = new Set(readStorage("folders", []));
+    const parts = dir ? dir.split("/") : [];
+    parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join("/")));
+    store("folders", [...folders]);
+  }
+  function inlineRow(edit) {
+    const row = el("div", "tree-inline");
+    const line = el("div", "tree-inline-line");
+    line.append(icon(edit.mode === "folder" ? "folder" : edit.mode === "rename" ? "edit" : "markdown"));
+    const input = el("input", "input tree-inline-input");
+    input.value = edit.value;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.setAttribute(
+      "aria-label",
+      edit.mode === "folder" ? "New folder name" : edit.mode === "file" ? "New document name" : "Rename " + edit.path,
+    );
+    const message = el("div", "tree-inline-message");
+    message.setAttribute("role", "alert");
+    message.hidden = true;
+    const showProblem = (text) => {
+      message.textContent = text;
+      message.hidden = !text;
+      input.setAttribute("aria-invalid", String(!!text));
+    };
+    input.oninput = () => {
+      edit.value = input.value;
+      showProblem(input.value.trim() ? inlineProblem(edit, input.value) : "");
+    };
+    input.onkeydown = (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitInlineEdit(edit, false);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        endInlineEdit(edit);
+      }
+    };
+    input.onblur = () => {
+      // A dialog this edit opened (the extension warning) takes focus without ending it.
+      if (state.inlineEdit === edit && !edit.busy) commitInlineEdit(edit, true);
+    };
+    line.append(input);
+    row.append(line, message);
+    edit.input = input;
+    edit.showProblem = showProblem;
+    return row;
+  }
+  function selectStem(edit) {
+    const input = edit.input;
+    if (!input?.isConnected) return;
+    input.focus();
+    // New folders select the whole name; files only the part before the extension.
+    input.setSelectionRange(0, edit.mode === "folder" ? input.value.length : stemLength(input.value));
+  }
+  function startInlineEdit(edit) {
+    if (state.inlineEdit) endInlineEdit(state.inlineEdit, false);
+    revealInTree(edit.mode === "rename" ? dirOf(edit.path) : edit.dir);
+    edit.value ??= "";
+    state.inlineEdit = edit;
+    renderTree();
+    if (!edit.input?.isConnected) {
+      state.inlineEdit = null;
+      renderTree();
+      toast("That folder is not in the file tree. Refresh the files and try again.", true);
+      return;
+    }
+    edit.input.scrollIntoView({ block: "nearest" });
+    selectStem(edit);
+  }
+  // Leaves inline editing; returns keyboard focus to the tree unless told not to.
+  function endInlineEdit(edit, refocus = true, focusPath = null) {
+    if (state.inlineEdit !== edit) return;
+    state.inlineEdit = null;
+    renderTree();
+    if (refocus)
+      focusTreeRow(focusPath ?? (edit.mode === "rename" ? edit.path : edit.dir));
+  }
+  function focusTreeRow(path) {
+    const rows = [...$("md-doc-tree").querySelectorAll("button.tree-file, summary[data-folder]")];
+    const row = rows.find((node) => (node.dataset.path ?? node.dataset.folder) === path);
+    (row || $("tree-root-toggle")).focus();
+  }
+  async function commitInlineEdit(edit, fromBlur) {
+    if (state.inlineEdit !== edit || edit.busy) return;
+    const name = edit.input.value.trim();
+    if (!name || (edit.mode === "rename" && name === basenameOf(edit.path))) {
+      if (!name && !fromBlur) {
+        edit.showProblem(inlineProblem(edit, name));
+        return;
+      }
+      endInlineEdit(edit, !fromBlur);
+      return;
+    }
+    const problem = inlineProblem(edit, name);
+    if (problem) {
+      if (fromBlur) {
+        endInlineEdit(edit, false);
+        toast(problem, true);
+      } else edit.showProblem(problem);
+      return;
+    }
+    edit.busy = true;
+    try {
+      if ((await applyInlineEdit(edit, name)) === false) {
+        edit.busy = false;
+        if (state.inlineEdit === edit) selectStem(edit);
+      }
+    } catch (error) {
+      edit.busy = false;
+      if (state.inlineEdit !== edit) toast(error.message, true);
+      else if (fromBlur) {
+        endInlineEdit(edit, false);
+        toast(error.message, true);
+      } else {
+        edit.showProblem(error.message);
+        selectStem(edit);
+      }
+    }
+  }
+  const basenameOf = (path) => path.split("/").pop();
+  const fileBusy = (path) =>
+    state.buffers.has(path) && (dirty(state.buffers.get(path)) || state.buffers.get(path).saving);
+  async function applyInlineEdit(edit, name) {
+    const post = (body) => api("/api/files/action", { method: "POST", body: JSON.stringify(body) });
+    if (edit.mode === "folder") {
+      const path = joinPath(edit.dir, name);
+      await post({ action: "folder", path });
+      state.inlineEdit = null;
+      pickFolder(path);
+      await loadTree();
+      focusTreeRow(path);
+      return true;
+    }
+    if (edit.mode === "file") {
+      const final = inlineFinalName(edit, name);
+      const path = joinPath(edit.dir, final);
+      const title = final.slice(0, stemLength(final)).replace(/[-_]/g, " ");
+      const content = extensionOf(final).toLowerCase() === ".md" ? scaffold(edit.kind || "blank", title) : "";
+      await post({ action: "new", path, content });
+      state.inlineEdit = null;
+      await loadTree();
+      await openFile(path);
+      return true;
+    }
+    const before = extensionOf(basenameOf(edit.path));
+    const after = extensionOf(name);
+    if (before.toLowerCase() !== after.toLowerCase()) {
+      const change = after ? `from ${before || "no extension"} to ${after}` : `by removing ${before}`;
+      const keep = await confirmDialog(
+        "Change the file extension?",
+        `Renaming ${basenameOf(edit.path)} to ${name} changes its type ${change}. ` +
+          "md-doc builds only .md documents, and the file may open differently.",
+        [
+          { label: "Cancel", value: false },
+          { label: after ? `Use ${after}` : `Remove ${before}`, value: true, primary: true },
+        ],
+      );
+      if (!keep) return false;
+    }
+    if (fileBusy(edit.path)) throw new Error("Save or close this file before renaming it.");
+    const destination = joinPath(dirOf(edit.path), name);
+    await post({ action: "rename", path: edit.path, destination });
+    state.inlineEdit = null;
+    const wasOpen = state.buffers.has(edit.path);
+    if (wasOpen) await closeFile(edit.path);
+    await loadTree();
+    if (wasOpen) await openFile(destination, null, false, false);
+    focusTreeRow(destination);
+    return true;
+  }
+  const focusEditor = () => state.panels?.focusPanel("editor");
+  function renameInline(path) {
+    if (fileBusy(path)) {
+      toast("Save or close this file before renaming it.", true);
+      return;
+    }
+    startInlineEdit({ mode: "rename", path, value: basenameOf(path) });
+  }
+  // New documents are created inline: pick a kind, then name it in the tree.
+  function createDocument(kind, dir = targetFolder()) {
+    const name = basenameOf(freeImportPath(joinPath(dir, "untitled.md"), treeEntries()));
+    startInlineEdit({ mode: "file", dir, kind, value: name });
+  }
+  function newFolderInline(dir = targetFolder()) {
+    startInlineEdit({ mode: "folder", dir, value: "" });
+  }
+  const newDocumentMenu = (anchor = menuAnchor(), dir = targetFolder()) =>
     popupMenu(
       anchor,
       "New document",
@@ -3253,47 +3506,50 @@
         label,
         description,
         iconName,
-        () => createDocument(kind),
+        () => createDocument(kind, dir),
       ]),
     );
-  function newFolderDialog(prefix = targetDir()) {
-    dialog(
-      "Create a folder",
-      `<label for="folder-path">Folder path</label><input class="input" id="folder-path" value="${escape(prefix)}" placeholder="clients/new-client">`,
-      [
-        { label: "Cancel", run: (d) => d.close() },
-        {
-          label: "Create folder",
-          primary: true,
-          run: async (d) => {
-            await api("/api/files/action", {
-              method: "POST",
-              body: JSON.stringify({ action: "folder", path: $("folder-path").value.trim() }),
-            });
-            d.close();
-            await loadTree();
-          },
-        },
-      ],
-    );
+  // _meta.yml is never created behind the user's back: this is the explicit way.
+  async function folderSettings(dir) {
+    const path = joinPath(dir, "_meta.yml");
+    if (!state.files.some((file) => file.path === path)) {
+      await api("/api/files/action", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "new",
+          path,
+          content: "# Settings inherited by documents in this folder\n",
+        }),
+      });
+      await loadTree();
+    }
+    await openFile(path);
   }
-  function folderMenu(path, event) {
-    pickFolder(path);
-    popupMenu({ x: event.clientX, y: event.clientY }, "Folder actions", [
+  // The actions every folder offers, in the toolbar's order.
+  function folderEntries(path, anchor = menuAnchor()) {
+    const hasSettings = state.files.some((file) => file.path === joinPath(path, "_meta.yml"));
+    return [
+      ["New document…", "Choose a kind, then name it here", "file-plus", () => newDocumentMenu(anchor, path)],
+      ["New folder", "Name it here in the tree", "folder-plus", () => newFolderInline(path)],
       [
         "Import documents here",
         "Word, PowerPoint, Excel, HTML or PDF",
         "upload",
-        () => chooseImportFiles((files) => importFiles(files)),
+        () => chooseImportFiles((files) => importFiles(files, path ? path + "/" : "")),
       ],
-      ...SCAFFOLDS.map(([kind, label, description, iconName]) => [
-        "New " + label.toLowerCase() + " here",
-        description,
-        iconName,
-        () => createDocument(kind),
-      ]),
-      ["New folder here", "Create a subfolder", "folder", () => newFolderDialog(path ? path + "/" : "")],
-    ]);
+      [
+        hasSettings ? "Open folder settings" : "Add folder settings",
+        hasSettings ? "Edit this folder's _meta.yml" : "Create _meta.yml for documents in this folder",
+        "settings",
+        () => folderSettings(path),
+      ],
+      ["Refresh files", "Reload the tree from disk", "refresh", () => loadTree()],
+    ];
+  }
+  function folderMenu(path, event) {
+    pickFolder(path);
+    const anchor = "clientX" in event ? { x: event.clientX, y: event.clientY } : event;
+    popupMenu(anchor, "Folder actions", folderEntries(path, anchor));
   }
 
   // ── Import ───────────────────────────────────────────────────────────────
@@ -3554,25 +3810,24 @@
       true,
     );
   }
+  // The same actions as the toolbar and the keyboard (F2, Delete), on one menu.
   function fileActions(path = state.active, anchor = menuAnchor()) {
     const entries = [];
-    if (path)
+    if (path) {
+      entries.push(["Open", "Show it in the editor (Enter)", "file", () => openFile(path)]);
       for (const [action, label, description, iconName] of [
-        ["rename", "Rename", "Change the name in this folder", "edit"],
+        ["rename", "Rename", "Edit the name in place (F2)", "edit"],
         ["move", "Move to…", "Choose a destination folder", "folder"],
         ["duplicate", "Duplicate", "Make a separate copy of this file", "copy"],
-        ["trash", "Move to trash", "Recoverable from the confirmation toast", "trash"],
+        ["trash", "Move to trash", "Undo from the confirmation toast (Delete)", "trash"],
       ])
         entries.push([label, description, iconName, () => fileAction(action, path)]);
-    entries.push([
-      "New folder",
-      "Create a folder with inherited settings",
-      "folder",
-      () => newFolderDialog(),
-    ]);
-    popupMenu(anchor, "File actions", entries);
+    }
+    const folder = path ? dirOf(path) : targetFolder();
+    popupMenu(anchor, "File actions", [...entries, ...folderEntries(folder, anchor)]);
   }
   async function fileAction(action, path) {
+    if (action === "rename") return renameInline(path);
     const move = action === "move";
     const unavailable = () => state.buffers.has(path) &&
       (dirty(state.buffers.get(path)) || state.buffers.get(path).saving);
@@ -3632,23 +3887,21 @@
     walk(state.tree);
     const fileOperation = move ? "rename" : action;
     dialog(
-      fileOperation === "rename" ? (move ? "Move file" : "Rename file") : "Duplicate file",
-      fileOperation === "rename"
-        ? move
-          ? `<p>Choose a destination folder. Relative references may need updating after a move.</p><label for="file-folder">Destination folder</label><select class="input" id="file-folder">${folders.map((folder) => `<option value="${escape(folder)}" ${folder === parent ? "selected" : ""}>${escape(folder || "Workspace root")}</option>`).join("")}</select><label for="file-name">File name</label><input class="input" id="file-name" value="${escape(basename)}">`
-          : `<label for="file-name">New file name</label><input class="input" id="file-name" value="${escape(basename)}">`
+      move ? "Move file" : "Duplicate file",
+      move
+        ? `<p>Choose a destination folder. Relative references may need updating after a move.</p><label for="file-folder">Destination folder</label><select class="input" id="file-folder">${folders.map((folder) => `<option value="${escape(folder)}" ${folder === parent ? "selected" : ""}>${escape(folder || "Workspace root")}</option>`).join("")}</select><label for="file-name">File name</label><input class="input" id="file-name" value="${escape(basename)}">`
         : `<label for="file-destination">Copy name</label><input class="input" id="file-destination" value="${escape(path)}">`,
       [
         { label: "Cancel", run: (d) => d.close() },
         {
-          label: fileOperation === "rename" ? (move ? "Move file" : "Rename") : "Duplicate",
+          label: move ? "Move file" : "Duplicate",
           primary: true,
           run: async (d) => {
             let destination;
-            if (fileOperation === "rename") {
+            if (move) {
               const name = $("file-name").value.trim();
               if (!name || name.includes("/") || name === "." || name === "..") throw new Error("Enter a file name without folder separators");
-              const folder = move ? $("file-folder").value : parent;
+              const folder = $("file-folder").value;
               destination = [folder, name].filter(Boolean).join("/");
             } else destination = $("file-destination").value.trim();
             if (unavailable()) {
@@ -3668,6 +3921,62 @@
         },
       ],
     );
+  }
+  // Explorer keys. Bound to the tree element, so they act only while a tree row has
+  // focus and never while typing in the source or Write editor.
+  function treeRows() {
+    return [...$("md-doc-tree").querySelectorAll("button.tree-file, summary[data-folder]")].filter(
+      (row) => row.offsetParent !== null,
+    );
+  }
+  function treeKeydown(event) {
+    if (event.target.closest(".tree-inline")) return;
+    const row = event.target.closest("button.tree-file, summary[data-folder]");
+    if (!row) return;
+    const file = row.dataset.path;
+    const folder = row.dataset.folder;
+    const modifier = event.ctrlKey || event.metaKey || event.altKey;
+    const key = event.key;
+    const take = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (key === "F2" && !modifier && !event.shiftKey) {
+      take();
+      if (file) renameInline(file);
+      else toast("Folders cannot be renamed in the editor yet.", true);
+    } else if ((key === "Delete" && !modifier) || (key === "Backspace" && event.metaKey)) {
+      take();
+      if (!file) {
+        toast("Only files can be moved to trash.", true);
+        return;
+      }
+      const index = treeRows().indexOf(row);
+      fileAction("trash", file)
+        .then(() => {
+          if (state.files.some((entry) => entry.path === file)) return focusTreeRow(file);
+          const rows = treeRows();
+          rows[Math.min(index, rows.length - 1)]?.focus();
+        })
+        .catch((error) => toast(error.message, true));
+    } else if (key === "Enter" && !modifier && file) {
+      take();
+      openFile(file).catch((error) => toast(error.message, true));
+    } else if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
+      take();
+      const rect = row.getBoundingClientRect();
+      const anchor = { x: rect.left + 16, y: rect.bottom };
+      if (file) fileActions(file, anchor);
+      else folderMenu(folder, anchor);
+    } else if ((key === "ArrowDown" || key === "ArrowUp") && !modifier) {
+      take();
+      const rows = treeRows();
+      const next = rows[rows.indexOf(row) + (key === "ArrowDown" ? 1 : -1)];
+      next?.focus();
+    } else if ((key === "ArrowRight" || key === "ArrowLeft") && folder != null && !modifier) {
+      take();
+      row.parentElement.open = key === "ArrowRight";
+    }
   }
   function chartHost() {
     return {
@@ -4059,7 +4368,7 @@
   function help() {
     dialog(
       "Keyboard shortcuts",
-      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>Bold / italic (in the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Toggle sidebar (outside the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B</kbd></div><br><div class="property-row"><span>Toggle preview</span><span class="toolbar-space"></span><kbd>Ctrl Shift V</kbd></div><br><div class="property-row"><span>Focus next / previous panel</span><span class="toolbar-space"></span><kbd>F6 / Shift F6</kbd></div><br><div class="property-row"><span>Maximise or restore a panel</span><span class="toolbar-space"></span><kbd>Double-click its tab</kbd></div><br><div class="property-row"><span>Leave focus mode / close dialog</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Drag a panel's tab to dock it left, right or below another panel, or onto a tab strip to stack it. Change layout → Reset layout restores the original arrangement.</p><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
+      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>New document</span><span class="toolbar-space"></span><kbd>Ctrl N</kbd></div><br><div class="property-row"><span>Rename file (in the Files tree)</span><span class="toolbar-space"></span><kbd>F2</kbd></div><br><div class="property-row"><span>Move file to trash (in the Files tree)</span><span class="toolbar-space"></span><kbd>Delete</kbd></div><br><div class="property-row"><span>Open file (in the Files tree)</span><span class="toolbar-space"></span><kbd>Enter</kbd></div><br><div class="property-row"><span>Context menu (in the Files tree)</span><span class="toolbar-space"></span><kbd>Shift F10</kbd></div><br><div class="property-row"><span>Bold / italic (in the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Toggle sidebar (outside the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B</kbd></div><br><div class="property-row"><span>Toggle preview</span><span class="toolbar-space"></span><kbd>Ctrl Shift V</kbd></div><br><div class="property-row"><span>Focus next / previous panel</span><span class="toolbar-space"></span><kbd>F6 / Shift F6</kbd></div><br><div class="property-row"><span>Maximise or restore a panel</span><span class="toolbar-space"></span><kbd>Double-click its tab</kbd></div><br><div class="property-row"><span>Close dialog / cancel a name / leave focus mode</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Drag a panel's tab to dock it left, right or below another panel, or onto a tab strip to stack it. Change layout → Reset layout restores the original arrangement.</p><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
       [{ label: "Got it", primary: true, run: (d) => d.close() }],
     );
   }
@@ -4077,6 +4386,7 @@
     export: exportMenu,
     "export-workspace": exportWorkspace,
     new: () => newDocumentMenu(),
+    "new-folder": () => newFolderInline(),
     import: () => chooseImportFiles((files) => importFiles(files)),
     "import-insert": () => chooseImportFiles(importIntoDocument),
     "file-actions": () => fileActions(),
@@ -4225,6 +4535,7 @@
         : "Files · type > for commands";
     const commandList = [
       ["Create document", "new", "Ctrl N"],
+      ["New folder", "new-folder", ""],
       ["Import documents", "import", ""],
       ["Import into this document", "import-insert", ""],
       ["Export document", "export", ""],
@@ -5060,22 +5371,26 @@
       }
     });
     $("md-doc-save-btn").onclick = () => save();
+    // Dialog close rules (every dialog() and confirmDialog() shares #form-dialog):
+    // Escape, Cancel, the close button or a completed action close it; a click
+    // outside never does, so nothing typed is lost. Only quick open (a picker,
+    // not a dialog) dismisses on an outside click, as VS Code's does.
     $("dialog-close").onclick = () => $("form-dialog").close();
     $("dialog-form").onsubmit = (event) => event.preventDefault();
-    for (const id of ["command-dialog", "form-dialog"])
-      $(id).addEventListener("click", (event) => {
-        if (event.target === $(id)) {
-          const rect = $(id).getBoundingClientRect();
-          if (
-            event.clientX < rect.left ||
-            event.clientX > rect.right ||
-            event.clientY < rect.top ||
-            event.clientY > rect.bottom
-          )
-            $(id).close();
-        }
-      });
+    $("command-dialog").addEventListener("click", (event) => {
+      const node = $("command-dialog");
+      if (event.target !== node) return;
+      const rect = node.getBoundingClientRect();
+      if (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      )
+        node.close();
+    });
     $("file-filter").oninput = renderTree;
+    $("md-doc-tree").addEventListener("keydown", treeKeydown);
     $("auto-preview").onchange = () => {
       state.auto = $("auto-preview").checked;
       store("auto", state.auto);
@@ -5177,6 +5492,15 @@
           event.preventDefault();
           event.stopPropagation();
           actions["toggle-preview"]();
+          return;
+        }
+        // Ctrl/Cmd+N as in VS Code; Ctrl/Cmd+Alt+N where the browser keeps Ctrl+N.
+        if ((pressed === "n" || event.code === "KeyN") && !event.shiftKey) {
+          if ($("form-dialog").open || $("command-dialog").open || state.inlineEdit) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const button = document.querySelector('#sidebar [data-action="new"]');
+          newDocumentMenu(button?.offsetParent ? button : menuAnchor());
           return;
         }
         if (["p", "k", "s"].includes(event.key.toLowerCase())) {
