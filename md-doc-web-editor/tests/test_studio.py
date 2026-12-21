@@ -47,6 +47,25 @@ def wait_job(client, job):
     return job
 
 
+def test_change_signature_never_repeats_after_a_file_comes_and_goes(project):
+    # The editor stores the signature it read before reloading the tree. If the tree
+    # reload already saw a new file, deleting that file must still change the signature,
+    # or the tree keeps listing a file that no longer exists (#130, #131).
+    with TestClient(create_app(project)) as client:
+        signature = lambda: client.get("/api/changes").json()["signature"]  # noqa: E731
+        before = signature()
+        assert signature() == before, "an idle workspace keeps its signature"
+        time.sleep(0.05)
+        (project / "broken.md").write_text("# Broken\n")
+        assert signature() != before
+        (project / "broken.md").unlink()
+        assert signature() != before, "create-then-delete must not restore the old signature"
+        settled = signature()
+        time.sleep(0.05)
+        (project / "empty-folder").mkdir()
+        assert signature() != settled, "a new empty folder is a change too"
+
+
 def test_composed_outline_uses_unsaved_context_nested_templates_and_source_locations(project):
     source = (
         "---\ncover_page: true\n---\n# {{ product }} report\n\n"
@@ -266,6 +285,46 @@ def test_recoverable_trash_and_file_search(project):
         assert (project / "doc.md").read_text() == original
 
 
+def test_new_folder_is_empty_and_settings_are_explicit(project):
+    with TestClient(create_app(project)) as client:
+        created = client.post("/api/files/action", json={"action": "folder", "path": "clients"})
+        assert created.status_code == 200
+        assert (project / "clients").is_dir()
+        assert list((project / "clients").iterdir()) == []
+        tree = client.get("/api/tree").json()["tree"]
+        folder = next(node for node in tree if node["path"] == "clients")
+        assert folder["type"] == "dir" and folder["children"] == []
+        again = client.post("/api/files/action", json={"action": "folder", "path": "clients"})
+        assert again.status_code == 409
+        orphan = client.post("/api/files/action", json={"action": "folder", "path": "no/such"})
+        assert orphan.status_code == 400
+        # "Add folder settings" is a separate, explicit file creation.
+        settings = client.post(
+            "/api/files/action",
+            json={"action": "new", "path": "clients/_meta.yml", "content": "# Settings\n"},
+        )
+        assert settings.status_code == 200
+        assert (project / "clients/_meta.yml").read_text() == "# Settings\n"
+
+
+def test_rename_keeps_content_and_refuses_taken_names(project):
+    with TestClient(create_app(project)) as client:
+        original = (project / "doc.md").read_text()
+        (project / "other.md").write_text("# Other\n")
+        taken = client.post(
+            "/api/files/action",
+            json={"action": "rename", "path": "doc.md", "destination": "other.md"},
+        )
+        assert taken.status_code == 409
+        renamed = client.post(
+            "/api/files/action",
+            json={"action": "rename", "path": "doc.md", "destination": "report.txt"},
+        )
+        assert renamed.json() == {"ok": True, "path": "report.txt"}
+        assert (project / "report.txt").read_text() == original
+        assert not (project / "doc.md").exists()
+
+
 def test_asset_upload_validation_and_collision(project):
     import base64
     from PIL import Image
@@ -467,3 +526,58 @@ def test_inline_template_resolution_uses_cascade_and_authoring_boundary(project)
             ).status_code
             == 404
         )
+
+
+def _dated_repo(tmp_path):
+    import os
+    import shutil
+
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    root = tmp_path / "dated"
+    workspace = root / "documents"
+    workspace.mkdir(parents=True)
+    (root / "_meta.yml").write_text("client: Acme\n")
+    (workspace / "doc.md").write_text("---\ncover_page: true\n---\n# Report for {{ client }}\n")
+    env = {**os.environ, "GIT_AUTHOR_DATE": "2026-03-01T12:00:00+00:00"}
+    env["GIT_COMMITTER_DATE"] = env["GIT_AUTHOR_DATE"]
+    for args in (
+        ["init", "-q"],
+        ["config", "user.name", "Studio Test"],
+        ["config", "user.email", "studio@example.com"],
+        ["config", "commit.gpgsign", "false"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "initial"],
+    ):
+        subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    return workspace
+
+
+def test_snapshot_builds_use_the_real_document_date(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    workspace = _dated_repo(tmp_path)
+    with TestClient(create_app(workspace)) as client:
+        response = client.post("/api/preview/jobs", json={"path": "doc.md"})
+        assert response.status_code == 202, response.text
+        job = wait_job(client, response.json())
+        assert job["state"] == "succeeded", job
+        artifact = client.get(job["artifact"]["url"])
+        with pdfplumber.open(io.BytesIO(artifact.content)) as pdf:
+            text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+    assert "1 March 2026" in text
+
+
+def test_unsaved_input_buffers_date_the_snapshot_today(tmp_path, monkeypatch):
+    import datetime
+
+    from md_doc_web_editor.studio import source_document_date
+
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    workspace = _dated_repo(tmp_path)
+    assert source_document_date(workspace, "doc.md", {}) == "2026-03-01"
+    saved = (workspace / "doc.md").read_text()
+    assert source_document_date(workspace, "doc.md", {"doc.md": saved}) == "2026-03-01"
+    today = datetime.date.today().isoformat()
+    assert source_document_date(workspace, "doc.md", {"doc.md": saved + "\nMore.\n"}) == today
+    edited_meta = {"project:_meta.yml": "client: Globex\n"}
+    assert source_document_date(workspace, "doc.md", edited_meta) == today

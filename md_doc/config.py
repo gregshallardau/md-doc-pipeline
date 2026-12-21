@@ -291,3 +291,21 @@ def get_output_formats(config: dict[str, Any]) -> list[str]:
 def should_sync_md(config: dict[str, Any]) -> bool:
     """Return True if .md source files should be included in sync output."""
     return bool(config.get("include_md_in_share", False))
+
+
+def document_date(
+    doc_path: Path | None,
+    config: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    trace: Any = None,
+) -> Any:
+    """The date every builder shows for *doc_path*: a :class:`DocumentDate`.
+
+    An explicit ``date`` wins, then ``SOURCE_DATE_EPOCH``, then the latest
+    change across the document's content inputs (its body, the templates it
+    includes and the config keys it reads). See :mod:`md_doc.document_date`.
+    """
+    from .document_date import resolve
+
+    return resolve(doc_path, config, repo_root=repo_root, trace=trace)

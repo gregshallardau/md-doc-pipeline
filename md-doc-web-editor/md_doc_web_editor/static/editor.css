@@ -2103,7 +2103,7 @@ kbd {
   overflow: auto;
 }
 .shared-error {
-  color: var(--danger, #c0392b);
+  color: var(--danger);
   font-size: 11px;
 }
 .shared-review {
@@ -2457,4 +2457,46 @@ kbd {
 .problem-location {
   color: var(--muted);
   white-space: nowrap;
+}
+/* Inline create and rename rows in the file tree (as in VS Code's Explorer). */
+.tree-inline {
+  padding: 2px 4px;
+}
+.tree-inline-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+}
+.tree-inline-line .icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.tree-inline-input.input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.tree-inline-input[aria-invalid="true"] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+.tree-inline-message {
+  margin: 2px 0 2px 22px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+#md-doc-tree button.tree-file:focus-visible,
+#md-doc-tree summary[data-folder]:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }

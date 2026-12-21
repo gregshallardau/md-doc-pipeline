@@ -122,6 +122,33 @@ own window (for a second monitor) until you close it.
 **Ctrl/⌘+Shift+V** toggles the preview and **F6** moves focus to the next panel. The
 [editor guide](../md-doc-web-editor/README.md#panels) has the details.
 
+The Files panel behaves like VS Code's Explorer. New documents and folders are named in the
+tree itself: a name field appears, **Enter** creates, **Escape** cancels. A new folder is
+empty; right-click it → **Add folder settings** to create its `_meta.yml`. Rename edits the
+name in place with only the part before the extension selected, and asks before you change
+an extension. Right-click any file or folder for the same actions as the toolbar. Dialogs
+close on **Escape**, **Cancel** or a finished action, never on a click outside them, so
+nothing you typed is lost.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl/⌘+P | Quick open a file |
+| Ctrl/⌘+K, Ctrl/⌘+Shift+P or F1 | Commands |
+| Ctrl/⌘+S | Save |
+| Ctrl/⌘+N | New document: choose a kind, then name it in the tree (Ctrl/⌘+Alt+N where the browser keeps Ctrl+N) |
+| F2 *(Files tree)* | Rename the focused file in place |
+| Delete *(Files tree)*, ⌘+Backspace on macOS | Move the focused file to the trash; **Undo** in the toast restores it |
+| Enter *(Files tree)* | Open the focused file in the editor |
+| Shift+F10 or the Menu key *(Files tree)* | Context menu for the focused file or folder |
+| ↑ ↓ / ← → *(Files tree)* | Move between rows / collapse and expand a folder |
+| Ctrl/⌘+B | Toggle the sidebar (Bold inside the text editor) |
+| Ctrl/⌘+Shift+V | Toggle the preview |
+| F6 / Shift+F6 | Focus the next / previous panel |
+| Escape | Close a dialog or cancel an inline name |
+
+The *(Files tree)* keys act only while a row in the tree has focus (a click on a file keeps
+focus there), never while you type in the editor. Use ⌘ instead of Ctrl on macOS.
+
 The editor keeps file history, the trash and your layout in a per-user database outside the
 workspace (see [editor-state](#commands-editor-state)); the workspace holds only your documents.
 
@@ -5123,7 +5150,7 @@ pdf_bookmarks: false      # no outline at all
 ### Metadata, standards and accessibility
 
 The PDF carries the document's `title`, `author`, `description` (Subject), `keywords` (falling
-back to `tags`), a creation date and the generator. With `pdf_custom_metadata` (on by default)
+back to `tags`), a creation date (the document's [date](#configuration-default-date)) and the generator. With `pdf_custom_metadata` (on by default)
 `version`, `status`, `product` and `document_type` are written as custom properties too. Word
 output receives the same Subject and Keywords.
 
@@ -5396,7 +5423,7 @@ outputs: [pdf]
 |-----|------|---------|-------------|
 | `title` | string | First H1 in document | Document title. Used on cover page and in metadata. |
 | `author` | string | `"Document Producer"` | Author name. Shown on cover page and page footer. |
-| `date` | string | Today's date | Date string for cover page (free-form, e.g. `"April 2026"`). |
+| `date` | string | When the content last changed ([default date](#configuration-default-date)) | Date string for the cover page and running date (free-form, e.g. `"April 2026"`). |
 | `outputs` | list | `[pdf]` | Output formats to generate. Values: `pdf`, `docx`, `dotx`, `pptx`. |
 | `output_filename` | string | `<source name>` | Override the output file name for every format. Jinja2 variables are allowed (`"{{ product }}-proposal"`); the extension is added automatically. |
 | `output_dir` | string | *(alongside source)* | Directory to write built outputs into. Set at any `_meta.yml` level — cascades down, overridden by deeper levels or document frontmatter. CLI `--output` always takes precedence. Supports `~` expansion. |
@@ -5407,6 +5434,36 @@ outputs: [pdf]
 | `slide_split` | string | `"h2"` | Slide boundaries for `pptx` output: `"h2"` (each H2 → a slide), `"h1"` (only H1s), or `"marker"` (only `<!-- slide -->`). |
 | `slide_size` | string | `"16:9"` | Slide aspect for `pptx`: `"16:9"` or `"4:3"`. Quote it so YAML doesn't read `16:9` as a number. |
 | `pptx_template` | string | *(built-in)* | Path to a `.pptx`/`.potx` used as the base for `pptx` output (brand master slides/layouts). Resolved doc dir → ancestors → repo root. |
+
+<a id="configuration-default-date"></a>
+
+#### Default date
+
+Without a `date`, a document is dated by when its **content** last changed, not by the day you
+build it, so rebuilding an unchanged document keeps its date. PDF and Word (cover, running date,
+PDF metadata creation date) use one rule, in this order:
+
+1. An explicit `date` in frontmatter or any `_meta.yml` always wins, shown as written.
+2. `SOURCE_DATE_EPOCH` (seconds since 1970, UTC), if set, for reproducible builds.
+3. Otherwise, the latest change across the document's content inputs:
+   - the document's body (frontmatter excluded; its keys count as below);
+   - every template fragment it actually includes or imports, including fragments those
+     include, so changing a shared template re-dates every document that uses it;
+   - each config key the content actually reads (`{{ client_name }}`, names used in
+     `output_filename`, and keys those values reference). A key counts from the day its
+     *resolved* value changed: moving a key to another `_meta.yml` level with the same value
+     does not re-date anything, and keys the content never reads (cover options, colours,
+     `outputs`) never do.
+
+   For each input, an uncommitted change means today; otherwise the date of the last git commit
+   that changed it; an untracked file, or a folder outside git, uses the file's modification
+   time. Themes and `[[fields]]` never count.
+
+The date is displayed as `20 December 2026`. In a shallow clone (CI with `fetch-depth: 1`)
+inputs whose history stops at the clone boundary fall back to their modification time; use
+`fetch-depth: 0` or set `date` / `SOURCE_DATE_EPOCH` for stable dates there. Slide decks show a
+date on the title slide only when `date` is set. Editor previews are dated from the real
+project, so they match a build; unsaved edits to the document or its inputs date them today.
 
 **Slides (`pptx`):** the first `# H1` (or `title`) becomes a title slide, later `# H1`s become section slides, and each `## H2` a content slide. Use `<!-- slide -->` to force a break and `<!-- notes: … -->` to add speaker notes. Mermaid diagrams embed as images (needs the `[mermaid]` extra / `cairosvg`).
 
@@ -6242,7 +6299,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 |-----|------|---------|-------------|
 | `title` | string | first H1 | Document title (cover page, metadata). |
 | `author` | string | `"Document Producer"` | Author name for the cover and footer. |
-| `date` | string | today | Date shown on the cover and as the running date. |
+| `date` | string | last content change | Date shown on the cover and as the running date. Unset: when the content last changed (git, else file times; `SOURCE_DATE_EPOCH` overrides). See [Default date](#configuration-default-date). |
 | `product` | string | — | Free metadata; available as `{{ product }}`. |
 | `document_type` | string | — | Informational label used in the document register. |
 | `version` | string | — | Free metadata; available as `{{ version }}`. |
@@ -7047,8 +7104,9 @@ To put the converted text into the document you are editing instead, use the com
 **Where it goes:** new documents land in the folder you last clicked in the file tree (it is
 highlighted), or in the open document's folder if you opened a file more recently. The same
 folder is used by the **+** button (a menu of report, fillable form, slide deck and blank
-document; it creates `untitled.md`, or the next free name, and opens it) and the folder
-right-click menu (**New … here**).
+document; a name field then appears in the tree with `untitled.md`, or the next free name,
+and **Enter** creates and opens it) and the folder right-click menu (**New document…**,
+**New folder**).
 
 **Name clashes:** a file name that is already taken gets the next free one (`client-letter-2.md`)
 and the toast says so. Nothing is overwritten.

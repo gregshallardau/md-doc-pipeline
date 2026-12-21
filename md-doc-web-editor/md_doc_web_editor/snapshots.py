@@ -72,14 +72,20 @@ def author_path(workspace: Path, relative: str) -> Path:
     return path
 
 
-def project_files(root: Path):
-    """Follow project-local links while bounding traversal and excluding hidden inputs."""
+def project_files(root: Path, directories: bool = False):
+    """Follow project-local links while bounding traversal and excluding hidden inputs.
+
+    With ``directories``, each folder walked (the root included) is yielded before its
+    contents, so callers can watch folder modification times as well as files.
+    """
     root = root.resolve()
 
     def walk(directory, ancestors):
         resolved = directory.resolve()
         if not resolved.is_relative_to(root) or resolved in ancestors:
             return
+        if directories:
+            yield directory
         for path in sorted(directory.iterdir()):
             if path.name.startswith(".") or path.name in EXCLUDED:
                 continue

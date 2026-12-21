@@ -265,6 +265,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   label is placed by scoring spots on and beside its own line against all nodes, all other lines
   and all other labels, so a label no longer sits on a neighbour's trunk or runs off the edge of
   the drawing.
+
+- **The default document date is when the content last changed, not today.** Without a `date`,
+  PDF and Word (cover, running date, PDF metadata) now use the latest change across the
+  document's body, the templates it includes and the config keys it reads: an uncommitted
+  change is today, a committed one its commit date, an untracked file (or no git) its
+  modification time. `SOURCE_DATE_EPOCH` still overrides; themes and `[[fields]]` never count.
+  Editor previews use the real project's date. (#95)
 - **A numbered list after a bullet list stays numbered.** Markdown joined a numbered list
   written straight after a bullet list (or the reverse) onto the first list, so it rendered
   as bullets. A change of marker type at the same indentation now starts a new list in PDF,
