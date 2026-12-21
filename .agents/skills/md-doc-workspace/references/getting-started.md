@@ -48,6 +48,9 @@ again, include `--group editor` to retain the editor. Activation is optional. Fo
 `.venv\Scripts\activate.bat` (Command Prompt), then run
 `md-doc-edit`. See the [editor guide](../../../../md-doc-web-editor/README.md) for details.
 
+The editor keeps file history, the trash and your layout in a per-user database outside the
+workspace (see [editor-state](commands.md#commands-editor-state)); the workspace holds only your documents.
+
 
 ---
 

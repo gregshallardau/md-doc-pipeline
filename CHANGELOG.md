@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Editor state moves out of workspaces into a per-user SQLite database.** The browser editor's
+  revision history, trash, hidden shared-content matches and UI preferences now live in
+  `editor-state.sqlite3` in the user data folder (WAL mode; revisions stored once, compressed,
+  with 7-day/daily/weekly retention; trash purged after 30 days). Preview scratch files go to the
+  user cache folder. Workspaces hold only content. New `md-doc editor-state` command
+  (`info`, `prune`, `history`, `migrate`); `md-doc doctor` shows the database location and size.
+  The editor gains *File history* and *Trash* commands. Old `.editor-history/`, `.editor-trash/`
+  and `.editor-ignored-matches.json` are imported and verified on first open and deleted only
+  when you agree; for one release they are still read as a fallback.
+
 - **Golden-output tests.** `tests/test_golden.py` builds reference documents (cover, header and
   section bars, tables, lists, callouts, footnotes, Mermaid, charts, maths, forms, review
   markup, breaks, a client override theme) to PDF and DOCX and compares them with approved

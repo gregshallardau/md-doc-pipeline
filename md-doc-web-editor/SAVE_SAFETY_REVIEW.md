@@ -23,10 +23,12 @@ they do not prove which risk caused that incident.
 
 Recovery paths and their limits:
 
-- **Saved source history:** `.editor-history/<filename>/<sha256>.txt` under each
-  edited file's parent. Exact UTF-8 contents and line endings; deduplicated by
-  content. History is excluded from preview scans, file tree and editor Git
-  status. External Git needs an ignore rule. No automatic pruning.
+- **Saved source history:** revisions in the per-user editor state database
+  (SQLite, WAL mode; `md-doc doctor` shows the location), never in the
+  workspace. Exact contents and line endings; deduplicated by content and
+  compressed. Retention keeps everything for 7 days, then daily to 30 days,
+  then weekly; a file's newest revision is always kept. A failure to record a
+  revision blocks the save.
 - **Automatic drafts:** the existing workspace-scoped local-storage entry still
   restores unsaved buffers. Multiple tabs can still compete over this entry;
   journals provide independent manual recovery, not automatic merging.
@@ -37,8 +39,9 @@ Recovery paths and their limits:
 - **Preview snapshots and caches:** isolated rendering inputs, never written
   back as source; intentionally deleted after jobs, expiry or shutdown. They
   cannot be treated as durable backups.
-- **Trash:** file actions move deleted files into `.editor-trash` and support
-  explicit restoration; ordinary saves do not go through trash.
+- **Trash:** file actions move deleted files into the database trash (purged
+  after 30 days) and support explicit restoration; ordinary saves do not go
+  through trash.
 - **External editor:** VS Code changes are observed by polling and checked at
   save. Its unsaved buffers are outside this application's control. Server
   locks coordinate writes within an app instance, not VS Code or another

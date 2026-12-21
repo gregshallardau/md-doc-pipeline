@@ -12,7 +12,8 @@ Builds every document under `ROOT` (default: the current directory) to the forma
 `outputs` config. A pre-flight lint runs first; lint errors abort the build.
 
 Build, lint and `register` never look inside hidden folders (any folder below `ROOT` whose name
-starts with `.`, such as the web editor's `.editor-history/` and `.editor-trash/`) or tooling
+starts with `.`, such as the `.editor-history/` and `.editor-trash/` folders older web editors
+wrote) or tooling
 folders (`node_modules`, `venv`, `build`, `dist`, `__pycache__`, `site-packages`). Files named
 `_*.md`, `README.md`, `AGENTS.md` and similar, and anything under `templates/` or `themes/`, are
 not built as documents.

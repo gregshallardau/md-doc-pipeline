@@ -113,7 +113,7 @@ External file changes are checked every second while the tab is visible, and whe
 
 ## Shared content
 
-The **Shared content** panel (layers icon in the left rail, or *Find repeated text* in the command bar) finds text that appears word for word in several documents, such as a company blurb or legal wording, and moves it into one shared template. Scan the whole workspace or the open document's folder; *Sensitivity* sets the minimum number of documents and characters. Text that already matches a fragment in a `templates/` folder (reachable from that document) is listed first under *Matches an existing template* and can be swapped for an include of it, even when it appears in only one document. Each result shows a preview; *Hide* moves a match to the *Hidden* list at the bottom of the panel so it stops coming back (it is remembered in `.editor-ignored-matches.json` in the workspace root, and *Restore* brings it back). *Review and extract…* lets you name the template, choose where it is saved (by default the closest folder the selected documents share, or any parent folder up to the workspace root, since includes only resolve from there), see the full text, and choose which documents to change (documents with unsaved edits are disabled until saved). Each chosen copy becomes `{% include "name.md" %}`. Every document is rendered before and after, and nothing is written if any output would change. Previous versions are kept in `.editor-history`, and open tabs reload automatically. It is the editor front end of `md-doc refactor`; only identical text matches, so make a varying name or date a `{{ variable }}` first.
+The **Shared content** panel (layers icon in the left rail, or *Find repeated text* in the command bar) finds text that appears word for word in several documents, such as a company blurb or legal wording, and moves it into one shared template. Scan the whole workspace or the open document's folder; *Sensitivity* sets the minimum number of documents and characters. Text that already matches a fragment in a `templates/` folder (reachable from that document) is listed first under *Matches an existing template* and can be swapped for an include of it, even when it appears in only one document. Each result shows a preview; *Hide* moves a match to the *Hidden* list at the bottom of the panel so it stops coming back (it is remembered in your per-user editor database, not in the workspace, and *Restore* brings it back). *Review and extract…* lets you name the template, choose where it is saved (by default the closest folder the selected documents share, or any parent folder up to the workspace root, since includes only resolve from there), see the full text, and choose which documents to change (documents with unsaved edits are disabled until saved). Each chosen copy becomes `{% include "name.md" %}`. Every document is rendered before and after, and nothing is written if any output would change. Previous versions are kept in the file history (*File history* in the command bar), and open tabs reload automatically. It is the editor front end of `md-doc refactor`; only identical text matches, so make a varying name or date a `{{ variable }}` first.
 
 ## Source control
 
@@ -200,18 +200,30 @@ save completed are ignored and retried. Review dialogs refuse to replace a draft
 that changed after the comparison opened.
 
 Before each accepted save, the editor preserves both the current disk content
-and the submitted content under `.editor-history/<filename>/<sha256>.txt` in the
-source file's parent directory (including inherited template/theme directories).
-These are exact UTF-8 recovery copies, including original line endings, and
-survive server restarts and preview cleanup. If a recovery copy cannot be
-written, the source is not replaced. To recover, copy the chosen `.txt` content
-to a **new file**, compare it with the current document, then restore deliberately.
-History is hidden from the file tree, preview snapshots and editor Git status.
-External Git tools can still add it: add `**/.editor-history/` to your project's
-Git ignore rules. Copies are deduplicated by content and are not automatically
-pruned; their disk usage grows with saved versions. They are created by this
-version onward and cannot recover earlier losses. They only capture external
-edits present at an editor save, not every VS Code keystroke.
+and the submitted content as revisions in its per-user state database
+(`md-doc doctor` shows where; see `md-doc editor-state` in the
+[handbook](../docs/handbook.md#commands-editor-state)). Nothing is written into the
+workspace. These are exact recovery copies, including original line endings,
+stored once per distinct content (compressed), and survive server restarts and
+preview cleanup. If a revision cannot be recorded, the source is not replaced.
+*File history* in the command bar lists a file's revisions, shows one beside the
+current text and can restore it as an unsaved change; without the editor,
+`md-doc editor-state history FILE --revision HASH` prints one. Renaming a file in
+the editor moves its history with it. Revisions are kept for 7 days, then one per
+day up to 30 days, then one per week (the newest is always kept). They only
+capture external edits present at an editor save, not every VS Code keystroke.
+
+Deleted files go to the editor's **Trash** (command bar), also in the database,
+and are purged after 30 days. UI preferences (preview delay, layout, recent
+choices) are stored there per workspace, so they follow you between browsers;
+unsaved drafts and recovery journals stay in the browser. Losing the database
+loses only this convenience data, never a document.
+
+Older editors kept `.editor-history/`, `.editor-trash/` and
+`.editor-ignored-matches.json` inside the workspace. The editor imports them
+when it opens the workspace, verifies the copy, and then offers to delete the
+old files; it never deletes them without asking. Until you do, they are still
+read as a fallback and stay hidden from the file tree, previews and Git actions.
 
 The browser also keeps an independent last-draft recovery journal for each page
 session, in addition to automatic draft restoration. Saving, discarding,
