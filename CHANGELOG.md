@@ -17,6 +17,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `.editor-ignored-matches.json` are imported and verified on first open and deleted only
   when you agree; for one release they are still read as a fallback.
 
+- **Plugin architecture, phase 1** (#101). A versioned plugin API, `md_doc.api`
+  (`API_VERSION = 1`): rendering to HTML, theme and diagram colours, text measurement, asset
+  resolution, config access and lint. A registry, `md_doc.plugins`, finds plugins through the
+  `md_doc.plugins` entry-point group on first use; plugins can render fenced blocks in every
+  format, add config keys (with a `replace` or `append` cascade) and add lint rules. Mermaid
+  and charts now go through it as built-in plugins, with unchanged output. A fence whose plugin
+  is missing stays a code block and `md-doc lint` names the plugin to install;
+  `md-doc doctor` lists plugins; `MD_DOC_PLUGINS_DISABLE` switches them off. The repository is
+  a uv workspace, with `plugins/swatches` (```` ```swatches ```` colour strips, `swatch_size`,
+  `swatch_brand`) as the example plugin, installed by `uv sync`. The released wheel stays core
+  only. The diagram theme, design tokens and text measurement moved from `md_doc/mermaid.py`
+  to the core module `md_doc/diagram_theme.py` (the old names still import from
+  `md_doc.mermaid`). See [handbook › Plugins](docs/handbook.md#plugins).
+
 - **Golden-output tests.** `tests/test_golden.py` builds reference documents (cover, header and
   section bars, tables, lists, callouts, footnotes, Mermaid, charts, maths, forms, review
   markup, breaks, a client override theme) to PDF and DOCX and compares them with approved

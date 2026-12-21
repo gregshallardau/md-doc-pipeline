@@ -1,0 +1,24 @@
+# Plugins
+
+Everything optional lives here. The core (`md_doc/` at the repo root) is the md-doc CLI and
+pipeline. It must stay lean and **never imports from `plugins/`**. Plugins depend on the core,
+never the other way round, and import only `md_doc.api`.
+
+How to install, use and write plugins: [handbook › Plugins](../docs/handbook.md#plugins). The
+design, hook points and migration plan are in [ARCHITECTURE.md](ARCHITECTURE.md). Tracking
+issues: #100 (golden-output tests, first), #101 (phase 1), #102 (guided setup), #96 (docs site),
+under the umbrella #94.
+
+| Plugin | Status | Kind |
+|--------|--------|------|
+| [`swatches/`](swatches/README.md) | Available (example) | Python, uv workspace member: ```` ```swatches ```` colour strips |
+| [`mcp/`](mcp/README.md) | Planned | MCP server wrapping the CLI |
+| [`vscode/`](vscode/README.md) | Planned | VS Code extension |
+
+Python plugins are uv workspace members listed explicitly in the root `pyproject.toml`
+(`[tool.uv.workspace] members`) and share its single `uv.lock`. Non-Python plugins (Neovim,
+VS Code) are not members.
+
+Planned moves into this folder: Mermaid (after #85), charts, BPMN, the PowerPoint builder, the
+LLM integration (`feature/llm-integration`), the web editor, the Neovim plugin and possibly the
+sync backends.

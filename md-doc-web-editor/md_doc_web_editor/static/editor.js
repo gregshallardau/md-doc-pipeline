@@ -24,6 +24,7 @@
     git: "M6 3v12a4 4 0 0 0 4 4h6 M18 5v9 M6 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M18 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M18 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
     external: "M14 3h7v7 M21 3l-9 9 M10 3H3v18h18v-7",
     maximize: "M8 3H3v5 M16 3h5v5 M3 16v5h5 M21 16v5h-5",
+    minimize: "M3 8h5V3 M21 8h-5V3 M3 16h5v5 M21 16h-5v5",
     settings:
       "M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
     "file-plus": "M14 3H5v18h14V8Z M14 3v5h5 M12 12v6 M9 15h6",
@@ -105,9 +106,7 @@
     inlineTemplate: null,
     nav: "files",
     layout: "split",
-    navWidth: 240,
-    editRatio: 0.5,
-    horizontalRatio: 0.5,
+    panels: null,
     mode: "source",
     appearance: "system",
     connected: true,
@@ -134,12 +133,15 @@
   function key(name) {
     return `md-doc-studio:${state.workspace?.workspace || "pending"}:${name}`;
   }
-  // UI state (layout, open tabs, preferences) lives in the editor's per-user
+  // UI state (panel layout, open tabs, preferences) lives in the editor's per-user
   // database via GET/PUT /api/ui-state, so it follows the user, not the browser.
+  // This is the only UI-state store: everything that remembers how the studio
+  // looks goes through loadUiState/saveUiState. The server scopes values to the
+  // served workspace, so keys are bare names ("layout", "previewDelay").
   // loadUiState/saveUiState keep localStorage's synchronous shape: values are
   // preloaded once (preloadUiState) and writes are batched. Unsaved drafts and
   // recovery journals stay in this browser's localStorage.
-  const uiState = { values: null, pending: {}, timer: null };
+  const uiState = { values: null, pending: {}, sending: false, timer: null, unloading: false };
   const browserOnly = (name) => name === "drafts" || name.startsWith("recovery:");
   async function preloadUiState() {
     try {
@@ -148,12 +150,23 @@
       uiState.values = null; // the server is unavailable: keep using localStorage
     }
   }
+  // Where this browser kept a value before UI state moved to the server. The dockable
+  // panels (#91) first stored their layout under "md-doc-studio:ui:layout:<workspace path>".
+  function legacyKeys(name) {
+    const keys = [key(name)];
+    if (name === "layout")
+      keys.push(`md-doc-studio:ui:layout:${state.workspace?.workspace || "pending"}`);
+    return keys;
+  }
   function loadUiState(name, fallback = null) {
     if (uiState.values && name in uiState.values) return uiState.values[name] ?? fallback;
     let value = null;
-    try {
-      value = JSON.parse(localStorage.getItem(key(name)));
-    } catch {}
+    for (const legacy of legacyKeys(name)) {
+      try {
+        value = JSON.parse(localStorage.getItem(legacy));
+      } catch {}
+      if (value !== null && value !== undefined) break;
+    }
     // Preferences saved in this browser before they moved to the server.
     if (uiState.values && value !== null && value !== undefined) saveUiState(name, value);
     return value ?? fallback;
@@ -164,23 +177,48 @@
     uiState.values[name] = value;
     uiState.pending[name] = value;
     clearTimeout(uiState.timer);
-    uiState.timer = setTimeout(flushUiState, 400);
+    // A write made while the page unloads goes out at once; a timer would never fire.
+    if (uiState.unloading) flushUiState(true);
+    else uiState.timer = setTimeout(flushUiState, 400);
   }
-  function flushUiState(keepalive = false) {
+  function flushUiState(unloading = false) {
     clearTimeout(uiState.timer);
+    uiState.timer = null;
+    // One write at a time, so an older value cannot land after a newer one.
+    if (uiState.sending && !unloading) {
+      uiState.timer = setTimeout(flushUiState, 100);
+      return;
+    }
     const values = uiState.pending;
     uiState.pending = {};
     if (!Object.keys(values).length) return;
+    const body = JSON.stringify({ values });
+    uiState.sending = true;
     fetch(workspaceUrl("/api/ui-state"), {
       method: "PUT",
-      keepalive,
+      // keepalive lets a write outlive a reload; browsers cap such bodies at 64 KiB.
+      keepalive: body.length < 60000,
       headers: { "Content-Type": "application/json", "X-Editor-Token": state.session || "" },
-      body: JSON.stringify({ values }),
-    }).catch(() => {
-      for (const [name, value] of Object.entries(values)) writeLocal(name, value);
-    });
+      body,
+    })
+      .catch(() => {
+        // Navigation cancels a large (non-keepalive) write; nothing more can be done then.
+        if (uiState.unloading) return;
+        for (const [name, value] of Object.entries(values)) writeLocal(name, value);
+      })
+      .finally(() => {
+        uiState.sending = false;
+      });
   }
-  addEventListener("pagehide", () => flushUiState(true));
+  addEventListener("pagehide", () => {
+    // The panel layout's debounced save joins this last write instead of racing it.
+    state.panels?.flush?.();
+    uiState.unloading = true;
+    flushUiState(true);
+  });
+  addEventListener("pageshow", () => {
+    uiState.unloading = false;
+  });
   function readStorage(name, fallback) {
     if (!browserOnly(name)) return loadUiState(name, fallback);
     try {
@@ -1396,7 +1434,6 @@
     renderOutline();
     renderTree();
     persist();
-    if (window.innerWidth <= 850) $("workbench").classList.remove("mobile-nav");
     return buffer;
   }
   function renderTabs() {
@@ -1652,7 +1689,10 @@
       return;
     if (event.data?.type === "md-doc-preview-ready") publishPreview(true);
     if (event.data?.type === "md-doc-preview-refresh") schedulePreview(0, true);
+    if (event.data?.type === "md-doc-preview-dock") dockPreview();
   });
+  // "Move to new window": the preview panel leaves the dock while its window is open and
+  // comes back when that window closes (or its "Dock in editor" button is used).
   function popOutPreview() {
     if (state.previewWindow && !state.previewWindow.closed) {
       state.previewWindow.focus();
@@ -1664,8 +1704,23 @@
       "md-doc-preview-" + state.client,
       "popup,width=1000,height=900,resizable=yes,scrollbars=yes",
     );
-    if (!state.previewWindow)
+    if (!state.previewWindow) {
       toast("Allow pop-ups for this editor to open the preview window.", true);
+      return;
+    }
+    state.panels?.hide("preview");
+    state.panels?.setDetached("preview", true);
+    clearInterval(state.previewWindowWatch);
+    state.previewWindowWatch = setInterval(() => {
+      if (!state.previewWindow || state.previewWindow.closed) dockPreview();
+    }, 500);
+  }
+  function dockPreview() {
+    clearInterval(state.previewWindowWatch);
+    if (state.previewWindow && !state.previewWindow.closed) state.previewWindow.close();
+    state.previewWindow = null;
+    state.panels?.setDetached("preview", false);
+    state.panels?.show("preview");
   }
   function schedulePreview(delay = state.previewDelay, force = false) {
     clearTimeout(state.timer);
@@ -1930,14 +1985,7 @@
       for (const issue of state.lintIssues) {
         const row = el("button", "diagnostic-info", `${issue.path}: ${issue.severity} — ${issue.message}`);
         row.title = "Open file";
-        row.onclick = async () => {
-          await openFile(issue.path);
-          if (issue.line && state.editor) {
-            state.editor.setPosition({ lineNumber: issue.line, column: 1 });
-            state.editor.revealLineInCenter(issue.line);
-            state.editor.focus();
-          }
-        };
+        row.onclick = () => openIssue(issue);
         group.append(row);
       }
       $("diagnostics-content").append(group);
@@ -1945,21 +1993,89 @@
       $("diagnostics-content").append(el("div", "diagnostic-info", "Workspace lint passed with no issues."));
     }
   }
+  async function openIssue(issue) {
+    await openFile(issue.path);
+    if (issue.line && state.editor) {
+      state.editor.setPosition({ lineNumber: issue.line, column: 1 });
+      state.editor.revealLineInCenter(issue.line);
+      state.editor.focus();
+    }
+  }
+  // Problems panel: workspace lint results, one row per issue, grouped by file.
+  function renderProblems(message = null) {
+    const container = $("problems-content");
+    container.replaceChildren();
+    const issues = state.lintIssues;
+    const errors = issues.filter((issue) => issue.severity === "error").length;
+    $("problems-summary").textContent = issues.length
+      ? `${errors} error(s), ${issues.length - errors} warning(s)`
+      : "";
+    if (message) {
+      container.append(el("div", "diagnostic-info", message));
+      return;
+    }
+    if (!issues.length) {
+      container.append(
+        el(
+          "div",
+          "diagnostic-info",
+          state.lintRevision === null
+            ? "Use Check workspace to list problems in every document."
+            : "No problems in this workspace.",
+        ),
+      );
+      return;
+    }
+    const files = new Map();
+    for (const issue of issues) {
+      if (!files.has(issue.path)) files.set(issue.path, []);
+      files.get(issue.path).push(issue);
+    }
+    const list = el("ul", "problems-list");
+    list.setAttribute("aria-label", "Problems");
+    for (const [path, found] of files) {
+      const file = el("li", "problems-file");
+      const heading = el("div", "problems-file-name");
+      heading.append(icon("file"), el("span", null, path), el("span", "document-count", String(found.length)));
+      const rows = el("ul");
+      for (const issue of found) {
+        const item = el("li");
+        const row = el("button", "problem-row " + (issue.severity === "error" ? "error" : "warning"));
+        row.type = "button";
+        row.dataset.problemPath = issue.path;
+        row.title = "Open " + issue.path + (issue.line ? " at line " + issue.line : "");
+        row.append(
+          icon(issue.severity === "error" ? "alert" : "help"),
+          el("span", "problem-message", issue.message),
+          el("span", "problem-location", issue.line ? `Ln ${issue.line}` : ""),
+        );
+        row.onclick = () => openIssue(issue).catch((error) => toast(error.message, true));
+        item.append(row);
+        rows.append(item);
+      }
+      file.append(heading, rows);
+      list.append(file);
+    }
+    container.append(list);
+  }
   async function checkWorkspace() {
     state.lintRevision = null;
     state.lintIssues = [];
-    $("diagnostics-panel").hidden = false;
+    state.panels?.show("problems");
+    renderProblems("Checking workspace…");
     $("diagnostics-content").replaceChildren(el("div", "diagnostic-info", "Checking workspace…"));
     try {
       const result = await api("/api/lint", { method: "POST", body: JSON.stringify({ path: state.active || "", buffers: buffers(), revision: state.revision }) });
       state.lintIssues = result.issues;
       state.lintRevision = result.revision;
       renderDiagnostics();
+      renderProblems();
       $("diagnostic-count").replaceChildren(
         icon(result.issues.length ? "alert" : "check"),
         document.createTextNode(result.issues.length ? `${result.issues.length} lint issue(s)` : "No issues"),
       );
     } catch (error) {
+      renderProblems("Workspace check failed: " + error.message);
       $("diagnostics-content").replaceChildren(el("div", "diagnostic-error", error.message));
       $("diagnostic-count").replaceChildren(
         icon("alert"),
@@ -2201,12 +2317,7 @@
     );
   }
   function nav(name) {
-    if (
-      state.nav === name &&
-      !$("workbench").classList.contains("nav-hidden") &&
-      (window.innerWidth > 850 ||
-        $("workbench").classList.contains("mobile-nav"))
-    ) {
+    if (state.nav === name && state.panels?.isShown("explorer")) {
       actions["nav-toggle"]();
       return;
     }
@@ -2220,6 +2331,7 @@
       git: "SOURCE CONTROL",
     };
     $("sidebar-title").textContent = titles[name];
+    syncExplorerTitle();
     for (const id of [
       "md-doc-tree",
       "search-panel",
@@ -2241,8 +2353,7 @@
     document
       .querySelectorAll(".rail-button[data-nav]")
       .forEach((b) => b.classList.toggle("active", b.dataset.nav === name));
-    $("workbench").classList.remove("nav-hidden");
-    if (window.innerWidth <= 850) $("workbench").classList.toggle("mobile-nav");
+    state.panels?.show("explorer");
     if (name === "search") $("workspace-query").focus();
     if (name === "shared") openShared();
     if (name === "git") loadGit().catch((error) => toast(error.message, true));
@@ -2264,178 +2375,72 @@
     button.setAttribute("aria-pressed", String(dark));
     store("appearance", state.appearance);
   }
+  function syncExplorerTitle() {
+    const title = $("sidebar-title").textContent;
+    state.panels?.setTitle("explorer", title.charAt(0) + title.slice(1).toLowerCase());
+  }
+  // The dock owns geometry; this keeps the studio's own markers in step with it.
   function applyLayout() {
+    const panels = state.panels;
+    if (!panels) return;
     const bench = $("workbench");
-    if (["split", "horizontal"].includes(state.layout))
-      state.lastPreviewLayout = state.layout;
-    const previewVisible = state.layout !== "source" &&
-      (window.innerWidth > 850 || ["preview", "horizontal"].includes(state.layout));
-    $("preview-toggle").setAttribute("aria-pressed", String(previewVisible));
-    $("preview-toggle").title = previewVisible ? "Hide preview" : "Show preview";
-    $("preview-toggle-label").textContent = previewVisible ? "Hide preview" : "Show preview";
+    const preview = panels.isShown("preview");
+    const editor = panels.isShown("editor");
+    let layout = "split";
+    if (!preview) layout = "source";
+    else if (!editor || panels.isMaximized("preview")) layout = "preview";
+    else {
+      const a = panels.box("editor"),
+        b = panels.box("preview");
+      if (a && b && (b.top >= a.bottom - 2 || a.top >= b.bottom - 2)) layout = "horizontal";
+    }
+    state.layout = layout;
+    if (["split", "horizontal"].includes(layout)) state.lastPreviewLayout = layout;
     for (const value of ["source", "preview", "horizontal"])
-      bench.classList.toggle("layout-" + value, state.layout === value);
-    const available =
-      bench.clientWidth -
-      46 -
-      (bench.classList.contains("nav-hidden") ? 0 : state.navWidth) -
-      10;
-    const width = Math.max(
-      320,
-      Math.min(available - 320, available * state.editRatio),
-    );
-    const navHidden = bench.classList.contains("nav-hidden");
-    bench.style.setProperty(
-      "--nav-width",
-      (navHidden ? 0 : state.navWidth) + "px",
-    );
-    bench.style.setProperty("--nav-splitter-width", navHidden ? "0px" : "5px");
-    bench.style.setProperty("--edit-fraction", Math.max(0, width) + "px");
-    bench.style.setProperty(
-      "--horizontal-split",
-      state.horizontalRatio * 100 + "%",
-    );
-    $("preview-splitter").setAttribute(
-      "aria-orientation",
-      state.layout === "horizontal" ? "horizontal" : "vertical",
-    );
-    $("preview-splitter").setAttribute(
-      "aria-valuenow",
-      String(Math.round(available - width)),
-    );
-    $("preview-splitter").setAttribute(
-      "aria-valuemax",
-      String(Math.max(320, available - 320)),
-    );
-    $("nav-splitter").setAttribute(
-      "aria-valuenow",
-      String(Math.round(state.navWidth)),
-    );
+      bench.classList.toggle("layout-" + value, layout === value);
+    bench.classList.toggle("nav-hidden", !panels.isShown("explorer"));
+    $("preview-toggle").setAttribute("aria-pressed", String(preview));
+    $("preview-toggle").title = (preview ? "Hide preview" : "Show preview") + " (Ctrl Shift V)";
+    $("preview-toggle-label").textContent = preview ? "Hide preview" : "Show preview";
+    $("preview-toggle").setAttribute("aria-label", preview ? "Hide preview" : "Show preview");
     state.editor?.layout();
     state.view?.resize();
-    store("layout", {
-      layout: state.layout,
-      navWidth: state.navWidth,
-      editRatio: state.editRatio,
-      horizontalRatio: state.horizontalRatio,
-      navHidden: $("workbench").classList.contains("nav-hidden"),
-    });
   }
-  function splitters() {
-    for (const id of ["nav-splitter", "preview-splitter"]) {
-      const node = $(id);
-      node.onpointerdown = (event) => {
-        if (event.button !== 0) return;
-        const start = event.clientX,
-          startY = event.clientY,
-          navWidth = state.navWidth,
-          ratio = state.editRatio,
-          horizontal = state.horizontalRatio;
-        node.setPointerCapture(event.pointerId);
-        node.classList.add("resizing");
-        $("resize-shield").hidden = false;
-        const available = $("workbench").clientWidth - 46 - state.navWidth - 10;
-        node.onpointermove = (move) => {
-          if (id === "nav-splitter")
-            state.navWidth = Math.max(
-              180,
-              Math.min(420, navWidth + move.clientX - start),
-            );
-          else if (state.layout === "horizontal")
-            state.horizontalRatio = Math.max(
-              0.2,
-              Math.min(
-                0.8,
-                horizontal +
-                  (move.clientY - startY) / $("workbench").clientHeight,
-              ),
-            );
-          else
-            state.editRatio = Math.max(
-              320 / available,
-              Math.min(
-                1 - 320 / available,
-                ratio + (move.clientX - start) / available,
-              ),
-            );
-          applyLayout();
-        };
-        const end = () => {
-          node.onpointermove = null;
-          node.classList.remove("resizing");
-          $("resize-shield").hidden = true;
-        };
-        node.onpointerup = end;
-        node.onlostpointercapture = end;
-      };
-      node.ondblclick = () => {
-        if (id === "nav-splitter") state.navWidth = 240;
-        else {
-          state.editRatio = 0.5;
-          state.horizontalRatio = 0.5;
-        }
-        applyLayout();
-      };
-      node.onkeydown = (event) => {
-        const directions = {
-          ArrowLeft: -1,
-          ArrowUp: -1,
-          ArrowRight: 1,
-          ArrowDown: 1,
-        };
-        if (!(event.key in directions) && !["Home", "End"].includes(event.key))
-          return;
-        event.preventDefault();
-        const amount = event.shiftKey ? 64 : 16;
-        if (id === "nav-splitter") {
-          state.navWidth =
-            event.key === "Home"
-              ? 180
-              : event.key === "End"
-                ? 420
-                : Math.max(
-                    180,
-                    Math.min(
-                      420,
-                      state.navWidth + directions[event.key] * amount,
-                    ),
-                  );
-        } else {
-          const available =
-            $("workbench").clientWidth - 46 - state.navWidth - 10;
-          if (state.layout === "horizontal")
-            state.horizontalRatio =
-              event.key === "Home"
-                ? 0.2
-                : event.key === "End"
-                  ? 0.8
-                  : Math.max(
-                      0.2,
-                      Math.min(
-                        0.8,
-                        state.horizontalRatio +
-                          (directions[event.key] * amount) /
-                            $("workbench").clientHeight,
-                      ),
-                    );
-          else
-            state.editRatio =
-              event.key === "Home"
-                ? 320 / available
-                : event.key === "End"
-                  ? 1 - 320 / available
-                  : Math.max(
-                      320 / available,
-                      Math.min(
-                        1 - 320 / available,
-                        state.editRatio +
-                          (directions[event.key] * amount) / available,
-                      ),
-                    );
-        }
-        applyLayout();
-      };
+  function applyLayoutPreset(value) {
+    const panels = state.panels;
+    if (value === "source") {
+      panels.show("editor");
+      panels.hide("preview");
+    } else if (value === "preview") {
+      panels.show("preview");
+      panels.hide("editor");
+    } else {
+      panels.move("preview", "editor", value === "horizontal" ? "bottom" : "right");
     }
+    applyLayout();
+  }
+  async function resetLayout() {
+    await state.panels.reset();
+    if (state.focusRestore) {
+      state.focusRestore = null;
+      $("studio").classList.remove("focus");
+    }
+    syncExplorerTitle();
+    applyLayout();
+    toast("Layout reset.");
+  }
+  function setFocusMode(on) {
+    const studio = $("studio");
+    if (on === studio.classList.contains("focus")) return;
+    studio.classList.toggle("focus", on);
+    if (on) {
+      state.focusRestore = { explorer: state.panels.isShown("explorer") };
+      state.panels.hide("explorer");
+    } else {
+      if (state.focusRestore?.explorer) state.panels.show("explorer");
+      state.focusRestore = null;
+    }
+    applyLayout();
   }
   function insert(kind, value = null) {
     if (!current()) return;
@@ -3110,11 +3115,16 @@
       ["preview", "Preview only", "Review the complete document", "file"],
     ])
       body.append(
-        option(label, description, iconName, () => {
-          state.layout = value;
-          applyLayout();
-        }),
+        option(label, description, iconName, () => applyLayoutPreset(value)),
       );
+    body.append(
+      option(
+        "Reset layout",
+        "Put every panel back where it started",
+        "refresh",
+        () => resetLayout(),
+      ),
+    );
     dialog("Workspace layout", body);
   }
   // ── Popup menus ──────────────────────────────────────────────────────────
@@ -3772,7 +3782,7 @@
         "code",
         () => {
           state.inspectTab = "fields";
-          $("inspector").hidden = false;
+          state.panels.show("inspector");
           renderInspector();
         },
       ),
@@ -4016,7 +4026,7 @@
   function settings() {
     dialog(
       "Studio settings",
-      `<p>Preferences are saved for this workspace on this browser.</p><label for="settings-appearance">Appearance</label><select class="input" id="settings-appearance"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select><label for="settings-refresh">Preview updates</label><select class="input" id="settings-refresh"><option value="auto">Automatic after typing pauses</option><option value="manual">Manual refresh</option></select><label for="settings-delay">Preview delay after typing</label><select class="input" id="settings-delay"><option value="1500">1.5 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select><label for="settings-page">PDF reading layout</label><select class="input" id="settings-page"><option value="continuous">Continuous pages</option><option value="single">Single page</option></select><label for="settings-forms">PDF form test mode</label><select class="input" id="settings-forms"><option value="off">Off — show exported appearance</option><option value="on">On — fill fields for testing</option></select><p style="margin-top:15px">Form test values do not change document defaults or downloaded artifacts.</p><p><strong>When importing documents</strong></p><label><input type="checkbox" id="settings-import-frontmatter"> Add starter frontmatter (title, output name, formats)</label><br><label><input type="checkbox" id="settings-import-images"> Save embedded images to an assets folder</label><br><label><input type="checkbox" id="settings-import-fields"> Add merge fields to _merge_fields.yml</label>`,
+      `<p>Preferences are saved for this workspace in your editor state database.</p><label for="settings-appearance">Appearance</label><select class="input" id="settings-appearance"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select><label for="settings-refresh">Preview updates</label><select class="input" id="settings-refresh"><option value="auto">Automatic after typing pauses</option><option value="manual">Manual refresh</option></select><label for="settings-delay">Preview delay after typing</label><select class="input" id="settings-delay"><option value="1500">1.5 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select><label for="settings-page">PDF reading layout</label><select class="input" id="settings-page"><option value="continuous">Continuous pages</option><option value="single">Single page</option></select><label for="settings-forms">PDF form test mode</label><select class="input" id="settings-forms"><option value="off">Off — show exported appearance</option><option value="on">On — fill fields for testing</option></select><p style="margin-top:15px">Form test values do not change document defaults or downloaded artifacts.</p><p><strong>When importing documents</strong></p><label><input type="checkbox" id="settings-import-frontmatter"> Add starter frontmatter (title, output name, formats)</label><br><label><input type="checkbox" id="settings-import-images"> Save embedded images to an assets folder</label><br><label><input type="checkbox" id="settings-import-fields"> Add merge fields to _merge_fields.yml</label>`,
       [
         {
           label: "Done",
@@ -4049,7 +4059,7 @@
   function help() {
     dialog(
       "Keyboard shortcuts",
-      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>Bold / italic</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Leave focus mode / close dialog</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
+      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>Bold / italic (in the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Toggle sidebar (outside the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B</kbd></div><br><div class="property-row"><span>Toggle preview</span><span class="toolbar-space"></span><kbd>Ctrl Shift V</kbd></div><br><div class="property-row"><span>Focus next / previous panel</span><span class="toolbar-space"></span><kbd>F6 / Shift F6</kbd></div><br><div class="property-row"><span>Maximise or restore a panel</span><span class="toolbar-space"></span><kbd>Double-click its tab</kbd></div><br><div class="property-row"><span>Leave focus mode / close dialog</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Drag a panel's tab to dock it left, right or below another panel, or onto a tab strip to stack it. Change layout → Reset layout restores the original arrangement.</p><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
       [{ label: "Got it", primary: true, run: (d) => d.close() }],
     );
   }
@@ -4121,36 +4131,34 @@
     },
     "insert-menu": insertionMenu,
     layout: layoutMenu,
+    "reset-layout": () => resetLayout(),
     "toggle-preview": () => {
-      state.layout = $("preview-toggle").getAttribute("aria-pressed") === "true"
-        ? "source"
-        : window.innerWidth <= 850 ? "preview" : state.lastPreviewLayout || "split";
+      if (state.panels.isShown("preview")) {
+        state.panels.hide("preview");
+        state.panels.show("editor");
+      } else state.panels.show("preview");
       applyLayout();
     },
     inspector: () => {
-      $("inspector").hidden = !$("inspector").hidden;
+      state.panels.toggle("inspector");
       renderInspector();
     },
     "popout-preview": popOutPreview,
-    "maximize-preview": () => {
-      state.layout = state.layout === "preview" ? "split" : "preview";
-      applyLayout();
-    },
-    focus: () => {
-      $("studio").classList.toggle("focus");
-      applyLayout();
-    },
+    "maximize-preview": () => state.panels.toggleMaximize("preview"),
+    focus: () => setFocusMode(!$("studio").classList.contains("focus")),
     settings,
     "nav-toggle": () => {
-      if (window.innerWidth <= 850)
-        $("workbench").classList.toggle("mobile-nav");
-      else $("workbench").classList.toggle("nav-hidden");
+      state.panels.toggle("explorer");
       applyLayout();
     },
+    "focus-next-panel": () => state.panels.focusNext(1),
     diagnostics: () => {
-      $("diagnostics-panel").hidden = !$("diagnostics-panel").hidden;
+      state.panels.toggle("output");
       renderDiagnostics();
-      state.editor?.layout();
+    },
+    problems: () => {
+      state.panels.toggle("problems");
+      renderProblems();
     },
     "refresh-preview": () => schedulePreview(0, true),
     "download-preview": () => {
@@ -4222,8 +4230,15 @@
       ["Export document", "export", ""],
       ["Export workspace", "export-workspace", ""],
       ["Change layout", "layout", ""],
+      ["Reset layout", "reset-layout", ""],
+      ["Toggle sidebar", "nav-toggle", "Ctrl B"],
+      ["Toggle preview", "toggle-preview", "Ctrl Shift V"],
+      ["Focus next panel", "focus-next-panel", "F6"],
+      ["Show problems", "problems", ""],
+      ["Show output and diagnostics", "diagnostics", ""],
+      ["Check workspace", "lint", ""],
       ["Refresh preview", "refresh-preview", ""],
-      ["Pop out preview", "popout-preview", ""],
+      ["Move preview to new window", "popout-preview", ""],
       ["Document inspector", "inspector", ""],
       ["Save document", "save", "Ctrl S"],
       ["Focus mode", "focus", ""],
@@ -5020,7 +5035,7 @@
           state.previewWindow.postMessage({type: "md-doc-source-scroll-cancel"}, location.origin);
       }
     };
-    splitters();
+    createPanels();
     wireImportDrop();
     document.addEventListener("click", (event) => {
       const action = event.target.closest("[data-action]");
@@ -5133,10 +5148,13 @@
             closeInlineTemplate();
             state.editor.focus();
           }
-          $("studio").classList.remove("focus");
-          $("inspector").hidden = true;
-          $("workbench").classList.remove("mobile-nav");
-          applyLayout();
+          if ($("studio").classList.contains("focus")) setFocusMode(false);
+        }
+        if (event.key === "F6" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.panels?.focusNext(event.shiftKey ? -1 : 1);
+          return;
         }
         if (event.key === "F1") {
           event.preventDefault();
@@ -5145,6 +5163,22 @@
           return;
         }
         if (!(event.ctrlKey || event.metaKey)) return;
+        const pressed = event.key.toLowerCase();
+        // Inside the source or Write editor Ctrl/Cmd+B stays Bold; elsewhere it toggles
+        // the sidebar as in VS Code.
+        const typing = event.target.closest?.(".monaco-editor, [contenteditable='true'], [contenteditable='']");
+        if (pressed === "b" && !event.shiftKey && !event.altKey && !typing) {
+          event.preventDefault();
+          event.stopPropagation();
+          actions["nav-toggle"]();
+          return;
+        }
+        if (pressed === "v" && event.shiftKey && !event.altKey && !event.target.closest?.("[contenteditable='true'], [contenteditable='']")) {
+          event.preventDefault();
+          event.stopPropagation();
+          actions["toggle-preview"]();
+          return;
+        }
         if (["p", "k", "s"].includes(event.key.toLowerCase())) {
           event.preventDefault();
           event.stopPropagation();
@@ -5165,7 +5199,6 @@
         event.returnValue = "";
       }
     });
-    new ResizeObserver(() => applyLayout()).observe($("workbench"));
     matchMedia("(prefers-color-scheme: dark)").addEventListener(
       "change",
       () => {
@@ -5186,14 +5219,8 @@
       $("workspace-name").textContent = state.workspace.name;
       $("tree-root-name").textContent = state.workspace.name;
       $("workspace-button").onclick = openWorkspaceChooser;
-      const layout = readStorage("layout", {});
-      Object.assign(state, {
-        layout: layout.layout || "split",
-        navWidth: layout.navWidth || 240,
-        editRatio: layout.editRatio || 0.5,
-        horizontalRatio: layout.horizontalRatio || 0.5,
-      });
-      $("workbench").classList.toggle("nav-hidden", !!layout.navHidden);
+      await state.panels.restore();
+      syncExplorerTitle();
       state.appearance = readStorage("appearance", "system");
       state.auto = readStorage("auto", true);
       state.linkedScroll = readStorage("linkedScroll", true);
@@ -5233,8 +5260,107 @@
     } catch (error) {
       toast("Could not connect to the workspace: " + error.message, true);
       $("connection-status").textContent = "Disconnected";
+      if (!state.panels.restored) await state.panels.restore().catch(() => {});
     }
     renderDiagnostics();
+    renderProblems();
+  }
+  // ── Panels ───────────────────────────────────────────────────────────────
+  // Each existing view is a dock panel. To add one (e.g. the Styles inspector or an HTML
+  // preview from #90), give it a root element in #panel-park and a definition here, or
+  // call state.panels.register(definition) later.
+  function createPanels() {
+    const definitions = [
+      {
+        id: "editor",
+        title: "Editor",
+        element: $("editor-pane"),
+        closable: false,
+        focusTarget: () =>
+          document.querySelector("#md-doc-monaco textarea") ||
+          (!$("write-editor").hidden && $("write-editor")) ||
+          state.fallback,
+      },
+      {
+        id: "preview",
+        title: "Preview",
+        element: $("preview-pane"),
+        placement: (dock) =>
+          dock.getPanel("editor")
+            ? { position: { referencePanel: "editor", direction: "right" } }
+            : {},
+        focusTarget: () => $("pdf-container"),
+        actions: [
+          {
+            id: "popout",
+            label: "Move preview to new window",
+            icon: "external",
+            run: () => popOutPreview(),
+          },
+        ],
+      },
+      {
+        id: "problems",
+        title: "Problems",
+        element: $("problems-panel"),
+        size: { height: 220 },
+        hiddenByDefault: true,
+        activeByDefault: true,
+        placement: (dock) =>
+          dock.getPanel("output")
+            ? { position: { referencePanel: "output", direction: "within" } }
+            : { position: { direction: "below" } },
+      },
+      {
+        id: "output",
+        title: "Output",
+        element: $("diagnostics-panel"),
+        size: { height: 220 },
+        hiddenByDefault: true,
+        placement: (dock) =>
+          dock.getPanel("problems")
+            ? { position: { referencePanel: "problems", direction: "within" }, inactive: true }
+            : { position: { direction: "below" } },
+      },
+      {
+        id: "explorer",
+        title: "Files",
+        element: $("sidebar"),
+        size: { width: 240 },
+        placement: () => ({ position: { direction: "left" } }),
+        focusTarget: () =>
+          $("sidebar").querySelector(".sidebar-content:not([hidden]) button, .sidebar-content:not([hidden]) input") ||
+          $("file-filter"),
+      },
+      {
+        id: "inspector",
+        title: "Inspector",
+        element: $("inspector"),
+        size: { width: 360 },
+        hiddenByDefault: true,
+        placement: (dock) =>
+          dock.getPanel("preview")
+            ? { position: { referencePanel: "preview", direction: "right" } }
+            : { position: { direction: "right" } },
+      },
+    ];
+    const panels = window.MdDocPanels.createPanelLayout({
+      container: $("dock"),
+      park: $("panel-park"),
+      panels: definitions,
+      icon,
+      // The server scopes UI state to the workspace, so the key is just "layout".
+      loadState: () => loadUiState("layout"),
+      saveState: (value) => saveUiState("layout", value),
+    });
+    const restore = panels.restore;
+    panels.restore = async () => {
+      const result = await restore();
+      panels.restored = true;
+      return result;
+    };
+    panels.onChange(() => applyLayout());
+    state.panels = panels;
   }
   document.readyState === "loading"
     ? document.addEventListener("DOMContentLoaded", init)

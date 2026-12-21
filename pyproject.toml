@@ -85,12 +85,18 @@ include = [
 [dependency-groups]
 parity = ["numpy>=2.0", "pdfplumber>=0.11", "pypdfium2>=4.30", "pillow>=10.0"]
 editor = ["md-doc-web-editor", "httpx>=0.27"]
+# First-party plugins (workspace members under plugins/). They are installed from the
+# repository with `uv sync`, never listed as extras: the released core wheel must not
+# name distributions that only exist in this checkout (tests/test_core_wheel.py).
+swatches = ["md-doc-swatches"]
+plugins = [{ include-group = "swatches" }]
 dev = [
     "pytest>=8.0",
     "pytest-cov",
     "black",
     "ruff",
     "mypy",
+    "import-linter>=2.0",
     "cairosvg>=2.7",
     "types-pyyaml>=6.0.12.20260408",
     "types-markdown>=3.10.2.20260408",
@@ -100,12 +106,74 @@ dev = [
     "numpy>=2.0",
 ]
 
-# A plain `uv sync` keeps the browser editor installed (it is otherwise removed).
+# A plain `uv sync` keeps the browser editor and the first-party plugins installed
+# (they are otherwise removed). `uv sync --no-default-groups --group dev` is core only.
 [tool.uv]
-default-groups = ["dev", "editor"]
+default-groups = ["dev", "editor", "plugins"]
+
+# Python plugins are workspace members sharing this uv.lock. List each one explicitly:
+# plugins/ also holds non-Python plugins (nvim, vscode, mcp) that have no pyproject.toml.
+[tool.uv.workspace]
+members = ["plugins/swatches"]
 
 [tool.uv.sources]
 md-doc-web-editor = { path = "md-doc-web-editor", editable = true }
+md-doc-swatches = { workspace = true }
+
+# The plugin boundary (CI runs `lint-imports` with every plugin installed).
+[tool.importlinter]
+root_packages = ["md_doc", "md_doc_swatches"]
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Core never imports a plugin"
+type = "forbidden"
+source_modules = ["md_doc"]
+forbidden_modules = ["md_doc_swatches"]
+
+[[tool.importlinter.contracts]]
+name = "Plugins import only md_doc.api"
+type = "forbidden"
+source_modules = ["md_doc_swatches"]
+forbidden_modules = [
+    "md_doc.builders",
+    "md_doc.bullets",
+    "md_doc.charts",
+    "md_doc.cli",
+    "md_doc.components",
+    "md_doc.config",
+    "md_doc.config_schema",
+    "md_doc.critic",
+    "md_doc.dependencies",
+    "md_doc.diagram_theme",
+    "md_doc.diagrams",
+    "md_doc.discovery",
+    "md_doc.docx_theme",
+    "md_doc.editor_state",
+    "md_doc.exporter",
+    "md_doc.extractors",
+    "md_doc.fences",
+    "md_doc.footnotes",
+    "md_doc.forms",
+    "md_doc.linebreaks",
+    "md_doc.linter",
+    "md_doc.literal",
+    "md_doc.math",
+    "md_doc.mermaid",
+    "md_doc.pagination",
+    "md_doc.pdf_features",
+    "md_doc.plugins",
+    "md_doc.refactor",
+    "md_doc.register",
+    "md_doc.renderer",
+    "md_doc.sync",
+    "md_doc.table_layout",
+    "md_doc.table_striping",
+    "md_doc.theme",
+    "md_doc.toc",
+]
+# md_doc.api itself imports the internals; only direct imports are checked.
+allow_indirect_imports = true
 
 [tool.ruff]
 line-length = 100

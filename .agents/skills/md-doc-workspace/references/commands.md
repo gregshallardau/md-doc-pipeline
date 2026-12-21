@@ -287,7 +287,10 @@ Verifies the Python version, core dependencies and WeasyPrint's system libraries
 in-memory render), and reports which optional extras (S3, Azure, Mermaid-in-Word) are installed.
 It also shows where the browser editor's state database lives and how big it is, and the preview
 cache folder (see [editor-state](#commands-editor-state)).
-Exits non-zero if a required check fails, so it can gate CI.
+A **Plugins** list shows each loaded [plugin](plugins.md#plugins) with its fences and config keys, any
+plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
+first-party plugins that are not installed with the command that installs them. Plugin
+problems never fail `doctor`. Exits non-zero if a required check fails, so it can gate CI.
 
 <a id="commands-editor-state"></a>
 
@@ -361,6 +364,7 @@ workspace*: `md-doc build -w acme products/nova`.
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
 | `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
 | `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](plugins.md#plugins) names to skip, built-in ones included (`mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |

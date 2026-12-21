@@ -1,6 +1,6 @@
 ---
 name: md-doc-workspace
-description: Set up and manage md-doc workspaces — install and check md-doc, create a company or client workspace, folder `_meta.yml` cascades, merge-field schemas, named remote workspaces, building, exporting, syncing and registering outputs, and diagnosing failed builds. Use when the user asks to set up, organise, build, export, publish or troubleshoot an md-doc project rather than write a document's content.
+description: Set up and manage md-doc workspaces — install and check md-doc, create a company or client workspace, folder `_meta.yml` cascades, merge-field schemas, named remote workspaces, installing and writing plugins, building, exporting, syncing and registering outputs, and diagnosing failed builds. Use when the user asks to set up, organise, build, export, publish or troubleshoot an md-doc project rather than write a document's content.
 compatibility: Needs a checkout or install of md-doc-pipeline (the md-doc command) to lint and build; without one, return the Markdown source unbuilt.
 ---
 
@@ -45,6 +45,17 @@ Follow [workspace-setup.md](references/workspace-setup.md) exactly. In short:
 3. Set it at that level only, then `md-doc lint` and rebuild that folder. If nothing changes,
    see "My `_meta.yml` change had no effect" in [troubleshooting.md](references/troubleshooting.md).
 
+## Recipe: plugins
+
+1. `uv run md-doc doctor` lists the installed plugins, their fences and config keys, and any
+   that failed to load. A lint warning such as "```swatches block needs the swatches plugin"
+   names the command that installs it (usually `uv sync`, or `uv sync --group <name>`).
+2. Plugin config keys go in `_meta.yml` or frontmatter like core keys; check their merge
+   strategy (`append` keys add up down the folder tree) in [plugins.md](references/plugins.md).
+3. Writing a plugin: copy `plugins/swatches`, import only `md_doc.api`, and follow
+   "Writing a plugin" in [plugins.md](references/plugins.md). Never import a plugin from
+   `md_doc/`.
+
 ## Recipe: build, export and publish
 
 - Build: `md-doc build <path>` (incremental; `--force` to rebuild, `-j N` in parallel,
@@ -72,3 +83,4 @@ Follow [workspace-setup.md](references/workspace-setup.md) exactly. In short:
 | [exporting.md](references/exporting.md) | `md-doc export` and `export:` frontmatter |
 | [troubleshooting.md](references/troubleshooting.md) | Build failures, stale outputs, ignored config |
 | [python-api.md](references/python-api.md) | Calling md-doc from Python |
+| [plugins.md](references/plugins.md) | Installing plugins, plugin config keys, writing a plugin against `md_doc.api` |

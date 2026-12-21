@@ -267,7 +267,7 @@ def test_fonts_key_families_are_registered_with_vl_convert(tmp_path, monkeypatch
     import vl_convert
     from fontTools.ttLib import TTFont
 
-    from md_doc import mermaid
+    from md_doc import diagram_theme
 
     root = Path(__file__).resolve().parent.parent
     source = next(root.glob("md-doc-web-editor/**/standard_fonts/LiberationSans-Regular.ttf"), None)
@@ -276,8 +276,8 @@ def test_fonts_key_families_are_registered_with_vl_convert(tmp_path, monkeypatch
     registered: list[Path] = []
     monkeypatch.setattr(vl_convert, "register_font_directory", lambda d: registered.append(Path(d)))
     monkeypatch.setattr(charts, "_VL_FONTS", set())
-    monkeypatch.setattr(mermaid, "_REGISTERED_FONTS", {})
-    mermaid.register_fonts([("Brand", source, 400)])
+    monkeypatch.setattr(diagram_theme, "_REGISTERED_FONTS", {})
+    diagram_theme.register_fonts([("Brand", source, 400)])
 
     charts.prepare_spec(LINE, {"font": "'Brand', sans-serif"})
     assert len(registered) == 1
@@ -297,16 +297,16 @@ def test_chart_draws_in_the_registered_family(monkeypatch):
     """A chart whose font comes only from the ``fonts`` key renders with that file."""
     from pathlib import Path
 
-    from md_doc import mermaid
+    from md_doc import diagram_theme
 
     root = Path(__file__).resolve().parent.parent
     fonts = next(root.glob("md-doc-web-editor/**/standard_fonts"), None)
     if fonts is None:
         pytest.skip("bundled Liberation fonts not found")
-    monkeypatch.setattr(mermaid, "_REGISTERED_FONTS", {})
+    monkeypatch.setattr(diagram_theme, "_REGISTERED_FONTS", {})
     # Two names for the same file draw identical charts, whatever the machine's own fonts are.
-    mermaid.register_fonts([("Md Doc Test A", fonts / "LiberationSans-Bold.ttf", 400)])
-    mermaid.register_fonts([("Md Doc Test B", fonts / "LiberationSans-Bold.ttf", 400)])
+    diagram_theme.register_fonts([("Md Doc Test A", fonts / "LiberationSans-Bold.ttf", 400)])
+    diagram_theme.register_fonts([("Md Doc Test B", fonts / "LiberationSans-Bold.ttf", 400)])
     a = charts.render_png(LINE, {"font": "'Md Doc Test A', serif"})[0]
     b = charts.render_png(LINE, {"font": "'Md Doc Test B', serif"})[0]
     fallback = charts.render_png(LINE, {"font": "'Md Doc Test Missing', serif"})[0]

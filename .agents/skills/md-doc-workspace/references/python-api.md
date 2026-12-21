@@ -79,6 +79,16 @@ svg = render_to_svg("flowchart LR\n  A --> B")
 parts = render_to_svgs(source, {"page_px": "945", "column_px": "640"})
 ```
 
+<a id="python-api-the-plugin-api"></a>
+
+### The plugin API
+
+`md_doc.api` is the stable, versioned surface for plugins and other tools that build on
+md-doc: rendering to HTML, theme and diagram colours, text measurement, asset resolution,
+config access and lint. It is described with the plugin hooks in
+[Writing a plugin](plugins.md#plugins-writing-a-plugin). The other modules shown above work, but they
+are internal and may change in any release; prefer `md_doc.api` in new code.
+
 <a id="python-api-logging"></a>
 
 ### Logging

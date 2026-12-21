@@ -254,7 +254,7 @@ def clamp_to_longest_words(
     the columns are sized to their minimums' proportions. Returns new weights
     summing to 100, or ``weights`` unchanged when no column needed widening.
     """
-    from .mermaid import _text_w
+    from .diagram_theme import _text_w
 
     n = len(weights)
     total = sum(weights)
