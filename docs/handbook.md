@@ -3856,7 +3856,9 @@ documented in any AcroForm viewer.
 
 - **`.dotx`** — `?[...]` fields become real Word form fields: text-ish types →
   Text Form Fields, `checkbox`/`yesno` → legacy checkboxes (FORMCHECKBOX),
-  `select`/`radio` → dropdowns (FORMDROPDOWN). Protect the template for
+  `select`/`radio` → dropdowns (FORMDROPDOWN). A `signature` is a Text Form
+  Field on a ruled line with the `SIGNATURE` caption under it, as in the PDF
+  and `.docx`. Protect the template for
   filling in Word (Review → Restrict Editing → Filling in forms).
 - **`.docx`** — fields render as bordered, PDF-sized boxes (grid cells stay blank, `?[row]` inputs become rules, signatures keep their rule and caption) for print-and-write; the submit button is omitted.
 

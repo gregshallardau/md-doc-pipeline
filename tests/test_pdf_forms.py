@@ -321,6 +321,33 @@ class TestDotxFormFields:
         xml = self._build_dotx(tmp_repo, "?[box]\nA | ?[text: a]\n?[/box]\n\n?[submit Send]\n")
         assert "?[" not in xml
 
+    @pytest.mark.parametrize("output_format", ["docx", "dotx"])
+    def test_standalone_signature_has_rule_field_and_caption(self, tmp_repo, output_format):
+        """#120: a body ?[signature] showed a literal <span> and had no caption in dotx."""
+        import re
+
+        xml = self._build_dotx(
+            tmp_repo, "**Applicant declaration**\n\n?[signature: applicant_sig]\n", output_format
+        )
+        assert "&lt;" not in xml and "docx-input" not in xml
+        paras = re.findall(r"<w:p[ >].*?</w:p>", xml, re.DOTALL)
+        rule = next(i for i, p in enumerate(paras) if "<w:bottom " in p)
+        # The ruled signature line, then the caption paragraph right under it.
+        assert ">SIGNATURE</w:t>" in paras[rule + 1]
+        if output_format == "dotx":
+            assert "FORMTEXT" in paras[rule] and 'w:val="applicant_sig"' in paras[rule]
+        else:
+            assert "FORMTEXT" not in xml
+
+    @pytest.mark.parametrize(
+        "body",
+        ["?[text: full_name]", "?[textarea: notes, rows=3]", "?[select: pick | A | B]"],
+    )
+    def test_standalone_fields_leak_no_markup(self, tmp_repo, body):
+        xml = self._build_dotx(tmp_repo, f"**Label**\n\n{body}\n")
+        assert "&lt;" not in xml and "docx-input" not in xml
+        assert "FORMTEXT" in xml or "FORMDROPDOWN" in xml
+
     def test_docx_renders_field_as_bordered_box_not_form_field(self, tmp_repo):
         from md_doc.builders.docx import build
 
