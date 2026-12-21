@@ -1451,11 +1451,12 @@ async function sashAt(page, orientation, position, across) {
       !(await page.locator("#problems-panel").isVisible()),
       "The status bar count toggles the problems panel",
     );
-    fs.rmSync(path.join(workspace, "broken.md"));
+    // Leave broken.md (its unedited tab is replaced) before deleting it from disk.
     await page.locator('[data-path="doc.md"]').click();
     await page.waitForFunction(() =>
       monaco.editor.getEditors()[0].getValue().includes("Snapshot"),
     );
+    fs.rmSync(path.join(workspace, "broken.md"));
     await page.locator('[data-path="broken.md"]').waitFor({ state: "detached" });
     // Keyboard: Ctrl/Cmd+B toggles the sidebar outside the editor and stays Bold inside it.
     await page.locator("#pdf-container").focus();
