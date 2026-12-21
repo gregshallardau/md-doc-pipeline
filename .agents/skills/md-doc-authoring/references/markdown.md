@@ -67,6 +67,12 @@ Use **bold**, *italic*, and `inline code`. Visit the [authoring guide](authoring
 
 > A quote or callout keeps supporting information separate from the body.
 
+A change of marker type starts a new list: a numbered list straight after a bullet list
+(or the reverse, at the same indentation) is a list of its own, with or without a blank line
+between them. Items of one type stay one list even with blank lines between them (a loose
+list), and `-`, `*` and `+` bullets mix freely. Number items with `1.`, `2.`, …: the
+`1)` form is not a list marker, and a list numbers from 1 whatever its first number.
+
 ### Callout boxes
 
 Use a blockquote for a callout. Keep a quoted blank line before a list and

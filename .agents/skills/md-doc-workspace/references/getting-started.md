@@ -51,9 +51,9 @@ again, include `--group editor` to retain the editor. Activation is optional. Fo
 The editor is laid out in dockable panels, like VS Code: Files, Editor, Preview, Inspector,
 Problems (workspace lint results) and Output. Drag a panel's tab to dock it beside, below or
 on top of another panel, drag the handles between panels to resize them, and double-click a
-tab to maximise it. The layout is saved per workspace in your browser; **Change layout →
-Reset layout** puts everything back. **Move preview to new window** in the preview header
-opens the preview in its own window (for a second monitor) until you close it.
+tab to maximise it. The layout is saved per workspace; **Change layout → Reset layout** puts
+everything back. **Move preview to new window** in the preview header opens the preview in its
+own window (for a second monitor) until you close it.
 **Ctrl/⌘+B** toggles the sidebar (outside the text editor, where it stays Bold),
 **Ctrl/⌘+Shift+V** toggles the preview and **F6** moves focus to the next panel. The
 [editor guide](../../../../md-doc-web-editor/README.md#panels) has the details.
@@ -84,6 +84,9 @@ nothing you typed is lost.
 
 The *(Files tree)* keys act only while a row in the tree has focus (a click on a file keeps
 focus there), never while you type in the editor. Use ⌘ instead of Ctrl on macOS.
+
+The editor keeps file history, the trash and your layout in a per-user database outside the
+workspace (see [editor-state](commands.md#commands-editor-state)); the workspace holds only your documents.
 
 
 ---

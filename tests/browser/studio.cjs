@@ -105,7 +105,16 @@ async function sashAt(page, orientation, position, across) {
       "--port",
       String(port),
     ],
-    { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Keep the editor state database and preview cache out of the real user folders.
+      env: {
+        ...process.env,
+        MD_DOC_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "md-doc-studio-data-")),
+        MD_DOC_CACHE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "md-doc-studio-cache-")),
+      },
+    },
   );
   let output = "";
   server.stdout.on("data", (chunk) => {
@@ -132,6 +141,9 @@ async function sashAt(page, orientation, position, across) {
       "/home/gregshallard/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome";
     browser = await chromium.launch({
       headless: true,
+      // Nonlocal hosts do not resolve. This blocks them without Playwright request
+      // interception, which cancels the editor's keepalive UI-state save on reload.
+      args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
       ...(process.env.MD_DOC_TEST_BROWSER
         ? { executablePath: process.env.MD_DOC_TEST_BROWSER }
         : fs.existsSync(cached)
@@ -144,16 +156,10 @@ async function sashAt(page, orientation, position, across) {
     });
     const external = [],
       errors = [];
-    await context.route("**/*", (route) => {
-      const url = new URL(route.request().url());
-      if (
-        url.origin !== origin &&
-        !["data:", "blob:", "about:"].includes(url.protocol)
-      ) {
+    context.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.origin !== origin && !["data:", "blob:", "about:"].includes(url.protocol))
         external.push(url.href);
-        return route.abort();
-      }
-      return route.continue();
     });
     const page = await context.newPage();
     testPage = page;
@@ -1037,14 +1043,22 @@ async function sashAt(page, orientation, position, across) {
     await page.locator("#settings-delay").selectOption("3000");
     await page.getByRole("button", { name: "Done", exact: true }).click();
     check(
-      await page.evaluate(() =>
-        Object.keys(localStorage).some(
-          (key) =>
-            key.endsWith(":previewDelay") &&
-            localStorage.getItem(key) === "3000",
+      await page
+        .waitForFunction(
+          async () => {
+            const response = await fetch("/api/ui-state" + location.search, {
+              cache: "no-store",
+            });
+            return (await response.json()).values.previewDelay === 3000;
+          },
+          null,
+          { timeout: 5000 },
+        )
+        .then(
+          () => true,
+          () => false,
         ),
-      ),
-      "Preview delay preference persists for the workspace",
+      "Preview delay preference persists for the workspace (server UI state)",
     );
     await page.keyboard.press("Control+k");
     await page.locator("#command-query").fill("> Studio settings");
@@ -1385,6 +1399,18 @@ async function sashAt(page, orientation, position, across) {
         (await page.locator("#editor-pane").boundingBox()).y + 50,
       "Docked layout is restored after reload",
     );
+    // The layout lives in the editor's state database (GET/PUT /api/ui-state), not localStorage.
+    const stackedLayout = await page.evaluate(async () => {
+      const response = await fetch("/api/ui-state" + location.search, { cache: "no-store" });
+      return (await response.json()).values.layout || null;
+    });
+    check(
+      !!stackedLayout?.dock &&
+        (await page.evaluate(() =>
+          Object.keys(localStorage).every((name) => !/(^|:)layout(:|$)/.test(name)),
+        )),
+      "The panel layout is stored in the editor state database, not in localStorage",
+    );
     await page.locator('[data-path="doc.md"]').waitFor();
     // Double-clicking a tab maximises its panel; double-clicking again restores it.
     await page.locator('#dock .dv-tab[data-tab-panel-id="preview"]').dblclick();
@@ -1418,6 +1444,56 @@ async function sashAt(page, orientation, position, across) {
       !(await page.locator("#workbench").evaluate((n) => n.classList.contains("layout-horizontal"))),
       "The reset layout is what reloads",
     );
+    // A layout an older editor kept in localStorage moves to the database on first read.
+    // Leave the editor for a same-origin page first, so it cannot save the layout again.
+    const editorUrl = page.url();
+    const search = new URL(editorUrl).search;
+    await page.goto(origin + "/api/capabilities" + search);
+    await page.evaluate(async ({ layout, search }) => {
+      const capabilities = await (
+        await fetch("/api/capabilities" + search, { cache: "no-store" })
+      ).json();
+      const response = await fetch("/api/ui-state" + search, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Editor-Token": capabilities.session },
+        body: JSON.stringify({ values: { layout: null } }),
+      });
+      if (!response.ok) throw new Error("Could not clear the stored layout");
+      localStorage.setItem(
+        "md-doc-studio:ui:layout:" + capabilities.workspace,
+        JSON.stringify(layout),
+      );
+    }, { layout: stackedLayout, search });
+    await page.goto(editorUrl);
+    await page.waitForFunction(() =>
+      document.querySelector("#workbench").classList.contains("layout-horizontal"),
+    );
+    await page.locator('[data-path="doc.md"]').waitFor();
+    check(
+      await page
+        .waitForFunction(
+          async () => {
+            const response = await fetch("/api/ui-state" + location.search, {
+              cache: "no-store",
+            });
+            return !!(await response.json()).values.layout?.dock;
+          },
+          null,
+          { timeout: 5000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        ),
+      "An old localStorage panel layout is restored and migrated to the database",
+    );
+    await page.getByRole("button", { name: "Change layout", exact: true }).click();
+    await page.getByRole("button", { name: "Reset layout", exact: false }).click();
+    await page.waitForFunction(
+      () => !document.querySelector("#workbench").classList.contains("layout-horizontal"),
+    );
+    await page.reload();
+    await page.locator('[data-path="doc.md"]').waitFor();
     // Problems lists workspace lint results and opens the offending line.
     fs.writeFileSync(
       path.join(workspace, "broken.md"),
@@ -1595,6 +1671,24 @@ async function sashAt(page, orientation, position, across) {
       errors.length === 0,
       "No uncaught browser errors: " + errors.join(", "),
     );
+    // The pages below share this workspace's UI state on the server. Close the main page
+    // (its last layout save goes out on pagehide), then clear the layout it left behind
+    // so they start from the default arrangement.
+    await page.close();
+    testPage = null;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const resetLayout = await browser.newPage();
+    await resetLayout.goto(origin + "/api/capabilities");
+    await resetLayout.evaluate(async () => {
+      const { session } = await (await fetch("/api/capabilities")).json();
+      const response = await fetch("/api/ui-state", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Editor-Token": session },
+        body: JSON.stringify({ values: { layout: null } }),
+      });
+      if (!response.ok) throw new Error("Could not clear the stored layout");
+    });
+    await resetLayout.close();
     const broken = await browser.newPage();
     await broken.route(
       "**/static/vendor/pdfjs-6.4.299/legacy/build/pdf.min.mjs",

@@ -67,6 +67,7 @@ _MD_EXTENSIONS = [
     "abbr",
     "attr_list",
     "md_in_html",
+    "md_doc.lists",  # a change of list marker type starts a new list
 ]
 
 _SLIDE_BREAK_RE = re.compile(r"<!--\s*slide\s*-->", re.IGNORECASE)

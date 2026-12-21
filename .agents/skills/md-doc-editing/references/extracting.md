@@ -212,7 +212,7 @@ and **Enter** creates and opens it) and the folder right-click menu (**New docum
 and the toast says so. Nothing is overwritten.
 
 **Undo** moves everything the import wrote (documents, images, a newly created
-`_merge_fields.yml`) to `.editor-trash`. Lines appended to an existing `_merge_fields.yml` stay.
+`_merge_fields.yml`) to the editor's trash (command bar → **Trash**). Lines appended to an existing `_merge_fields.yml` stay.
 
 What each import adds is set under **Settings → When importing documents**; all three are on by
 default:

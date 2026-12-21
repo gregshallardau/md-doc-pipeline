@@ -86,7 +86,7 @@ The studio is a set of dockable panels, like VS Code: **Files** (the sidebar, wh
 - **Change layout** offers side-by-side, stacked, source-only and preview-only arrangements of the editor and preview, and **Reset layout**, which puts every panel back where it started. **Reset layout** is also a command.
 - Use **Hide preview** / **Show preview** beside Save in the editor toolbar to toggle the preview panel.
 
-The layout is saved for each workspace in this browser and restored when you reload. A panel that was moved to its own window is docked again on reload. The PDF viewer re-fits **Fit width** and **Fit page** whenever its panel is resized or moved. In narrow windows the panels share the space in the same arrangement; use **Preview only** or the Files button to make room.
+The layout is saved for each workspace in the editor's per-user state database (with the other UI preferences, see [Saving and history](#saving-and-history)) and restored when you reload, in any browser. A layout an earlier version saved in this browser's local storage is moved to the database the first time the workspace opens. A panel that was moved to its own window is docked again on reload. The PDF viewer re-fits **Fit width** and **Fit page** whenever its panel is resized or moved. In narrow windows the panels share the space in the same arrangement; use **Preview only** or the Files button to make room.
 
 The PDF viewer supports page navigation, fit page/width, zoom, text selection, search, lazy thumbnails, bookmarks and maximised preview. Choose **Side by side** in the **Page view** selector to review pairs of pages (1–2, 3–4, and so on), or **Single page** for one page per row. **Fit width** fits the pair to the available width. **Fit width** and **Fit page** recalculate when the current page changes, including landscape sections within portrait documents; fixed zoom percentages stay unchanged. This also works in the preview window. Form test mode is available in Settings; test values do not change source defaults or exported artifacts. Print opens the displayed PDF in a browser tab for the browser's print controls.
 
@@ -141,13 +141,13 @@ Workspace search finds text in Markdown, YAML and CSS. The outline navigates sou
 
 Save is an explicit action. Atomic, revision-checked writes detect external edits and offer a comparison before choosing the disk version or saving your draft. Opening another file replaces the previous tab if it has never been edited. Once edited, a tab stays open even after saving or undoing its changes; this is preserved across reloads. Switching tabs preserves unsaved changes. Closing an unsaved tab offers Save, Discard or Cancel.
 
-Drafts and session preferences are stored in this browser's local storage, scoped to the workspace path. Reloading or reopening restores drafts without writing them to disk. If the disk revision changed, review the recovered draft before saving. Private browsing, storage limits and clearing browser data can remove these drafts; save important work to disk.
+Drafts are stored in this browser's local storage, scoped to the workspace path; preferences and the panel layout live in the per-user state database. Reloading or reopening restores drafts without writing them to disk. If the disk revision changed, review the recovered draft before saving. Private browsing, storage limits and clearing browser data can remove these drafts; save important work to disk.
 
 External file changes are checked every second while the tab is visible, and when you return to the editor. Saved files refresh automatically in source and visual mode, including expanded templates and the pinned preview. Unsaved edits are preserved without repeated warning pop-ups; if both versions changed, saving offers a comparison before overwriting the disk file. Dependency changes refresh the pinned preview.
 
 ## Shared content
 
-The **Shared content** panel (layers icon in the left rail, or *Find repeated text* in the command bar) finds text that appears word for word in several documents, such as a company blurb or legal wording, and moves it into one shared template. Scan the whole workspace or the open document's folder; *Sensitivity* sets the minimum number of documents and characters. Text that already matches a fragment in a `templates/` folder (reachable from that document) is listed first under *Matches an existing template* and can be swapped for an include of it, even when it appears in only one document. Each result shows a preview; *Hide* moves a match to the *Hidden* list at the bottom of the panel so it stops coming back (it is remembered in `.editor-ignored-matches.json` in the workspace root, and *Restore* brings it back). *Review and extract…* lets you name the template, choose where it is saved (by default the closest folder the selected documents share, or any parent folder up to the workspace root, since includes only resolve from there), see the full text, and choose which documents to change (documents with unsaved edits are disabled until saved). Each chosen copy becomes `{% include "name.md" %}`. Every document is rendered before and after, and nothing is written if any output would change. Previous versions are kept in `.editor-history`, and open tabs reload automatically. It is the editor front end of `md-doc refactor`; only identical text matches, so make a varying name or date a `{{ variable }}` first.
+The **Shared content** panel (layers icon in the left rail, or *Find repeated text* in the command bar) finds text that appears word for word in several documents, such as a company blurb or legal wording, and moves it into one shared template. Scan the whole workspace or the open document's folder; *Sensitivity* sets the minimum number of documents and characters. Text that already matches a fragment in a `templates/` folder (reachable from that document) is listed first under *Matches an existing template* and can be swapped for an include of it, even when it appears in only one document. Each result shows a preview; *Hide* moves a match to the *Hidden* list at the bottom of the panel so it stops coming back (it is remembered in your per-user editor database, not in the workspace, and *Restore* brings it back). *Review and extract…* lets you name the template, choose where it is saved (by default the closest folder the selected documents share, or any parent folder up to the workspace root, since includes only resolve from there), see the full text, and choose which documents to change (documents with unsaved edits are disabled until saved). Each chosen copy becomes `{% include "name.md" %}`. Every document is rendered before and after, and nothing is written if any output would change. Previous versions are kept in the file history (*File history* in the command bar), and open tabs reload automatically. It is the editor front end of `md-doc refactor`; only identical text matches, so make a varying name or date a `{{ variable }}` first.
 
 ## Source control
 
@@ -234,18 +234,32 @@ save completed are ignored and retried. Review dialogs refuse to replace a draft
 that changed after the comparison opened.
 
 Before each accepted save, the editor preserves both the current disk content
-and the submitted content under `.editor-history/<filename>/<sha256>.txt` in the
-source file's parent directory (including inherited template/theme directories).
-These are exact UTF-8 recovery copies, including original line endings, and
-survive server restarts and preview cleanup. If a recovery copy cannot be
-written, the source is not replaced. To recover, copy the chosen `.txt` content
-to a **new file**, compare it with the current document, then restore deliberately.
-History is hidden from the file tree, preview snapshots and editor Git status.
-External Git tools can still add it: add `**/.editor-history/` to your project's
-Git ignore rules. Copies are deduplicated by content and are not automatically
-pruned; their disk usage grows with saved versions. They are created by this
-version onward and cannot recover earlier losses. They only capture external
-edits present at an editor save, not every VS Code keystroke.
+and the submitted content as revisions in its per-user state database
+(`md-doc doctor` shows where; see `md-doc editor-state` in the
+[handbook](../docs/handbook.md#commands-editor-state)). Nothing is written into the
+workspace. These are exact recovery copies, including original line endings,
+stored once per distinct content (compressed), and survive server restarts and
+preview cleanup. If a revision cannot be recorded, the source is not replaced.
+*File history* in the command bar lists a file's revisions, shows one beside the
+current text and can restore it as an unsaved change; without the editor,
+`md-doc editor-state history FILE --revision HASH` prints one. Renaming a file in
+the editor moves its history with it. Revisions are kept for 7 days, then one per
+day up to 30 days, then one per week (the newest is always kept). They only
+capture external edits present at an editor save, not every VS Code keystroke.
+
+Deleted files go to the editor's **Trash** (command bar), also in the database,
+and are purged after 30 days. UI preferences (preview delay, layout, recent
+choices) are stored there per workspace, so they follow you between browsers;
+unsaved drafts and recovery journals stay in the browser. Losing the database
+loses only this convenience data, never a document.
+
+Older editors kept `.editor-history/`, `.editor-trash/` and
+`.editor-ignored-matches.json` inside the workspace. The editor imports them
+the first time it opens the workspace, read each copy back to verify it, and then
+delete the old files whose copy was verified and that have not changed since
+(the first-run clean-up pass). Anything that fails verification is left alone and
+is still read as a fallback; it stays hidden from the file tree, previews and Git
+actions, and the editor offers to retry the clean-up.
 
 The browser also keeps an independent last-draft recovery journal for each page
 session, in addition to automatic draft restoration. Saving, discarding,

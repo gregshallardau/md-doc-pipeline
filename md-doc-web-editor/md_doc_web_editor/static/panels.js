@@ -393,13 +393,16 @@
       save();
     }
     api.onDidLayoutChange(() => changed());
-    // A reload straight after a resize must not lose it to the save debounce.
-    window.addEventListener("pagehide", () => {
+    // Save now instead of after the debounce. A reload straight after a resize must not
+    // lose it: the page calls this from its own pagehide handler before it sends its
+    // UI state, and this listener covers pages that do not.
+    function flush() {
       if (!saveTimer || restoring) return;
       clearTimeout(saveTimer);
       saveTimer = null;
       Promise.resolve(saveState(serialize())).catch(() => {});
-    });
+    }
+    window.addEventListener("pagehide", flush);
     api.onDidActivePanelChange(() => changed());
     api.onDidMaximizedGroupChange(() => changed());
 
@@ -408,6 +411,7 @@
       register,
       restore,
       reset,
+      flush,
       show,
       hide,
       toggle,
