@@ -124,6 +124,76 @@ def test_trash_list_restore_and_purge_never_touch_the_workspace(project):
         assert gone.status_code == 404
 
 
+def test_folder_trash_restores_every_file_folder_and_mode(project):
+    docs = project / "docs"
+    (docs / "clients/acme/empty").mkdir(parents=True)
+    (docs / "clients/acme/brief.md").write_text("# Brief\n")
+    (docs / "clients/_meta.yml").write_text("product: Clients\n")
+    (docs / "clients/.hidden").write_text("kept too\n")
+    (docs / "clients/logo.png").write_bytes(bytes(range(256)))
+    (docs / "clients/run.sh").write_text("#!/bin/sh\n")
+    (docs / "clients/run.sh").chmod(0o750)
+    before = tree(docs / "clients")
+    with TestClient(create_app(docs)) as client:
+        result = client.post("/api/files/action", json={"action": "trash", "path": "clients"})
+        assert result.status_code == 200, result.text
+        assert not (docs / "clients").exists()
+        assert not [p.name for p in docs.iterdir() if p.name.startswith(".editor")]
+        [item] = client.get("/api/trash").json()["items"]
+        assert item == {**item, "path": "clients", "kind": "folder", "id": result.json()["restore"]}
+        (docs / "clients").mkdir()
+        occupied = client.post(
+            "/api/files/action",
+            json={"action": "restore", "path": "clients", "destination": item["id"]},
+        )
+        assert occupied.status_code == 409
+        (docs / "clients").rmdir()
+        restored = client.post(
+            "/api/files/action",
+            json={"action": "restore", "path": "clients", "destination": item["id"]},
+        )
+        assert restored.status_code == 200, restored.text
+        assert tree(docs / "clients") == before
+        assert (docs / "clients/acme/empty").is_dir()
+        assert (docs / "clients/run.sh").stat().st_mode & 0o777 == 0o750
+        assert not [p.name for p in docs.iterdir() if p.name.startswith(".editor-restore")]
+        assert client.get("/api/trash").json()["items"] == []
+
+
+def test_folder_trash_refuses_links_and_keeps_the_folder(project):
+    docs = project / "docs"
+    (docs / "linked").mkdir()
+    (docs / "linked/a.md").symlink_to(docs / "a.md")
+    (docs / "pointer").symlink_to(docs / "linked")
+    with TestClient(create_app(docs)) as client:
+        inner = client.post("/api/files/action", json={"action": "trash", "path": "linked"})
+        assert inner.status_code == 400 and "links" in inner.json()["detail"]
+        assert (docs / "linked/a.md").is_symlink()
+        link = client.post("/api/files/action", json={"action": "trash", "path": "pointer"})
+        assert link.status_code == 400
+        assert (docs / "linked").is_dir() and (docs / "pointer").is_symlink()
+        missing = client.post("/api/files/action", json={"action": "trash", "path": "nope"})
+        assert missing.status_code == 404
+        assert client.get("/api/trash").json()["items"] == []
+
+
+def test_folder_rename_moves_the_history_of_the_files_inside(project):
+    docs = project / "docs"
+    (docs / "clients").mkdir()
+    (docs / "clients/brief.md").write_text("# Brief\n")
+    with TestClient(create_app(docs)) as client:
+        save(client, "clients/brief.md", "# Brief\n\nv2\n")
+        moved = client.post(
+            "/api/files/action",
+            json={"action": "rename", "path": "clients", "destination": "customers"},
+        )
+        assert moved.json() == {"ok": True, "path": "customers"}
+        assert (docs / "customers/brief.md").read_text() == "# Brief\n\nv2\n"
+        listed = client.get("/api/history", params={"path": "customers/brief.md"}).json()
+        assert len(listed["revisions"]) == 2
+        assert client.get("/api/history?path=clients/brief.md").json()["revisions"] == []
+
+
 def _write_legacy(docs: Path) -> None:
     history = docs / ".editor-history" / "a.md"
     history.mkdir(parents=True)
