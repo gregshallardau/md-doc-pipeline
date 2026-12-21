@@ -3825,6 +3825,11 @@ What is the maximum value horse on agistment? | $ ?[number: max_value]
 ?[/row]
 ```
 
+**Labels stay with their field.** A paragraph directly above a
+`?[textarea]`, a `?[signature]` or a `?[row]` holding a signature is kept on
+the same page as the field, so a page break never leaves the label at the foot
+of one page and the signature line on the next (PDF, `.docx` and `.dotx`).
+
 **Fillable cells in ordinary markdown tables** — put a field in a cell and it
 renders borderless, filling the cell:
 

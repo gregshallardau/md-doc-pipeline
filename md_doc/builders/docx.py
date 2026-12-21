@@ -2204,6 +2204,14 @@ class _DocxBuilder(HTMLParser):
             except ValueError:
                 self._table_gap = 0.0
             self._table_pdf_html = dict(attrs).get("data-pdf")
+            if self._table_form_kind == "field-row" and "signature-field" in (
+                self._table_pdf_html or ""
+            ):
+                # A label paragraph right above a ?[row] signature row stays on
+                # its page (the PDF wraps the two in a keep-together .field-group).
+                label = self._last_body_paragraph()
+                if label is not None:
+                    label.paragraph_format.keep_with_next = True
             self._active_table_group_striping = self._next_table_group_striping
             self._next_table_group_striping = False
             self._in_table = True
