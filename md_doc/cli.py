@@ -501,7 +501,7 @@ def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
     from jinja2.sandbox import SandboxedEnvironment
 
     from .config import coerce_bool
-    from .config_schema import BOOL_KEYS
+    from .config_schema import BOOL_KEYS, plugin_keys
 
     env = SandboxedEnvironment(undefined=DebugUndefined, trim_blocks=True, lstrip_blocks=True)
     result = dict(config)
@@ -515,7 +515,8 @@ def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
     # Coerce boolean keys to real bools *after* rendering.  A rendered template
     # (or a quoted YAML value) yields the string "false", and plain bool("false")
     # is True — so builders must receive a proper bool, not a truthy string.
-    for key in BOOL_KEYS:
+    bool_keys = set(BOOL_KEYS) | {k for k, spec in plugin_keys().items() if spec.type == "bool"}
+    for key in bool_keys:
         if key in result and not isinstance(result[key], bool):
             result[key] = coerce_bool(result[key])
     return result
