@@ -13,6 +13,7 @@ Checks performed:
   - [[field]] references exist in the _merge_fields.yml cascade
     (only checked when at least one _merge_fields.yml is present)
   - ``::: figure`` component options are valid YAML with known keys
+  - ``chart`` block data files (``data: {url: ...}``) stay inside the project
 """
 
 from __future__ import annotations
@@ -34,6 +35,10 @@ _FIELD_RE = re.compile(r"\[\[(\w+)\]\]")
 _PIPE_LINE_RE = re.compile(r"^\s*\|")
 _SEP_ROW_RE = re.compile(r"^\s*\|[\s\-:|]*-[\s\-:|]*\|\s*$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+_CHART_FENCE_RE = re.compile(
+    r"^(?P<fence>`{3,}|~{3,})[ \t]*(?:chart|vega-lite|vega)[ \t]*\n(?P<src>.*?)^(?P=fence)[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
 
 
 @dataclass
@@ -421,6 +426,24 @@ def _check_pdf_assets(
             )
 
 
+def _check_chart_data_paths(
+    body: str, doc_path: Path, repo_root: Path, issues: list[LintIssue]
+) -> None:
+    """Local chart data files must resolve inside the project (the build refuses them otherwise)."""
+    from .charts import ChartError, local_data_urls, parse_spec, resolve_data_path
+
+    for match in _CHART_FENCE_RE.finditer(body):
+        try:
+            spec = parse_spec(match.group("src"))
+        except ChartError:
+            continue  # an unparseable spec is reported by the build
+        for url in local_data_urls(spec, doc_path.parent):
+            try:
+                resolve_data_path(url, doc_path.parent, repo_root)
+            except ChartError as exc:
+                issues.append(LintIssue(path=doc_path, message=str(exc), severity="error"))
+
+
 def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     """
     Lint a single Markdown document and return all found issues.
@@ -581,6 +604,7 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
         )
 
     _check_pdf_assets(config, doc_path, repo_root, issues)
+    _check_chart_data_paths(body, doc_path, repo_root, issues)
     _check_review_markup_outside_code(body, config, doc_path, issues)
 
     # ------------------------------------------------------------------

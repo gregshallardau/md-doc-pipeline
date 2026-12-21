@@ -173,32 +173,79 @@ def _bundled_name(url: str, base_dir: Path | None) -> str | None:
     return None
 
 
-def _inline_data(spec: Any, base_dir: Path | None) -> None:
-    """Replace local ``data: {url: file.csv|json}`` with inline ``values``.
+def _url_datasets(spec: Any):
+    """Every ``data`` mapping with a string ``url`` in *spec*, top level and nested.
 
-    The renderer is not given file access; reading the file here keeps builds
-    offline and lets the path resolve relative to the document.
+    Callers may replace the yielded mapping's ``url`` with ``values``: inline rows
+    are data, not spec, and are never searched.
     """
     if isinstance(spec, list):
         for item in spec:
-            _inline_data(item, base_dir)
+            yield from _url_datasets(item)
         return
     if not isinstance(spec, dict):
         return
     data = spec.get("data")
-    datasets = data if isinstance(data, list) else [data]
-    for data in datasets:
-        if not isinstance(data, dict) or not isinstance(data.get("url"), str):
-            continue
+    for entry in data if isinstance(data, list) else [data]:
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str):
+            yield entry
+    for key, value in spec.items():
+        if key != "values" and isinstance(value, (dict, list)):
+            yield from _url_datasets(value)
+
+
+def _is_local_url(url: str) -> bool:
+    return not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.IGNORECASE)
+
+
+def local_data_urls(spec: Any, base_dir: Path | None = None) -> list[str]:
+    """The ``data.url`` values in *spec* that name local files (not bundled maps, not remote URLs)."""
+    return [
+        entry["url"]
+        for entry in _url_datasets(spec)
+        if _is_local_url(entry["url"]) and not _bundled_name(entry["url"], base_dir)
+    ]
+
+
+def resolve_data_path(url: str, base_dir: Path | None, root: Path | None = None) -> Path:
+    """Resolve a local chart data *url*, confined to the project.
+
+    Relative paths are read relative to *base_dir* (the document's folder).  The
+    result is resolved (symlinks followed) and must lie inside *root*, the
+    project root (auto-detected from *base_dir* the same way the config cascade
+    finds it) -- the rule the web editor applies to every file it serves.  An
+    absolute path is accepted only when it resolves inside the root.  Raises
+    :class:`ChartError` otherwise.
+    """
+    from .config import _find_repo_root
+
+    base = (base_dir if base_dir is not None else Path.cwd()).resolve()
+    root = (root if root is not None else _find_repo_root(base)).resolve()
+    path = Path(url)
+    try:
+        resolved = (path if path.is_absolute() else base / path).resolve()
+    except (OSError, RuntimeError) as exc:  # symlink loop
+        raise ChartError(f"could not resolve chart data file {url}: {exc}") from exc
+    if not resolved.is_relative_to(root):
+        raise ChartError(f"chart data file is outside the project ({root}): {url}")
+    return resolved
+
+
+def _inline_data(spec: Any, base_dir: Path | None) -> None:
+    """Replace local ``data: {url: file.csv|json}`` with inline ``values``.
+
+    The renderer is not given file access; reading the file here keeps builds
+    offline and lets the path resolve relative to the document.  Local paths
+    must stay inside the project (:func:`resolve_data_path`).
+    """
+    for data in _url_datasets(spec):
         url = data["url"]
         bundled = _bundled_name(url, base_dir)
         if bundled:
             data["values"] = _builtin_dataset(bundled)
             del data["url"]
-        elif not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.IGNORECASE):
-            path = Path(url)
-            if not path.is_absolute() and base_dir is not None:
-                path = base_dir / path
+        elif _is_local_url(url):
+            path = resolve_data_path(url, base_dir)
             if not path.is_file():
                 raise ChartError(f"chart data file not found: {url}")
             suffix = path.suffix.lower()
@@ -218,9 +265,6 @@ def _inline_data(spec: Any, base_dir: Path | None) -> None:
                 raise ChartError(f"could not read chart data file {url}: {exc}") from exc
             data["values"] = values
             del data["url"]
-    for key, value in spec.items():
-        if key != "values" and isinstance(value, (dict, list)):  # inline rows are data, not spec
-            _inline_data(value, base_dir)
 
 
 def _coerce(value: str | None) -> Any:

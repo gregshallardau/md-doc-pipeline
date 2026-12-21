@@ -35,7 +35,11 @@ encoding:
   the same way. A chart that matches none of the wizard's types is left for you to edit by hand, and the
   wizard says so. In the deck studio you can also right-click a chart on the slide.
 - **Data.** Inline with `data: {values: [...]}`, or `data: {url: file.csv}` (`.csv`, `.tsv` or `.json`)
-  read relative to the document. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
+  read relative to the document. The file must be inside the project: the path is resolved (symlinks
+  followed) and refused if it ends up outside the project root (the folder with `.git` or
+  `pyproject.toml`, else the topmost `_meta.yml`), so `../` cannot climb out and an absolute path is
+  accepted only when it points inside the project. A refused file fails that chart like any unreadable
+  data file, and `md-doc lint` reports it as an error. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
   use the same resolution, including built-in maps. Local JSON keeps `format` settings such as
   `property` and TopoJSON `feature`. Remote URLs are not fetched at build time.
 - **Built-in maps.** `data: {url: "vega-datasets:world-110m"}` (countries; ISO 3166-1 numeric ids) and

@@ -57,7 +57,9 @@ config cascade (warning); `{% include %}` targets resolve (error); `[[fields]]` 
 typed; PDF form fields have valid types and unique names; CriticMarkup marks are closed, and a
 `status: final` document has none left (warning); `::: figure` component options (`cards`,
 `tiers`, `flow`, `rings`, `matrix`, `process`) are valid YAML with known keys (warning, naming
-the component, the key and its line; see [Component options](../../md-doc-charts-diagrams/references/diagram-components.md#markdown-component-options)).
+the component, the key and its line; see [Component options](../../md-doc-charts-diagrams/references/diagram-components.md#markdown-component-options));
+`chart` data files stay inside the project (error; see
+[Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega)).
 Exits non-zero on errors; warnings do not affect the exit code.
 
 | Option | Description |

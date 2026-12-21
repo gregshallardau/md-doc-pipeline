@@ -19,7 +19,7 @@ compatibility: Needs a checkout or install of md-doc-pipeline (the md-doc comman
 
 1. Pick the chart type from the catalogue in [charts.md](references/charts.md) (every type is
    an official Vega-Lite/Vega example); copy its spec and replace data and field names.
-2. Data inline (`data: {values: [...]}`) or `data: {url: file.csv}` relative to the document.
+2. Data inline (`data: {values: [...]}`) or `data: {url: file.csv}` relative to the document; the file must be inside the project (no `../` escapes or outside absolute paths).
    Never use remote URLs (they are not fetched).
 3. Put only data and encodings in the spec — colours and fonts come from the theme.
 4. Needs `uv sync --extra charts`; without it, or with an invalid spec, the block stays as code
