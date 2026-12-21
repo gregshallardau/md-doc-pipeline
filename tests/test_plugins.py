@@ -378,3 +378,24 @@ def test_api_svg_to_png():
     pytest.importorskip("cairosvg")
     png = api.svg_to_png('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"></svg>')
     assert png is not None and png[1:] == (10, 20)
+
+
+def test_doctor_lists_plugins(monkeypatch):
+    from click.testing import CliRunner
+
+    from md_doc.cli import main
+
+    def broken():
+        raise RuntimeError("boom")
+
+    _install(monkeypatch, box=BOX, broken=broken)
+    monkeypatch.setenv(plugins.DISABLE_ENV, "charts")
+    result = CliRunner().invoke(main, ["doctor"], env={"MD_DOC_NO_COLOR": "1"})
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "Plugins (md-doc plugin API 1)" in out
+    assert "✓ mermaid  built in — ```mermaid" in out
+    assert "✓ box  v? — ```box" in out
+    assert "✗ broken — RuntimeError: boom" in out
+    assert "· charts — disabled by MD_DOC_PLUGINS_DISABLE" in out
+    assert "· swatches — not installed (uv sync --group swatches)" in out

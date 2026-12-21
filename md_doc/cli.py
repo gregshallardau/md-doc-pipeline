@@ -779,12 +779,37 @@ def doctor() -> None:
         except Exception:  # noqa: BLE001
             click.echo(f"  {_dim('·')} {label} — {_dim(note)}")
 
+    _doctor_plugins()
+
     click.echo("")
     if ok:
         click.echo(_ok("✓ All required checks passed."))
     else:
         click.echo(_err("✗ Some required checks failed — see hints above."), err=True)
         sys.exit(1)
+
+
+def _doctor_plugins() -> None:
+    """List loaded, failed, disabled and known-but-missing plugins (never fails doctor)."""
+    from .plugins import API_VERSION, DISABLE_ENV, INSTALL_HINTS, registry
+
+    reg = registry()
+    click.echo("\n" + _bold("Plugins") + _dim(f" (md-doc plugin API {API_VERSION})"))
+    for name, plugin in sorted(reg.plugins.items()):
+        origin = "built in" if reg.is_builtin(name) else f"v{plugin.version or '?'}"
+        fences = ", ".join(f"```{lang}" for lang in sorted(plugin.fences))
+        keys = ", ".join(key.name for key in plugin.config_keys)
+        detail = "; ".join(part for part in (fences, keys) if part)
+        click.echo(
+            f"  {_ok('✓')} {name}  {_dim(origin)}" + (f" — {_dim(detail)}" if detail else "")
+        )
+    for name, reason in sorted(reg.failed.items()):
+        click.echo(f"  {_err('✗')} {name} — {reason}")
+    for name in sorted(reg.disabled):
+        click.echo(f"  {_dim('·')} {name} — {_dim(f'disabled by {DISABLE_ENV}')}")
+    for name, hint in sorted(INSTALL_HINTS.items()):
+        if name not in reg.plugins and name not in reg.failed and name not in reg.disabled:
+            click.echo(f"  {_dim('·')} {name} — {_dim(f'not installed ({hint})')}")
 
 
 # ---------------------------------------------------------------------------

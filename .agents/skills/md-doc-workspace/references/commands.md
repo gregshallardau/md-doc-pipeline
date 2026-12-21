@@ -283,7 +283,10 @@ md-doc doctor
 
 Verifies the Python version, core dependencies and WeasyPrint's system libraries (with a tiny
 in-memory render), and reports which optional extras (S3, Azure, Mermaid-in-Word) are installed.
-Exits non-zero if a required check fails, so it can gate CI.
+A **Plugins** list shows each loaded [plugin](plugins.md#plugins) with its fences and config keys, any
+plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
+first-party plugins that are not installed with the command that installs them. Plugin
+problems never fail `doctor`. Exits non-zero if a required check fails, so it can gate CI.
 
 <a id="commands-remote-workspaces-file"></a>
 
@@ -311,6 +314,7 @@ workspace*: `md-doc build -w acme products/nova`.
 | Variable | Used by | Effect |
 |----------|---------|--------|
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](plugins.md#plugins) names to skip, built-in ones included (`mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |

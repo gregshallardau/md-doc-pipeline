@@ -40,6 +40,16 @@ reports this as a failed "render a test PDF" check.
 - **Other platforms**: see the
   [WeasyPrint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html).
 
+<a id="troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin"></a>
+
+### A fenced block shows as source code and lint says it needs a plugin
+
+`md-doc lint` reports ``line N: ```swatches block needs the swatches plugin (uv sync --group
+swatches)`` when a document uses a fence whose [plugin](plugins.md#plugins) is not installed (or is
+switched off with `MD_DOC_PLUGINS_DISABLE`). The build does not fail: the block is printed as
+a plain code block and the build log warns once. Run the command in the message, then
+`md-doc doctor` to confirm the plugin is listed.
+
 <a id="troubleshooting-mermaid-diagrams-show-as-source-code-in-word-docx--dotx"></a>
 
 ### Mermaid diagrams show as source code in Word (.docx / .dotx)

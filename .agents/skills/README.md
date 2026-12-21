@@ -6,7 +6,7 @@ agent loads only what its task calls for instead of the whole 7,000-line handboo
 
 | Skill | Use it to |
 |-------|-----------|
-| [md-doc-workspace](md-doc-workspace/SKILL.md) | Install, set up a company workspace, configure the cascade, build, export, sync, troubleshoot |
+| [md-doc-workspace](md-doc-workspace/SKILL.md) | Install, set up a company workspace, configure the cascade, build, export, sync, troubleshoot, plugins |
 | [md-doc-authoring](md-doc-authoring/SKILL.md) | Write a new document from a draft: frontmatter, Markdown, variables, includes, Jinja logic, PDF features |
 | [md-doc-editing](md-doc-editing/SKILL.md) | Revise existing documents: review markup, Word round-trips, importing, refactoring shared text, fixing lint errors |
 | [md-doc-charts-diagrams](md-doc-charts-diagrams/SKILL.md) | Data charts (Vega-Lite), Mermaid flowcharts and diagrams, `:::` figure components |

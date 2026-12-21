@@ -32,6 +32,7 @@ Built for document-heavy workflows — proposals, project reports, compliance do
 - **Merge field schema** — `_merge_fields.yml` at any level defines and documents available `[[fields]]`, cascading upward
 - **Document register** — JSON + Markdown index of all built outputs for audit trails
 - **Pluggable sync** — push outputs to Azure File Share, AWS S3, or a local path
+- **Plugins** — optional features live in `plugins/` and register fenced blocks, config keys and lint checks through a small versioned API (`md_doc.api`); installed from a checkout with `uv sync` ([plugins guide](docs/handbook.md#plugins))
 - **CI-ready** — reusable GitHub Actions workflow template
 
 ### Screenshots
@@ -76,7 +77,7 @@ md-doc doctor
 uv tool install "md-doc-pipeline[azure,s3,mermaid,charts] @ https://github.com/gregshallardau/md-doc-pipeline/releases/download/v0.4.0/md_doc_pipeline-0.4.0-py3-none-any.whl"
 ```
 
-`pip install <wheel URL>` works the same way inside a virtual environment. The browser editor, Neovim plugin and Filament plugin are installed from a checkout (below).
+`pip install <wheel URL>` works the same way inside a virtual environment. The released wheel is the core only: the browser editor, the Neovim and Filament plugins and the md-doc plugins under `plugins/` are installed from a checkout (below).
 
 **Option B: from a checkout** (for development, the editors and the example projects):
 
