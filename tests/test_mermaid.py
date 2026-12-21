@@ -92,6 +92,85 @@ def test_subgraph_edge_members_assigned():
     assert set(fc.subgraphs[0].node_ids) == {"A", "B"}
 
 
+# Subgraph membership follows Mermaid's flowDb.addSubGraph / makeUniq: when a block's
+# ``end`` is reached, every node its statements mention joins it, wherever the node first
+# appeared, unless a group that closed earlier already owns the node.
+_REVIEW = (
+    "flowchart LR\n A[Draft] --> B{Approved?}\n B -->|yes| C([Publish])\n"
+    " B -.->|no| D[(Archive)]\n subgraph Review\n B\n end"
+)
+
+
+def test_node_mentioned_before_its_subgraph_joins_it():
+    fc = m.parse(_REVIEW)
+    assert fc.subgraphs[0].node_ids == ["B"]
+
+
+def test_edge_inside_subgraph_pulls_in_both_ends():
+    fc = m.parse("flowchart LR\n A --> B\n B --> C\n subgraph G\n B --> C\n end")
+    assert fc.subgraphs[0].node_ids == ["B", "C"]
+    assert [(e.src, e.dst) for e in fc.edges] == [("A", "B"), ("B", "C"), ("B", "C")]
+
+
+def test_node_in_two_subgraphs_stays_in_the_first_to_close():
+    # Mermaid drops a node from a later group when an earlier-closed one already lists it
+    fc = m.parse("flowchart LR\n A --> B\n subgraph One\n A\n end\n subgraph Two\n A\n B\n end")
+    by_id = {sg.id: sg.node_ids for sg in fc.subgraphs}
+    assert by_id == {"One": ["A"], "Two": ["B"]}
+
+
+def test_nested_subgraph_keeps_a_node_the_outer_block_also_lists():
+    fc = m.parse(
+        "flowchart TB\n X --> Y\n subgraph Outer\n X\n subgraph Inner\n X\n Y\n end\n Z\n end"
+    )
+    by_id = {sg.id: sg for sg in fc.subgraphs}
+    assert by_id["Inner"].node_ids == ["X", "Y"]
+    assert by_id["Outer"].node_ids == ["Z"]
+    assert by_id["Outer"].children == ["Inner"]
+    m.layout(fc)
+    outer, inner = by_id["Outer"], by_id["Inner"]
+    assert outer.x <= inner.x and inner.x + inner.w <= outer.x + outer.w
+    assert outer.y <= inner.y and inner.y + inner.h <= outer.y + outer.h
+
+
+def test_genuinely_empty_subgraph_still_gets_a_frame():
+    fc = m.parse("flowchart LR\n A --> B\n subgraph Empty\n end")
+    m.layout(fc)
+    sg = fc.subgraphs[0]
+    assert sg.node_ids == [] and sg.w > 0 and sg.h > 0
+    for n in fc.nodes.values():  # drawn beside the nodes, not over them
+        assert sg.x + sg.w <= n.x or n.x + n.w <= sg.x or sg.y + sg.h <= n.y or n.y + n.h <= sg.y
+
+
+def test_subgraph_frame_encloses_a_node_mentioned_earlier_in_the_svg():
+    svg = m.render_svg(m.parse(_REVIEW))
+    frames = re.findall(
+        r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="8"[^>]*/>\s*'
+        r"<text[^>]*>Review</text>",
+        svg,
+    )
+    assert len(frames) == 1  # one frame, and it is the one titled Review
+    fx, fy, fw, fh = map(float, frames[0])
+    diamond = re.search(r'<polygon points="([^"]+)"[^>]*/>\s*<text[^>]*>Approved\?</text>', svg)
+    assert diamond
+    pts = [tuple(map(float, p.split(","))) for p in diamond.group(1).split()]
+    for x, y in pts:
+        assert fx < x < fx + fw and fy < y < fy + fh
+    # the branches leaving the decision start on its outline, not in mid-air
+    cx = sum(x for x, _ in pts) / 4
+    cy = sum(y for _, y in pts) / 4
+    hw = max(x for x, _ in pts) - cx
+    hh = max(y for _, y in pts) - cy
+    starts = [
+        (float(a), float(b))
+        for a, b in re.findall(r'<path d="M ([\d.]+),([\d.]+) ', svg)
+        if float(a) > cx
+    ]
+    assert len(starts) == 2
+    for x, y in starts:
+        assert abs(abs(x - cx) / hw + abs(y - cy) / hh - 1) < 0.02
+
+
 def test_escape_helper():
     assert m._escape("a < b & c > d") == "a &lt; b &amp; c &gt; d"
 

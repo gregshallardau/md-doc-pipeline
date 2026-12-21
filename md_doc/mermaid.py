@@ -1285,6 +1285,7 @@ def parse(source: str) -> Flowchart:
     class_assign: list[tuple[list[str], list[str]]] = []
     node_styles: dict[str, dict[str, str]] = defaultdict(dict)
     link_styles: list[tuple[list[int] | None, dict[str, str]]] = []
+    claimed: set[str] = set()  # nodes already owned by a closed subgraph
 
     for raw_line in source.strip().splitlines():
         line = raw_line.strip().rstrip(";").strip()
@@ -1348,23 +1349,39 @@ def parse(source: str) -> Flowchart:
             continue
         if line == "end":
             if subgraph_stack:
-                subgraph_stack.pop()
+                _close_subgraph(subgraph_stack.pop(), claimed)
             continue
 
-        before = set(fc.nodes)
         if any(True for _ in _EDGE_RE.finditer(_mask(line))):
-            _parse_edge_line(fc, line)
-        elif _ensure_node(fc, line) not in fc.nodes:
-            logger.warning("Mermaid flowchart: could not read line %r; it is left out", line)
-        # Mermaid scopes a node to the group where it is first mentioned.
+            mentioned = _parse_edge_line(fc, line)
+        else:
+            nid = _ensure_node(fc, line)
+            mentioned = [nid] if nid in fc.nodes else []
+            if not mentioned:
+                logger.warning("Mermaid flowchart: could not read line %r; it is left out", line)
         if subgraph_stack:
-            for nid in fc.nodes:
-                if nid not in before and nid not in subgraph_stack[-1].node_ids:
+            for nid in mentioned:
+                if nid not in subgraph_stack[-1].node_ids:
                     subgraph_stack[-1].node_ids.append(nid)
 
+    while subgraph_stack:  # a missing ``end`` closes the group at the end of the source
+        _close_subgraph(subgraph_stack.pop(), claimed)
     _apply_styles(fc, class_defs, class_assign, node_styles, link_styles)
     _attach_subgraph_edges(fc)
     return fc
+
+
+def _close_subgraph(sg: Subgraph, claimed: set[str]) -> None:
+    """Settle a group's members when its ``end`` is reached, as Mermaid does.
+
+    Every node a statement directly inside the block mentions (a bare ``B``,
+    or either end of ``A --> B``) joins the group, wherever the node first
+    appeared. A node an earlier-closed group already owns stays there, so a
+    nested group keeps its nodes and, of two sibling groups listing one node,
+    the first to close wins (Mermaid's ``flowDb.addSubGraph`` / ``makeUniq``).
+    """
+    sg.node_ids = [n for n in sg.node_ids if n not in claimed]
+    claimed.update(sg.node_ids)
 
 
 #: ``style`` / ``classDef`` properties a subgraph frame honours.
@@ -1435,8 +1452,11 @@ def _apply_styles(
                 fc.edges[i].css.update(css)
 
 
-def _parse_edge_line(fc: Flowchart, line: str) -> None:
-    """Parse a line holding one or more chained edges (``A --> B & C -.-> D``)."""
+def _parse_edge_line(fc: Flowchart, line: str) -> list[str]:
+    """Parse a line holding one or more chained edges (``A --> B & C -.-> D``).
+
+    Returns the IDs of every node the line mentions, in order.
+    """
     masked = _mask(line)
     spans: list[tuple[int, int]] = []
     ops: list[Edge] = []
@@ -1489,6 +1509,7 @@ def _parse_edge_line(fc: Flowchart, line: str) -> None:
                 edge = Edge(src, dst, op.label, op.style, op.head, op.tail)
                 edge.invisible = op.invisible
                 fc.edges.append(edge)
+    return [nid for ids in groups for nid in ids]
 
 
 # ---------------------------------------------------------------------------
@@ -4045,6 +4066,21 @@ def _side_points(
     return pts
 
 
+def _onto_outline(n: Node, pt: tuple[float, float]) -> tuple[float, float]:
+    """Move a point on ``n``'s bounding box in to its outline (a diamond's or circle's side).
+
+    The point slides along the side's normal, so the run leaving it stays straight.
+    """
+    x, y = pt
+    if abs(x - n.x) < 0.01 or abs(x - (n.x + n.w)) < 0.01:
+        inset = _port_inset(n, y - (n.y + n.h / 2), True)
+        return (x + inset if abs(x - n.x) < 0.01 else x - inset, y)
+    if abs(y - n.y) < 0.01 or abs(y - (n.y + n.h)) < 0.01:
+        inset = _port_inset(n, x - (n.x + n.w / 2), False)
+        return (x, y + inset if abs(y - n.y) < 0.01 else y - inset)
+    return pt
+
+
 def _orthogonal_route(
     a: Node,
     b: Node,
@@ -4253,6 +4289,7 @@ def _orthogonal_route(
         origin = cur
         cur = prev[cur]
     pts = [first_port[origin], *reversed(chain), end_port]
+    pts[0], pts[-1] = _onto_outline(a, pts[0]), _onto_outline(b, pts[-1])
     corners = [pts[0]]
     for p, q in zip(pts[1:], pts[2:]):
         r = corners[-1]
@@ -4850,7 +4887,7 @@ def _stack_fans(
         slot_map = _edge_slots(fc, horiz)
 
         def port(node: Node, side: str, slot: float | None) -> tuple[float, float]:
-            return _side_points(node, side, slot)[0][0]
+            return _onto_outline(node, _side_points(node, side, slot)[0][0])
 
         def flip(p: tuple[float, float]) -> tuple[float, float]:
             return (p[1], p[0]) if horiz else p

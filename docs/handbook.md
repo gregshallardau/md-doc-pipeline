@@ -1550,6 +1550,7 @@ drawing is supported:
 | `classDef name fill:#d4edda,stroke:#28a745,color:#14532d`, `A:::name`, `class A,B name`, `style A fill:#fff` | per-node overrides (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `color`) |
 | `linkStyle 0,2 stroke:#dc3545,stroke-width:2px`, `linkStyle default ...` | per-edge overrides, numbered in the order edges appear |
 | `subgraph id [Title]`, `subgraph "Title"`, nested `subgraph` | framed groups |
+| a node listed inside a `subgraph` block (alone or in an edge such as `A --> B`) | joins that group, even if it appeared earlier in the diagram; a node already in a group that closed first (an inner group, or an earlier one listing it too) stays there, as in Mermaid. A group with no nodes is still drawn as an empty frame |
 | `direction TB` (or `LR`, `RL`, `BT`) inside a `subgraph` | that group flows its own way, whatever the parent's direction |
 | `style GroupId fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a`, `class GroupId name` | colour a group's frame (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `fill-opacity`; `color` sets the title, which otherwise picks dark or white to read on the fill) |
 | `A@{ shape: doc, label: "Spec" }` | Mermaid 11 shape names and aliases (`rect`, `rounded`, `stadium`, `diam`, `hex`, `cyl`, `doc`, `circle`, `lean-r`, `subproc`, ...) |
