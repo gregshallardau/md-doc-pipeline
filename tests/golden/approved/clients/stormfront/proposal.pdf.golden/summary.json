@@ -1,0 +1,68 @@
+{"pages": [
+ {
+  "size": [595.5, 842.0],
+  "runs": [
+   ["PROPOSAL", "Golden-Sans-Bold", 8.5, "#d35400", 79.5, 171.5, 144.5, 180.0],
+   ["Stormfront Proposal", "Golden-Sans-Bold", 24.0, "#7b241c", 79.5, 212.5, 312.5, 236.5],
+   ["Prepared by", "Golden-Sans-Bold", 10.5, "#2c3e50", 79.5, 290.5, 140.0, 301.0],
+   [" Stormfront Account Team", "Golden-Sans", 10.5, "#7f8c9a", 140.0, 290.5, 260.5, 301.0],
+   ["Date", "Golden-Sans-Bold", 10.5, "#2c3e50", 79.5, 309.5, 102.0, 320.0],
+   [" 7 October 2026 ", "Golden-Sans", 10.5, "#7f8c9a", 102.0, 309.5, 180.5, 320.0],
+   ["Stormfront Account Team · Confidential", "Golden-Sans", 8.0, "#7f8c9a", 79.5, 792.0, 218.0, 800.0],
+   ["Stormfront Inc", "Golden-Sans", 8.0, "#ffffff", 0.0, -37.5, 50.0, -29.5]
+  ],
+  "rects": [
+   ["#7b241c", "none", -71.0, -51.0, 652.0, -17.0],
+   ["#7b241c", "none", 0.0, 0.0, 595.5, 28.5],
+   ["#7b241c", "none", 79.5, 260.0, 193.0, 263.0],
+   ["#d5d8dc", "none", 79.5, 776.5, 538.5, 802.0],
+   ["#d5d8dc", "none", 79.5, 777.5, 538.5, 802.0],
+   ["#ffffff", "none", 0.0, 0.0, 595.5, 842.0]
+  ],
+  "images": [],
+  "annots": []
+ },
+ {
+  "size": [595.5, 842.0],
+  "runs": [
+   ["Summary", "Golden-Sans-Bold", 12.5, "#d35400", 71.0, 70.0, 128.0, 82.5],
+   ["This proposal inherits the workspace theme and overrides its colours for one client: headings, table", "Golden-Sans", 10.5, "#2c3e50", 71.0, 94.5, 530.0, 105.0],
+   ["headers, quotes and the footer name come from ", "Golden-Sans", 10.5, "#2c3e50", 71.0, 112.0, 298.5, 122.5],
+   ["clients/stormfront/_pdf-theme.css", "Golden-Sans", 8.5, "#7b241c", 302.5, 113.5, 427.5, 122.0],
+   [".", "Golden-Sans", 10.5, "#2c3e50", 431.5, 112.0, 434.5, 122.5],
+   ["PHASE", "Golden-Sans-Bold", 8.5, "#ffffff", 80.0, 140.5, 110.5, 149.0],
+   ["WEEKS", "Golden-Sans-Bold", 8.5, "#ffffff", 346.5, 140.5, 379.0, 149.0],
+   ["COST", "Golden-Sans-Bold", 8.5, "#ffffff", 504.5, 140.5, 529.0, 149.0],
+   ["Discovery", "Golden-Sans", 9.5, "#2c3e50", 80.0, 165.0, 121.5, 174.5],
+   ["2", "Golden-Sans", 9.5, "#2c3e50", 374.5, 165.0, 379.5, 174.5],
+   ["$8,000", "Golden-Sans", 9.5, "#2c3e50", 500.5, 165.0, 529.5, 174.5],
+   ["Delivery", "Golden-Sans", 9.5, "#2c3e50", 80.0, 191.0, 114.0, 200.5],
+   ["6", "Golden-Sans", 9.5, "#2c3e50", 374.5, 191.0, 379.5, 200.5],
+   ["$42,000", "Golden-Sans", 9.5, "#2c3e50", 495.0, 191.0, 529.5, 200.5],
+   ["Note:", "Golden-Sans-Bold-Italic", 10.5, "#7b241c", 84.0, 231.0, 110.5, 241.5],
+   [" the client's accent colour also styles this quote.", "Golden-Sans-Italic", 10.5, "#7f8c9a", 110.5, 231.0, 331.5, 241.5],
+   ["Next steps", "Golden-Sans-Bold", 12.5, "#d35400", 71.0, 269.5, 134.0, 282.0],
+   ["1. Confirm scope", "Golden-Sans", 10.5, "#2c3e50", 75.0, 294.0, 154.5, 304.5],
+   ["2. Sign the agreement", "Golden-Sans", 10.5, "#2c3e50", 75.0, 313.5, 178.5, 324.0],
+   ["Stormfront Inc", "Golden-Sans", 8.0, "#ffffff", 71.0, 13.5, 121.0, 21.5],
+   ["Stormfront Inc", "Golden-Sans", 7.5, "#7f8c9a", 71.0, 809.0, 118.0, 816.5],
+   ["7 October 2026", "Golden-Sans", 7.5, "#7f8c9a", 279.0, 809.0, 330.5, 816.5],
+   ["Page 2 of 2", "Golden-Sans", 7.5, "#7f8c9a", 500.0, 809.0, 538.5, 816.5]
+  ],
+  "rects": [
+   ["#7b241c", "none", 0.0, 0.0, 595.5, 34.0],
+   ["#7b241c", "none", 71.0, 132.5, 242.0, 156.5],
+   ["#7b241c", "none", 242.0, 132.5, 388.5, 156.5],
+   ["#7b241c", "none", 388.5, 132.5, 538.5, 156.5],
+   ["#d35400", "none", 71.0, 221.0, 538.5, 250.5],
+   ["#d35400", "none", 74.0, 221.0, 538.5, 250.5],
+   ["#fbf1eb", "none", 71.0, 182.0, 242.0, 208.5],
+   ["#fbf1eb", "none", 71.0, 221.0, 538.5, 250.5],
+   ["#fbf1eb", "none", 242.0, 182.0, 388.5, 208.5],
+   ["#fbf1eb", "none", 388.5, 182.0, 538.5, 208.5],
+   ["#fcf5f0", "none", 298.5, 112.0, 431.5, 122.5]
+  ],
+  "images": [],
+  "annots": []
+ }
+]}
