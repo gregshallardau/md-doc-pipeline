@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "md-doc-swatches"
+version = "0.4.0"
+description = "md-doc plugin: colour swatch strips from ```swatches blocks (the example plugin)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["md-doc-pipeline"]
+
+[project.entry-points."md_doc.plugins"]
+swatches = "md_doc_swatches:plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["md_doc_swatches"]
+
+[tool.uv.sources]
+md-doc-pipeline = { workspace = true }

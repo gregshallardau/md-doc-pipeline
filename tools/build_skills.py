@@ -50,7 +50,8 @@ PACK: dict[str, dict[str, list[Span]]] = {
         "commands.md": [("commands", "exporting")],
         "exporting.md": [("exporting", "extracting")],
         "troubleshooting.md": [("troubleshooting", "python-api")],
-        "python-api.md": [("python-api", "workspace-setup")],
+        "python-api.md": [("python-api", "plugins")],
+        "plugins.md": [("plugins", "workspace-setup")],
     },
     "md-doc-authoring": {
         "authoring.md": [("authoring", "markdown")],

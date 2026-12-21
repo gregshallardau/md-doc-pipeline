@@ -25,6 +25,7 @@ from __future__ import annotations
 import datetime
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -1123,7 +1124,7 @@ def form_rule_colors(primary: str | None) -> tuple[str, str, str]:
 
     Shared with the Word builder so both formats draw the same tints.
     """
-    from ..mermaid import _lighten
+    from ..diagram_theme import _lighten
 
     try:
         base = primary or "#2c3e50"
@@ -1922,6 +1923,7 @@ def build(
     *,
     repo_root: Path | None = None,
     doc_path: Path | None = None,
+    html_sink: Callable[[str], None] | None = None,
 ) -> None:
     """
     Convert rendered Markdown to a PDF file using WeasyPrint.
@@ -1941,6 +1943,9 @@ def build(
         Optional path to the source .md file. When provided, enables nested
         CSS resolution — a ``_pdf-theme.css`` placed in any ancestor directory
         between the document and the repo root will be used (deepest wins).
+    html_sink:
+        When given, receives the finished HTML page instead of a PDF being
+        written (``md_doc.api.render_html``).
     """
     out_path = Path(out_path).resolve()
 
@@ -2121,19 +2126,14 @@ def build(
         html_body, config_col_weights, _table_fit(css_path if css_text else None, css_text)
     )
 
-    # Render Mermaid diagram blocks to inline SVGs, themed from the CSS
-    from ..mermaid import diagram_theme, process_html as _process_mermaid
+    # Fenced blocks plugins render (Mermaid, charts, ...) become inline figures,
+    # themed from the CSS
+    from ..diagram_theme import diagram_theme
+    from ..fences import render_html as _render_fences
 
     mermaid_theme = diagram_theme(css_text, config, resolve_config_path)
-    html_body = _process_mermaid(html_body, theme=mermaid_theme)
-
-    # Vega-Lite / Vega charts from ``chart`` blocks, themed the same way
-    from ..charts import process_html as _process_charts
-
-    html_body = _process_charts(
-        html_body,
-        theme=mermaid_theme,
-        base_dir=(doc_path.parent if doc_path and doc_path.is_file() else doc_path),
+    html_body = _render_fences(
+        html_body, mermaid_theme, config=config, doc_path=doc_path, repo_root=repo_root
     )
 
     primary_color = mermaid_theme.get("primary") if mermaid_theme else None
@@ -2212,7 +2212,6 @@ def build(
     if section_css:
         html = html.replace("</head>", f"<style>{section_css}</style></head>")
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
     wp_kwargs: dict[str, Any] = render_options(
         config,
         resolve=resolve_config_path,
@@ -2226,6 +2225,10 @@ def build(
         zoom = (zoom or 1.0) * review_geometry["zoom"]
     if zoom is not None:
         wp_kwargs["zoom"] = zoom
+    if html_sink is not None:
+        html_sink(html)
+        return
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     finishers: list[Any] = []
     if is_form:
         wp_kwargs["pdf_forms"] = True

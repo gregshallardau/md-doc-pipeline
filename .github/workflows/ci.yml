@@ -30,9 +30,10 @@ jobs:
             libpango-1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0 \
             libgdk-pixbuf2.0-0 libcairo2 libffi-dev shared-mime-info
 
-      # The charts extra lets the chart tests and the golden Vega-Lite fixture run.
+      # The charts extra lets the chart tests and the golden Vega-Lite fixture run. The
+      # default groups add the editor and every first-party plugin (plugins/*).
       - name: Install dependencies
-        run: uv sync --group dev --group editor --extra charts
+        run: uv sync --group dev --group editor --group plugins --extra charts
 
       - name: Lint — ruff
         run: uv run --group editor ruff check .
@@ -42,6 +43,10 @@ jobs:
 
       - name: Type check — mypy
         run: uv run --group editor mypy md_doc/
+
+      # Core never imports plugins/; plugins import only md_doc.api (pyproject.toml).
+      - name: Plugin boundary — import-linter
+        run: uv run --group editor lint-imports
 
       - name: Test — pytest (with coverage gate)
         env:
@@ -55,6 +60,58 @@ jobs:
           name: golden-outputs-py${{ matrix.python-version }}
           path: golden-artifacts/
           if-no-files-found: ignore
+
+  core-only:
+    name: Core with no plugins installed
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Install system libraries (WeasyPrint + cairosvg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libpango-1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0 \
+            libgdk-pixbuf2.0-0 libcairo2 libffi-dev shared-mime-info
+      # No default groups: no editor and no plugin distribution, only core and its extras.
+      - name: Install core only
+        run: uv sync --python 3.12 --no-default-groups --group dev --extra charts
+      - name: Assert no plugin is installed
+        run: |
+          uv run --no-sync python - <<'PY'
+          from importlib.metadata import entry_points
+          found = sorted(ep.name for ep in entry_points(group="md_doc.plugins"))
+          assert not found, f"plugins installed in the core-only job: {found}"
+          PY
+      - name: Test — core suite
+        run: uv run --no-sync pytest tests/ --tb=short
+
+  plugin:
+    name: Plugin ${{ matrix.plugin }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per Python plugin (the workspace members in pyproject.toml).
+        plugin: [swatches]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Install system libraries (WeasyPrint + cairosvg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libpango-1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0 \
+            libgdk-pixbuf2.0-0 libcairo2 libffi-dev shared-mime-info
+      - name: Install core and this plugin
+        run: uv sync --python 3.12 --no-default-groups --group dev --group ${{ matrix.plugin }}
+      - name: Type check — mypy
+        run: uv run --no-sync mypy plugins/${{ matrix.plugin }}
+      - name: Test — plugin suite (with its own coverage gate)
+        run: |
+          pkg=$(uv run --no-sync python -c "import tomllib; print(tomllib.load(open('plugins/${{ matrix.plugin }}/pyproject.toml','rb'))['tool']['hatch']['build']['targets']['wheel']['packages'][0])")
+          uv run --no-sync pytest plugins/${{ matrix.plugin }}/tests --tb=short \
+            -o addopts="--import-mode=importlib" --cov="$pkg" --cov-report=term-missing --cov-fail-under=80
 
   nvim:
     name: Neovim plugin tests
@@ -120,7 +177,12 @@ jobs:
         run: uv python install 3.12
 
       - name: Build sdist + wheel
-        run: uv build
+        run: uv build --package md-doc-pipeline
+
+      # Plugins are installed from the repository with `uv sync`, not published: the
+      # released core wheel must not list a plugin distribution in its metadata.
+      - name: Core wheel lists no plugin distribution
+        run: python3 tools/check_core_wheel.py dist/md_doc_pipeline-*.whl
 
       - name: Install system libraries (WeasyPrint)
         run: |

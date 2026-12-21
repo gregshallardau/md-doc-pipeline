@@ -30,11 +30,11 @@ _cairo_font_generation = 0
 
 def _refresh_cairo_fonts() -> None:
     global _cairo_font_generation
-    from .. import mermaid
+    from ..diagram_theme import font_generation
 
-    if mermaid.font_generation() == _cairo_font_generation:
+    if font_generation() == _cairo_font_generation:
         return
-    _cairo_font_generation = mermaid.font_generation()
+    _cairo_font_generation = font_generation()
     try:
         import cairocffi
 

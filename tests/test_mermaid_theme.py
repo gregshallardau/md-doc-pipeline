@@ -134,13 +134,15 @@ class TestWordAndSlidesFollowImports:
             '@import "../_theme.css";\nh1{color:#c0392b}\n'
         )
         seen: dict[str, str] = {}
-        real = m.diagram_theme
+        from md_doc import diagram_theme as dt
+
+        real = dt.diagram_theme
 
         def spy(css_text, *args, **kwargs):
             seen["css"] = css_text or ""
             return real(css_text, *args, **kwargs)
 
-        monkeypatch.setattr(m, "diagram_theme", spy)
+        monkeypatch.setattr(dt, "diagram_theme", spy)
         from md_doc.builders.docx import build
 
         doc = tmp_path / "doc" / "a.md"

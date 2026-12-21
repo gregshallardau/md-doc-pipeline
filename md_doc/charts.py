@@ -85,7 +85,7 @@ def is_vega(spec: dict[str, Any]) -> bool:
 
 def vega_config(theme: dict[str, str] | None = None) -> dict[str, Any]:
     """Vega ``config`` from the diagram theme tokens (brand colours, font, ink)."""
-    from .mermaid import _CATEGORICAL, _CATEGORICAL_DARK, _palette, _series_palette, _tokens
+    from .diagram_theme import _CATEGORICAL, _CATEGORICAL_DARK, _palette, _series_palette, _tokens
 
     t = _tokens(theme)
     given = theme or {}
@@ -318,10 +318,10 @@ def register_fonts(stack: str) -> None:
     vl-convert measures and draws chart text with its own font database, not
     the PDF's ``@font-face`` rules, so a family supplied only by the ``fonts``
     key would fall back to a machine font. Each file the diagram fonts hold for
-    a family named in *stack* (``mermaid.register_fonts``) is registered as a
+    a family named in *stack* (``diagram_theme.register_fonts``) is registered as a
     copy renamed to that family, spelled as the stack spells it.
     """
-    from .mermaid import _REGISTERED_FONTS
+    from .diagram_theme import _REGISTERED_FONTS
 
     wanted = [
         (name, file)

@@ -449,6 +449,68 @@ def _check_chart_data_paths(
                 issues.append(LintIssue(path=doc_path, message=str(exc), severity="error"))
 
 
+def _check_plugin_fences(
+    body: str, first_line: int, doc_path: Path, issues: list[LintIssue]
+) -> None:
+    """A fence whose plugin is not installed renders as plain code: name the plugin."""
+    from .fences import iter_fences
+    from .plugins import install_hint, registry
+
+    reg = registry()
+    for language, _source, line in iter_fences(body, first_line):
+        hint = install_hint(language)
+        if hint and reg.fence(language) is None:
+            issues.append(
+                LintIssue(
+                    path=doc_path,
+                    message=(
+                        f"line {line}: ```{language} block needs {hint}; "
+                        "without it the block renders as plain code"
+                    ),
+                    severity="warning",
+                )
+            )
+
+
+def _run_plugin_rules(
+    doc_path: Path,
+    repo_root: Path,
+    body: str,
+    first_line: int,
+    config: dict[str, Any],
+    frontmatter: dict[str, Any],
+    issues: list[LintIssue],
+) -> None:
+    """Lint rules registered by plugins (``Plugin.lint``)."""
+    from .plugins import LintContext, registry
+
+    ctx = LintContext(
+        doc_path=doc_path,
+        repo_root=repo_root,
+        body=body,
+        body_start_line=first_line,
+        config=config,
+        frontmatter=frontmatter,
+    )
+    for name, rule in registry().lint_rules:
+        try:
+            found = list(rule(ctx))
+        except Exception as exc:  # a broken rule must not stop the lint run
+            issues.append(
+                LintIssue(
+                    path=doc_path,
+                    message=f"plugin {name!r} lint rule failed: {type(exc).__name__}: {exc}",
+                    severity="warning",
+                )
+            )
+            continue
+        for item in found:
+            prefix = f"line {item.line}: " if item.line else ""
+            issues.append(
+                LintIssue(path=doc_path, message=f"{prefix}{item.message}", severity=item.severity)
+            )
+
+
 def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     """
     Lint a single Markdown document and return all found issues.
@@ -610,6 +672,8 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
 
     _check_pdf_assets(config, doc_path, repo_root, issues)
     _check_chart_data_paths(body, doc_path, repo_root, issues)
+    _check_plugin_fences(body, body_start, doc_path, issues)
+    _run_plugin_rules(doc_path, repo_root, body, body_start, config, frontmatter, issues)
     _check_review_markup_outside_code(body, config, doc_path, issues)
 
     # ------------------------------------------------------------------

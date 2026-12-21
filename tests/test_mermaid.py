@@ -2087,3 +2087,20 @@ def test_bundle_edges_can_be_switched_off():
 def test_split_label_balances_two_lines():
     assert m._split_label("no response in 5 days") == ["no response", "in 5 days"]
     assert m._split_label("short") is None
+
+
+def test_pptx_fence_tries_left_to_right_for_a_wide_slide():
+    """PowerPoint pictures go through the fence dispatcher; a tall top-down flowchart is
+    redrawn left-to-right when that fills the 2:1 slide frame better."""
+    from md_doc.plugins import RenderContext
+    from md_doc.plugins.builtin import _mermaid
+
+    src = "flowchart TD\n" + "\n".join(f" N{i} --> N{i + 1}" for i in range(8))
+
+    def ratio(fmt: str) -> float:
+        figs = _mermaid(src, RenderContext(fmt=fmt, theme=None, config={}))
+        assert figs and figs[0].svg
+        w, h = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', figs[0].svg).groups()
+        return float(w) / float(h)
+
+    assert ratio("docx") < 1 < ratio("pptx")

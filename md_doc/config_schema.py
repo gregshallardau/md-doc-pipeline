@@ -269,13 +269,20 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
     if not isinstance(config, dict):
         return issues
 
+    from .plugins import registry
+
+    plugin_keys = registry().config_keys
     for key, value in config.items():
+        if key not in KNOWN_KEYS and key in plugin_keys:
+            if not (isinstance(value, str) and "{{" in value):
+                issues.extend(_validate_plugin_key(plugin_keys[key][1], value))
+            continue
         if key not in KNOWN_KEYS:
             # Config keys double as Jinja variables, so arbitrary custom keys are
             # legitimate. Only flag a key that is a near-miss of a reserved
             # control key (likely a typo, e.g. ``cover_bard`` → ``cover_bar``);
             # stay silent otherwise.
-            hint = difflib.get_close_matches(key, KNOWN_KEYS, n=1, cutoff=0.8)
+            hint = difflib.get_close_matches(key, all_known_keys(), n=1, cutoff=0.8)
             if hint:
                 issues.append(
                     ("warning", f"Unknown config key '{key}' — did you mean '{hint[0]}'?")
@@ -359,6 +366,51 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
                 )
 
     return issues
+
+
+def _validate_plugin_key(spec: Any, value: Any) -> list[Issue]:
+    """Type-check a value for a config key a plugin registered (a ``ConfigKey``)."""
+    key, kind = spec.name, spec.type
+    if kind == "bool" and not is_boolish(value):
+        return [("error", f"'{key}' must be true or false, got {type(value).__name__} {value!r}")]
+    if kind in ("int", "float"):
+        try:
+            if isinstance(value, bool):
+                raise ValueError
+            number = int(str(value)) if kind == "int" else float(value)
+        except (TypeError, ValueError):
+            return [("error", f"'{key}' must be a {'whole number' if kind == 'int' else 'number'}")]
+        if spec.range and not spec.range[0] <= number <= spec.range[1]:
+            low, high = spec.range
+            return [("error", f"'{key}' must be from {low:g} to {high:g}")]
+    if kind == "enum" and spec.choices:
+        bad = [i for i in _norm_list(value) if str(i).lower() not in spec.choices]
+        if bad:
+            return [
+                (
+                    "error",
+                    f"'{key}' has invalid value '{bad[0]}'; expected one of {sorted(spec.choices)}",
+                )
+            ]
+    if kind == "str" and not isinstance(value, str):
+        return [("error", f"'{key}' must be text")]
+    if kind == "list" and not isinstance(value, (list, str)) and value is not None:
+        return [("error", f"'{key}' must be a list")]
+    if kind == "map" and not isinstance(value, dict) and value is not None:
+        return [("error", f"'{key}' must be a mapping")]
+    return []
+
+
+def plugin_keys() -> dict[str, Any]:
+    """Config keys contributed by installed plugins: ``{name: ConfigKey}``."""
+    from .plugins import registry
+
+    return {name: spec for name, (_plugin, spec) in registry().config_keys.items()}
+
+
+def all_known_keys() -> frozenset[str]:
+    """Core keys plus the keys installed plugins register."""
+    return KNOWN_KEYS | frozenset(plugin_keys())
 
 
 def known_keys() -> Iterable[str]:

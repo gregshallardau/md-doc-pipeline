@@ -13,6 +13,37 @@ function check(condition, message) {
   assert(condition, message);
   checks++;
 }
+// The dock positions panel contents on the next animation frame; wait two frames.
+const settle = (page) =>
+  page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+// The dock's resize handle on the given boundary (vertical: x; horizontal: y).
+async function sashAt(page, orientation, position, across) {
+  const index = await page.evaluate(
+    ([orientation, position, across]) => {
+      let best = -1,
+        distance = Infinity;
+      [...document.querySelectorAll("#dock .dv-sash")].forEach((sash, i) => {
+        const r = sash.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        if (sash.getAttribute("aria-orientation") !== orientation) return;
+        const vertical = orientation === "vertical";
+        if (vertical ? across < r.top || across > r.bottom : across < r.left || across > r.right)
+          return;
+        const centre = vertical ? r.left + r.width / 2 : r.top + r.height / 2;
+        if (Math.abs(centre - position) < distance) {
+          distance = Math.abs(centre - position);
+          best = i;
+        }
+      });
+      return distance < 8 ? best : -1;
+    },
+    [orientation, position, across],
+  );
+  assert(index >= 0, `No ${orientation} resize handle at ${position}`);
+  return page.locator("#dock .dv-sash").nth(index);
+}
 (async () => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "md-doc-studio-"));
   const workspace = path.join(project, "documents");
@@ -261,6 +292,8 @@ function check(condition, message) {
       "Collapsed sidebar leaves no blank navigation track",
     );
     await page.locator('[data-nav="files"]').click();
+    // The dock positions panel contents on the next animation frame.
+    await page.locator("#sidebar").waitFor({ state: "visible", timeout: 2000 }).catch(() => {});
     check(
       await page.locator("#sidebar").isVisible(),
       "Files rail reopens its sidebar",
@@ -417,50 +450,63 @@ function check(condition, message) {
       artifact.subarray(0, 4).toString() === "%PDF",
       "Artifact download is PDF",
     );
-    // Check actual navigation geometry, not just the moving splitter.
+    // Check actual navigation geometry, not just the moving dock handle.
     const sidebar = page.locator("#sidebar");
     const navBefore = await sidebar.boundingBox();
-    const navSplit = await page.locator("#nav-splitter").boundingBox();
-    await page.mouse.move(navSplit.x + 2, navSplit.y + 150);
+    const navSash = await sashAt(page, "vertical", navBefore.x + navBefore.width, navBefore.y + 150);
+    const navSplit = await navSash.boundingBox();
+    await page.mouse.move(navSplit.x + navSplit.width / 2, navBefore.y + 150);
     await page.mouse.down();
-    await page.mouse.move(navSplit.x + 102, navSplit.y + 150, { steps: 8 });
+    await page.mouse.move(navSplit.x + navSplit.width / 2 + 100, navBefore.y + 150, { steps: 8 });
     await page.mouse.up();
+    await page.waitForTimeout(50);
     const navAfter = await sidebar.boundingBox();
-    const movedSplit = await page.locator("#nav-splitter").boundingBox();
+    const movedSplit = await navSash.boundingBox();
     check(
       navAfter.width > navBefore.width + 90,
       "Pointer resize grows the actual sidebar",
     );
     check(
-      Math.abs(navAfter.x + navAfter.width - movedSplit.x) < 1,
+      Math.abs(navAfter.x + navAfter.width - (movedSplit.x + movedSplit.width / 2)) < 3,
       "Sidebar edge follows the drag handle",
     );
-    await page.locator("#nav-splitter").focus();
+    await navSash.focus();
     await page.keyboard.press("ArrowLeft");
+    await page.waitForTimeout(50);
     check(
       (await sidebar.boundingBox()).width < navAfter.width,
       "Keyboard resize shrinks the actual sidebar",
     );
-    await page.locator("#nav-splitter").dblclick();
+    await navSash.dblclick();
+    await page.waitForTimeout(50);
     check(
       Math.abs((await sidebar.boundingBox()).width - 240) < 1,
       "Double click restores the sidebar width",
     );
     // Resizing works by pointer and keyboard, and persists through reload.
     const editor = page.locator("#editor-pane");
-    const before = (await editor.boundingBox()).width;
-    const split = await page.locator("#preview-splitter").boundingBox();
-    await page.mouse.move(split.x + 2, split.y + 150);
+    const editorBox = await editor.boundingBox();
+    const before = editorBox.width;
+    const previewSash = await sashAt(
+      page,
+      "vertical",
+      editorBox.x + editorBox.width,
+      editorBox.y + 150,
+    );
+    const split = await previewSash.boundingBox();
+    await page.mouse.move(split.x + split.width / 2, editorBox.y + 150);
     await page.mouse.down();
-    await page.mouse.move(split.x + 100, split.y + 150, { steps: 8 });
+    await page.mouse.move(split.x + split.width / 2 + 100, editorBox.y + 150, { steps: 8 });
     await page.mouse.up();
+    await page.waitForTimeout(50);
     check(
       (await editor.boundingBox()).width > before + 60,
       "Pointer splitter grows source pane",
     );
-    await page.locator("#preview-splitter").focus();
+    await previewSash.focus();
     const pointerWidth = (await editor.boundingBox()).width;
     await page.keyboard.press("ArrowLeft");
+    await page.waitForTimeout(50);
     check(
       (await editor.boundingBox()).width < pointerWidth,
       "Keyboard splitter adjusts panes",
@@ -1012,12 +1058,18 @@ function check(condition, message) {
     await page.waitForFunction(
       () => document.querySelector("#preview-status").textContent === "Current",
     );
-    // A separate PDF.js window follows the editor's unsaved output.
+    // "Move to new window": a separate PDF.js window follows the editor's unsaved output.
     const popupPromise = page.waitForEvent("popup");
     await page
-      .getByRole("button", { name: "Pop out preview", exact: true })
+      .locator("#preview-pane")
+      .getByRole("button", { name: "Move preview to new window", exact: true })
       .click();
     const popup = await popupPromise;
+    await page.locator("#preview-pane").waitFor({ state: "hidden" });
+    check(
+      !(await page.locator("#preview-pane").isVisible()),
+      "Moving the preview to a window takes it out of the dock",
+    );
     popup.on("pageerror", (error) => errors.push(error.message));
     await popup.waitForFunction(() =>
       document
@@ -1029,9 +1081,9 @@ function check(condition, message) {
       "Pop-out renders the final PDF",
     );
     const priorPages = page.context().pages().length;
-    await page
-      .getByRole("button", { name: "Pop out preview", exact: true })
-      .click();
+    await page.keyboard.press("Control+k");
+    await page.locator("#command-query").fill("> Move preview to new window");
+    await page.keyboard.press("Enter");
     check(
       page.context().pages().length === priorPages,
       "Pop-out button reuses its open window",
@@ -1102,17 +1154,27 @@ function check(condition, message) {
       .getByRole("button", { name: "Switch appearance", exact: true })
       .click();
     await popup.close();
+    await page.locator("#preview-pane").waitFor({ state: "visible" });
+    check(
+      await page.locator("#preview-pane").isVisible(),
+      "Closing the preview window docks the preview again",
+    );
     const reopenPromise = page.waitForEvent("popup");
-    await page
-      .getByRole("button", { name: "Pop out preview", exact: true })
-      .click();
+    await page.locator('#dock [data-panel-action="popout"]').click();
     const reopened = await reopenPromise;
     await reopened.waitForSelector(".page canvas");
     check(
       (await reopened.locator("#pdf-total").textContent()) === "3",
       "Closed pop-out can be reopened",
     );
-    await reopened.close();
+    await reopened
+      .getByRole("button", { name: "Dock in editor", exact: true })
+      .click();
+    await page.locator("#preview-pane").waitFor({ state: "visible" });
+    check(
+      reopened.isClosed() || (await reopened.evaluate(() => window.closed).catch(() => true)),
+      "Dock in editor closes the preview window",
+    );
     // Viewer controls, thumbnails, zoom and search.
     await page
       .getByRole("button", { name: "Page thumbnails", exact: true })
@@ -1244,6 +1306,211 @@ function check(condition, message) {
       fs.readFileSync(path.join(project, "_theme.css"), "utf8") === diskCss,
       "Unsaved CSS preview preserves source theme",
     );
+    // Dockable panels: every view is a dock panel that can be moved, maximised and reset.
+    await page.locator('.rail-button[data-nav="files"]').click();
+    await page.locator('[data-path="doc.md"]').click();
+    await page.waitForFunction(() =>
+      monaco.editor.getEditors()[0].getValue().includes("Snapshot"),
+    );
+    const dockTabs = await page.locator("#dock .dv-tab").evaluateAll((tabs) =>
+      tabs.map((tab) => tab.dataset.tabPanelId),
+    );
+    check(
+      ["explorer", "editor", "preview", "problems", "output", "inspector"].every((id) =>
+        dockTabs.includes(id),
+      ),
+      "Files, editor, preview, problems, output and inspector are dock panels: " + dockTabs,
+    );
+    check(
+      (await page.locator('#dock .dv-tab[data-tab-panel-id="editor"] .dv-default-tab-action').isVisible()) === false,
+      "The editor panel cannot be closed",
+    );
+    // Fit to width leaves the same margin beside the page whatever the panel's width.
+    const fitGap = () =>
+      page.evaluate(
+        () =>
+          document.querySelector("#pdf-container").clientWidth -
+          document.querySelector("#pdf-viewer .page").getBoundingClientRect().width,
+      );
+    await page.locator("#pdf-zoom").selectOption("page-width");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#pdf-viewer .page").getBoundingClientRect().width /
+          document.querySelector("#pdf-container").clientWidth >
+        0.85,
+    );
+    const gapBefore = await fitGap();
+    const widthBefore = (await page.locator("#pdf-viewer .page").first().boundingBox()).width;
+    const editorHost = await page.locator('[data-panel-host="editor"]').boundingBox();
+    await page
+      .locator('#dock .dv-tab[data-tab-panel-id="preview"]')
+      .dragTo(page.locator('[data-panel-host="editor"]'), {
+        targetPosition: { x: editorHost.width / 2, y: editorHost.height - 15 },
+      });
+    await page.waitForFunction(() =>
+      document.querySelector("#workbench").classList.contains("layout-horizontal"),
+    );
+    const stackedEditor = await page.locator("#editor-pane").boundingBox();
+    const stackedPreview = await page.locator("#preview-pane").boundingBox();
+    check(
+      stackedPreview.y >= stackedEditor.y + stackedEditor.height - 2 &&
+        Math.abs(stackedPreview.width - stackedEditor.width) < 2,
+      "Dragging the preview tab docks it below the editor",
+    );
+    await page.waitForFunction(
+      (before) =>
+        Math.abs(
+          document.querySelector("#pdf-container").clientWidth -
+            document.querySelector("#pdf-viewer .page").getBoundingClientRect().width -
+            before,
+        ) < 6,
+      gapBefore,
+      { timeout: 10000 },
+    ).catch(() => {});
+    const gapAfter = await fitGap();
+    check(
+      Math.abs(gapAfter - gapBefore) < 6 &&
+        (await page.locator("#pdf-viewer .page").first().boundingBox()).width > widthBefore + 200,
+      `The PDF viewer re-fits its pages after the panel moves (margin ${gapBefore} -> ${gapAfter})`,
+    );
+    await page.reload();
+    await page.waitForFunction(() =>
+      document.querySelector("#workbench").classList.contains("layout-horizontal"),
+    );
+    check(
+      (await page.locator("#preview-pane").boundingBox()).y >
+        (await page.locator("#editor-pane").boundingBox()).y + 50,
+      "Docked layout is restored after reload",
+    );
+    await page.locator('[data-path="doc.md"]').waitFor();
+    // Double-clicking a tab maximises its panel; double-clicking again restores it.
+    await page.locator('#dock .dv-tab[data-tab-panel-id="preview"]').dblclick();
+    await page.locator("#editor-pane").waitFor({ state: "hidden" });
+    check(
+      !(await page.locator("#editor-pane").isVisible()) &&
+        (await page.locator("#preview-pane").isVisible()),
+      "Double-clicking a tab maximises the panel",
+    );
+    await page.locator('#dock .dv-tab[data-tab-panel-id="preview"]').dblclick();
+    await page.locator("#editor-pane").waitFor({ state: "visible" });
+    // Reset layout puts every panel back.
+    await page.getByRole("button", { name: "Change layout", exact: true }).click();
+    await page.getByRole("button", { name: "Reset layout", exact: false }).click();
+    await page.waitForFunction(
+      () => !document.querySelector("#workbench").classList.contains("layout-horizontal"),
+    );
+    const resetEditor = await page.locator("#editor-pane").boundingBox();
+    const resetPreview = await page.locator("#preview-pane").boundingBox();
+    check(
+      resetPreview.x >= resetEditor.x + resetEditor.width - 2 &&
+        Math.abs(resetPreview.y - resetEditor.y) < 2 &&
+        Math.abs((await page.locator("#sidebar").boundingBox()).width - 240) < 2 &&
+        !(await page.locator("#problems-panel").isVisible()),
+      "Reset layout restores the default arrangement",
+    );
+    await page.reload();
+    await page.locator('[data-path="doc.md"]').waitFor();
+    check(
+      !(await page.locator("#workbench").evaluate((n) => n.classList.contains("layout-horizontal"))),
+      "The reset layout is what reloads",
+    );
+    // Problems lists workspace lint results and opens the offending line.
+    fs.writeFileSync(
+      path.join(workspace, "broken.md"),
+      "# Broken\n\nIntro.\n\n![Logo](missing-logo.png)\n",
+    );
+    await page.locator('[data-path="broken.md"]').waitFor();
+    await page.keyboard.press("Control+k");
+    await page.locator("#command-query").fill("> Check workspace");
+    await page.keyboard.press("Enter");
+    await page.locator('#problems-content [data-problem-path="broken.md"]').first().waitFor();
+    check(
+      (await page.locator("#problems-panel").isVisible()) &&
+        (await page.locator("#problems-content").textContent()).includes(
+          "image file not found: missing-logo.png",
+        ),
+      "Problems panel shows the lint error",
+    );
+    check(
+      (await page.locator("#diagnostic-count").textContent()).includes("lint issue"),
+      "The status bar counts the problems",
+    );
+    await page
+      .locator('#problems-content [data-problem-path="broken.md"]')
+      .filter({ hasText: "missing-logo.png" })
+      .click();
+    await page.waitForFunction(
+      () =>
+        monaco.editor.getEditors()[0].getValue().includes("missing-logo.png") &&
+        monaco.editor.getEditors()[0].getPosition().lineNumber === 5,
+    );
+    check(true, "A problem opens its file at the reported line");
+    await page.locator("#diagnostic-count").click();
+    await page.locator("#problems-panel").waitFor({ state: "hidden" });
+    check(
+      !(await page.locator("#problems-panel").isVisible()),
+      "The status bar count toggles the problems panel",
+    );
+    // Leave broken.md (its unedited tab is replaced) before deleting it from disk.
+    await page.locator('[data-path="doc.md"]').click();
+    await page.waitForFunction(() =>
+      monaco.editor.getEditors()[0].getValue().includes("Snapshot"),
+    );
+    fs.rmSync(path.join(workspace, "broken.md"));
+    await page.locator('[data-path="broken.md"]').waitFor({ state: "detached" });
+    // Keyboard: Ctrl/Cmd+B toggles the sidebar outside the editor and stays Bold inside it.
+    await page.locator("#pdf-container").focus();
+    await page.keyboard.press("Control+b");
+    await settle(page);
+    check(
+      await page.locator("#workbench").evaluate((n) => n.classList.contains("nav-hidden")),
+      "Ctrl+B hides the sidebar",
+    );
+    check(
+      Math.abs((await page.locator("#editor-pane").boundingBox()).x - 46) < 1,
+      "Ctrl+B gives the sidebar's space to the editor",
+    );
+    await page.keyboard.press("Control+b");
+    await settle(page);
+    check(
+      await page.locator("#sidebar").isVisible(),
+      "Ctrl+B shows the sidebar again",
+    );
+    const boldBefore = await source();
+    await page.locator("#md-doc-monaco .view-lines").click();
+    await page.keyboard.press("Control+b");
+    await settle(page);
+    await page.waitForFunction(() => monaco.editor.getEditors()[0].getValue().includes("**text**"));
+    check(
+      await page.locator("#sidebar").isVisible(),
+      "Ctrl+B in the source editor inserts bold instead of hiding the sidebar",
+    );
+    await edit(boldBefore);
+    await page.locator("#pdf-container").focus();
+    await page.keyboard.press("Control+Shift+V");
+    await settle(page);
+    check(
+      !(await page.locator("#preview-pane").isVisible()),
+      "Ctrl+Shift+V hides the preview",
+    );
+    await page.keyboard.press("Control+Shift+V");
+    await settle(page);
+    check(
+      await page.locator("#preview-pane").isVisible(),
+      "Ctrl+Shift+V shows the preview",
+    );
+    const focusedPanel = () =>
+      page.evaluate(() => document.activeElement?.closest("[data-panel]")?.dataset.panel);
+    await page.locator("#file-filter").focus();
+    await page.keyboard.press("F6");
+    const afterFiles = await focusedPanel();
+    await page.keyboard.press("F6");
+    const afterEditor = await focusedPanel();
+    await page.keyboard.press("Shift+F6");
+    check(
+      afterFiles === "editor" && afterEditor === "preview" && (await focusedPanel()) === "editor",
+      `F6 and Shift+F6 move focus between panels (${afterFiles}, ${afterEditor})`,
+    );
     // Responsive layout and appearance without script or network failures.
     await page
       .getByRole("button", { name: "Switch appearance", exact: true })
@@ -1292,6 +1559,7 @@ function check(condition, message) {
         await page
           .getByRole("button", { name: "Hide file sidebar", exact: true })
           .click();
+      await settle(page);
       const pane = name === "Preview only" ? "#preview-pane" : "#editor-pane";
       check(
         Math.abs((await page.locator(pane).boundingBox()).x - 46) < 1,
@@ -1299,9 +1567,11 @@ function check(condition, message) {
       );
       if (["Stacked", "Side by side"].includes(name)) {
         await page.getByRole("button", { name: "Hide preview", exact: true }).click();
+        await settle(page);
         check(!(await page.locator("#preview-pane").isVisible()),
           "Editor toolbar hides the preview in " + name);
         await page.getByRole("button", { name: "Show preview", exact: true }).click();
+        await settle(page);
         check(await page.locator("#preview-pane").isVisible(),
           "Editor toolbar restores the preview in " + name);
         check(await page.locator("#workbench").evaluate(
