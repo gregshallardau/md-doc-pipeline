@@ -235,9 +235,11 @@ loses only this convenience data, never a document.
 
 Older editors kept `.editor-history/`, `.editor-trash/` and
 `.editor-ignored-matches.json` inside the workspace. The editor imports them
-when it opens the workspace, verifies the copy, and then offers to delete the
-old files; it never deletes them without asking. Until you do, they are still
-read as a fallback and stay hidden from the file tree, previews and Git actions.
+the first time it opens the workspace, read each copy back to verify it, and then
+delete the old files whose copy was verified and that have not changed since
+(the first-run clean-up pass). Anything that fails verification is left alone and
+is still read as a fallback; it stays hidden from the file tree, previews and Git
+actions, and the editor offers to retry the clean-up.
 
 The browser also keeps an independent last-draft recovery journal for each page
 session, in addition to automatic draft restoration. Saving, discarding,

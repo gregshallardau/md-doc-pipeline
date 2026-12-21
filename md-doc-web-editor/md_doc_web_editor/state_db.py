@@ -8,7 +8,8 @@ is keyed by the folder the editor was opened at.
 Nothing here writes into a workspace. Files that older editors left there
 (``.editor-history/``, ``.editor-trash/``, ``.editor-ignored-matches.json``) are
 imported once per process and still read as a fallback for one release; they are
-deleted only through :func:`install_state`'s ``/api/state/legacy/delete``.
+deleted by :func:`ensure_migrated` once verified (and by
+``/api/state/legacy/delete`` for any leftovers).
 """
 
 from __future__ import annotations
@@ -47,7 +48,13 @@ def scope_of(path: Path) -> tuple[Path, str]:
 
 
 def ensure_migrated(root: Path) -> None:
-    """Import legacy workspace state under *root* once per process (never deletes)."""
+    """Import legacy workspace state under *root* once per process, then clean it up.
+
+    This is the first-run cleanup pass: every old ``.editor-*`` file the import copied
+    and read back successfully, and that has not changed since, is deleted so the
+    workspace holds only content. Anything that failed verification stays on disk and
+    remains readable through the fallback.
+    """
     db = get_db()
     scope = scope_of(root)[0]
     key = (db.path, scope)
@@ -59,6 +66,9 @@ def ensure_migrated(root: Path) -> None:
         report = db.import_legacy(scope)
         if report.errors:
             logger.warning("Editor state import from %s: %s", scope, "; ".join(report.errors))
+        removed = db.delete_legacy(scope)
+        if removed:
+            logger.info("Removed old editor state from %s: %s", scope, ", ".join(removed))
     except Exception as exc:  # noqa: BLE001 - old files stay readable as a fallback
         logger.warning("Could not import editor state from %s: %s", scope, exc)
 

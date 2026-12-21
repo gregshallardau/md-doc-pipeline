@@ -17,7 +17,8 @@ it at the same time. Every operation opens its own connection, which also makes 
 Older editors wrote ``.editor-history/``, ``.editor-trash/`` and
 ``.editor-ignored-matches.json`` into the workspace. :func:`StateDB.import_legacy`
 copies them in and verifies the copy; :func:`StateDB.delete_legacy` removes only
-verified, unchanged copies and is only ever called on the user's request.
+verified, unchanged copies. The editor calls it right after the first import of a
+workspace; the CLI only on request (``--delete-old``).
 """
 
 from __future__ import annotations

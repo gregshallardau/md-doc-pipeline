@@ -6627,10 +6627,11 @@ one with `--revision` (a hash or a unique prefix), for recovery without the edit
 
 `migrate` imports the state older editors wrote into workspaces (`.editor-history/` folders,
 `.editor-trash/` and `.editor-ignored-matches.json`) for the project containing `ROOT`. The
-editor does the same automatically when it opens a workspace. Each copy is read back and
-compared before it counts as verified. Nothing is deleted unless you pass `--delete-old` and
-confirm (`--yes` skips the question), and only verified copies that have not changed since the
-import are removed. The editor offers the same clean-up as a one-click prompt. For one more
+editor does the same automatically the first time it opens a workspace, and then deletes the
+old files too (the first-run clean-up pass). Each copy is read back and compared before it
+counts as verified, and only verified copies that have not changed since the import are
+removed; anything else stays and is offered again as a one-click prompt. The command line never
+deletes unless you pass `--delete-old` and confirm (`--yes` skips the question). For one more
 release the editor and build still skip those old names and read them as a fallback.
 
 <a id="commands-remote-workspaces-file"></a>
