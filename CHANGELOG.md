@@ -173,6 +173,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **A numbered list after a bullet list stays numbered.** Markdown joined a numbered list
+  written straight after a bullet list (or the reverse) onto the first list, so it rendered
+  as bullets. A change of marker type at the same indentation now starts a new list in PDF,
+  Word, PowerPoint and the editor outline; a loose list of one type is still one list.
 - **Word output no longer depends on the build machine's fonts.** A family supplied by the
   `fonts` key now counts as available to Word, as it does to the PDF: the `.docx` names that
   family instead of the machine's fallback, table column widths, code line spacing and form row
