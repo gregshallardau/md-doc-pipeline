@@ -1238,7 +1238,8 @@ encoding:
   The map charts below match your data to them by name, ISO code or FIPS code.
 - **Theme.** The spec holds data and encodings only. Colours, fonts, gridlines and the series palette
   come from the same theme as Mermaid diagrams (`--mddoc-diagram-*` properties and the brand colours;
-  the series lead with the brand primary), and anything under the spec's own `config` wins.
+  the series lead with the brand primary), and anything under the spec's own `config` wins. Fonts
+  added with the [`fonts`](#pdf-features-fonts) key are used to measure and draw chart text.
 - **Size.** `width` and `height` size the whole chart including axes and legend. The default width is
   the text column (at most 720px) and the default height 320px; `width: container` means the default.
   Charts that carry their own layout (the full-Vega ones, repeats and facets) keep their own size.
@@ -4919,7 +4920,9 @@ run does not label samples pass or fail; it is a review aid.
   [PDF features](#pdf-features)). Word does take the `description` and `keywords` metadata and
   the `{chapter}`, `{section}` and `{title}` header and footer tokens.
 - **Fonts and emoji.** Unsupported emoji glyphs, and fonts that are not installed on the viewing
-  machine, fall back differently per application.
+  machine, fall back differently per application. A family added with the
+  [`fonts`](#pdf-features-fonts) key counts as available when the Word file is built: Word gets
+  that family name and its tables are laid out with those files, as in the PDF.
 
 
 <a id="pdf-features"></a>
@@ -5024,8 +5027,12 @@ fonts:
     weight: 500
 ```
 
-Then refer to the family in the theme (`font-family: "Inter", sans-serif`). Word cannot embed
-fonts, so the font must be installed for Word to use it; the PDF always has it.
+Then refer to the family in the theme (`font-family: "Inter", sans-serif`). The PDF always has
+the font. Word output names the family too, whatever fonts the build machine has installed, and
+table column widths, code line spacing and form row heights are measured with these files, so
+the same source gives the same `.docx` on every machine. Charts are measured and drawn with
+them as well. Word cannot embed fonts, so the font must be installed where the `.docx` is
+opened for Word to draw it.
 
 ```yaml
 lang: de                              # hyphenation dictionary and PDF language

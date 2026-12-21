@@ -43,7 +43,8 @@ encoding:
   The map charts below match your data to them by name, ISO code or FIPS code.
 - **Theme.** The spec holds data and encodings only. Colours, fonts, gridlines and the series palette
   come from the same theme as Mermaid diagrams (`--mddoc-diagram-*` properties and the brand colours;
-  the series lead with the brand primary), and anything under the spec's own `config` wins.
+  the series lead with the brand primary), and anything under the spec's own `config` wins. Fonts
+  added with the [`fonts`](../../md-doc-authoring/references/pdf-features.md#pdf-features-fonts) key are used to measure and draw chart text.
 - **Size.** `width` and `height` size the whole chart including axes and legend. The default width is
   the text column (at most 720px) and the default height 320px; `width: container` means the default.
   Charts that carry their own layout (the full-Vega ones, repeats and facets) keep their own size.

@@ -89,4 +89,6 @@ run does not label samples pass or fail; it is a review aid.
   [PDF features](../../md-doc-authoring/references/pdf-features.md#pdf-features)). Word does take the `description` and `keywords` metadata and
   the `{chapter}`, `{section}` and `{title}` header and footer tokens.
 - **Fonts and emoji.** Unsupported emoji glyphs, and fonts that are not installed on the viewing
-  machine, fall back differently per application.
+  machine, fall back differently per application. A family added with the
+  [`fonts`](../../md-doc-authoring/references/pdf-features.md#pdf-features-fonts) key counts as available when the Word file is built: Word gets
+  that family name and its tables are laid out with those files, as in the PDF.
