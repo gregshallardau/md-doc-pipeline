@@ -323,9 +323,42 @@ function check(condition, message) {
     await delay(200);
     check(!(await dialogOpen()) && exists("reports/nested.md"), "Delete on a folder removes nothing");
 
+    // ── Changes on disk always reach the tree, even while it has focus ────
+    // Force the race behind a flaky "deleted file stays in the tree" failure: a file
+    // appears between a poll's /api/changes and the tree reload it triggers, then goes
+    // again. The client stored the older signature, so deleting the file must still
+    // change it (folder mtimes), or the tree would keep the row for good.
+    await row("notes.md").click();
+    check(
+      await page.evaluate(() => document.activeElement?.dataset?.path === "notes.md"),
+      "A click keeps focus on the tree row",
+    );
+    let raced = false;
+    let reloadedAfterRace = false;
+    const onRequest = (request) => {
+      if (raced && new URL(request.url()).pathname.endsWith("/api/tree")) reloadedAfterRace = true;
+    };
+    page.on("request", onRequest);
+    await page.route("**/api/changes*", async (route) => {
+      if (raced) return route.continue();
+      const response = await route.fetch();
+      fs.writeFileSync(path.join(workspace, "arrived.md"), "# Arrived\n");
+      raced = true;
+      await route.fulfill({ response });
+    });
+    // An edit elsewhere makes the next poll reload the tree.
+    fs.writeFileSync(path.join(workspace, "reports", "nested.md"), "# Nested, edited\n");
+    await row("arrived.md").waitFor();
+    check(reloadedAfterRace, "The file arrived between a poll and the tree reload it caused");
+    fs.rmSync(path.join(workspace, "arrived.md"));
+    await row("arrived.md").waitFor({ state: "detached" });
+    check(true, "A file deleted on disk leaves the tree while the tree has focus");
+    await page.unroute("**/api/changes*");
+    page.off("request", onRequest);
+
     check(!errors.length, "No page errors:\n" + errors.join("\n"));
     console.log(
-      `${checks} explorer browser checks passed (inline create and rename, tree keys, context menus, trash, dialogs)`,
+      `${checks} explorer browser checks passed (inline create and rename, tree keys, context menus, trash, dialogs, changes on disk)`,
     );
   } catch (error) {
     if (page) await page.screenshot({ path: path.join(os.tmpdir(), "md-doc-explorer-failure.png") });

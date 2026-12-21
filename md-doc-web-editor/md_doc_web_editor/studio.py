@@ -633,8 +633,15 @@ def install_studio(app, workspace, build_root, builds, write_lock):
     def changes():
         from md_doc.config import _find_repo_root
 
+        # The client stores the signature it read *before* reloading the tree, so the
+        # signature must never repeat once anything changes: a file created and deleted
+        # again would otherwise restore the old file set's signature, and the stale tree
+        # (still listing the deleted file) would never refresh. A folder's mtime moves
+        # forward on every create, delete and rename inside it, so it rules that out
+        # (and also notices new empty folders, which hold no files to stat).
         files = {}
-        for index, full in enumerate(project_files(_find_repo_root(workspace))):
+        root = _find_repo_root(workspace)
+        for index, full in enumerate(project_files(root, directories=True)):
             if index >= 10000:
                 break
             stat = full.stat()

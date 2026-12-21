@@ -47,6 +47,25 @@ def wait_job(client, job):
     return job
 
 
+def test_change_signature_never_repeats_after_a_file_comes_and_goes(project):
+    # The editor stores the signature it read before reloading the tree. If the tree
+    # reload already saw a new file, deleting that file must still change the signature,
+    # or the tree keeps listing a file that no longer exists (#130, #131).
+    with TestClient(create_app(project)) as client:
+        signature = lambda: client.get("/api/changes").json()["signature"]  # noqa: E731
+        before = signature()
+        assert signature() == before, "an idle workspace keeps its signature"
+        time.sleep(0.05)
+        (project / "broken.md").write_text("# Broken\n")
+        assert signature() != before
+        (project / "broken.md").unlink()
+        assert signature() != before, "create-then-delete must not restore the old signature"
+        settled = signature()
+        time.sleep(0.05)
+        (project / "empty-folder").mkdir()
+        assert signature() != settled, "a new empty folder is a change too"
+
+
 def test_composed_outline_uses_unsaved_context_nested_templates_and_source_locations(project):
     source = (
         "---\ncover_page: true\n---\n# {{ product }} report\n\n"
