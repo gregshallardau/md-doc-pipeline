@@ -13,6 +13,8 @@ context, plus a special ``include_path`` helper for fragment discovery.
 from __future__ import annotations
 
 import re
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
@@ -23,9 +25,47 @@ from jinja2 import (
     Undefined,
     StrictUndefined,
 )
+from jinja2.runtime import Context
 from jinja2.sandbox import SandboxedEnvironment
 
 from .config import coerce_bool, load_config
+
+
+@dataclass
+class RenderTrace:
+    """What one render actually used: the fragments loaded and the names read.
+
+    ``templates`` lists every file the loader read for ``{% include %}``,
+    ``{% import %}`` and ``{% from %}`` (transitively, in load order).
+    ``names`` holds every variable name a template looked up in its context,
+    including inside included fragments and imported macros. Names set locally
+    with ``{% set %}`` or bound by ``{% for %}`` never reach the context and are
+    not recorded. :func:`md_doc.document_date.resolve` uses both.
+    """
+
+    templates: list[Path] = field(default_factory=list)
+    names: set[str] = field(default_factory=set)
+
+
+class _RecordingContext(Context):
+    """Jinja context that logs each name it resolves into the environment's trace."""
+
+    def resolve_or_missing(self, key: str) -> Any:
+        trace = getattr(self.environment, "md_doc_trace", None)
+        if trace is not None:
+            trace.names.add(key)
+        return super().resolve_or_missing(key)
+
+
+_TRACES: dict[Path, RenderTrace] = {}
+_TRACES_LOCK = threading.Lock()
+
+
+def last_trace(doc_path: Path) -> RenderTrace | None:
+    """The trace of the most recent :func:`render` of *doc_path* in this process."""
+    with _TRACES_LOCK:
+        return _TRACES.get(Path(doc_path).resolve())
+
 
 BLANK_MARKER = "<!-- md-doc-blank -->"
 BLANK_MARKER_RE = re.compile(r"[ \t]*" + re.escape(BLANK_MARKER) + r"[ \t]*")
@@ -99,9 +139,11 @@ class _MarkdownLoader(BaseLoader):
         allowed_roots: list[Path] | None = None,
         source_transform: Callable[[str, Path], str] | None = None,
         mark_blanks: bool = False,
+        trace: RenderTrace | None = None,
     ) -> None:
         self._source_transform = source_transform
         self._mark_blanks = mark_blanks
+        self._trace = trace
         roots = [p.resolve() for p in (allowed_roots or search_dirs)]
         self._roots = roots
         self._dirs = [
@@ -131,10 +173,17 @@ class _MarkdownLoader(BaseLoader):
                 found.append(candidate)
         return found
 
+    def _record(self, paths: list[Path]) -> None:
+        if self._trace is not None:
+            for path in paths:
+                if path not in self._trace.templates:
+                    self._trace.templates.append(path)
+
     def get_source(self, environment: Environment, template: str) -> tuple[str, str, Any]:
         found = self._candidates(template)
         if not found:
             raise TemplateNotFound(template)
+        self._record(found if _is_macro_library(template) else found[:1])
         if _is_macro_library(template) and len(found) > 1:
             # Macro libraries layer instead of replacing: shared definitions first,
             # then each deeper folder's, so a macro redefined deeper wins and every
@@ -221,6 +270,7 @@ def render(
     extra_search_dirs: list[Path] | None = None,
     strict: bool = False,
     source_transform: Callable[[str, Path], str] | None = None,
+    trace: RenderTrace | None = None,
 ) -> str:
     """
     Render a Markdown file through Jinja2.
@@ -245,6 +295,10 @@ def render(
     source_transform:
         Optional in-memory source annotation for editor tooling. Applied to the
         document and loaded fragments without changing files or configuration.
+    trace:
+        Optional :class:`RenderTrace` to fill with the fragments loaded and the
+        variable names read. Every render also stores its trace for
+        :func:`last_trace`, which the document-date resolver reads.
 
     Returns
     -------
@@ -267,11 +321,13 @@ def render(
         search_dirs = search_dirs + [Path(d) for d in extra_search_dirs]
 
     mark_blanks = coerce_bool(config.get("preserve_blank_lines"), True)
+    trace = trace if trace is not None else RenderTrace()
     loader = _MarkdownLoader(
         search_dirs,
         [repo_root] + list(extra_search_dirs or []),
         source_transform,
         mark_blanks=mark_blanks,
+        trace=trace,
     )
 
     undefined_cls = StrictUndefined if strict else Undefined
@@ -286,6 +342,10 @@ def render(
         lstrip_blocks=True,  # fragments join without blank lines between them
         autoescape=False,  # Markdown — no HTML escaping
     )
+    # Record every name a template resolves (document, fragments, macros) so
+    # the document date can follow exactly the config keys the content reads.
+    env.context_class = _RecordingContext
+    env.md_doc_trace = trace  # type: ignore[attr-defined]
 
     raw = doc_path.read_text(encoding="utf-8")
     if source_transform:
@@ -305,6 +365,8 @@ def render(
         body = mark_blank_lines(body)
     tmpl = env.from_string(body)
     rendered_body = _separate_merged_tables(tmpl.render(**context))
+    with _TRACES_LOCK:
+        _TRACES[doc_path] = trace
 
     return frontmatter + rendered_body
 

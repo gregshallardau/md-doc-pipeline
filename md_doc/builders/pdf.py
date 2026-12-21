@@ -22,7 +22,6 @@ Config keys consumed
 
 from __future__ import annotations
 
-import datetime
 import logging
 import re
 from collections.abc import Callable
@@ -1161,6 +1160,7 @@ def _build_html(
     theme_body_justify: bool = False,
     theme_css_text: str | None = None,
     extra_head: str = "",
+    created: str | None = None,
 ) -> str:
     css_uri = css_path.as_uri()
 
@@ -1224,7 +1224,7 @@ def _build_html(
         stylesheets=(theme_css_text or "", header_style, footer_style),
         running_titles=uses_running_titles(header_text, footer_left, footer_center, footer_right),
     )
-    meta_tags = head_meta(full_config or {}, author=author)
+    meta_tags = head_meta(full_config or {}, author=author, created=created)
 
     cover_html = ""
     cover_support_style = ""
@@ -1967,7 +1967,12 @@ def build(
 
     title: str = config.get("title") or _extract_title(body) or out_path.stem
     author: str = config.get("author", "Document Producer")
-    date_str: str = config.get("date") or f"{(today := datetime.date.today()).day} {today:%B %Y}"
+    # One shared rule for every format: explicit `date`, else SOURCE_DATE_EPOCH,
+    # else when the document's content last changed (md_doc.document_date).
+    from ..config import document_date
+
+    doc_date = document_date(doc_path, config, repo_root=repo_root)
+    date_str: str = doc_date.text
 
     cover_page: bool = coerce_bool(config.get("cover_page"), False)
 
@@ -2170,6 +2175,7 @@ def build(
         author,
         html_body,
         css_path,
+        created=doc_date.iso,
         cover_page=cover_page,
         cover_cfg=config,
         cover_logo_uri=cover_logo_uri,
