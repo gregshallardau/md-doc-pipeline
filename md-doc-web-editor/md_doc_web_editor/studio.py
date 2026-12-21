@@ -775,33 +775,27 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                 ):
                     raise HTTPException(409, "Select an existing file and an unused destination")
                 if req.action == "rename":
+                    from .state_db import rename
+
                     source.rename(destination)
+                    rename(source, destination)
                 else:
                     shutil.copy2(source, destination)
             elif req.action == "trash":
                 if not source.is_file():
                     raise HTTPException(400, "Only files can be moved to trash")
-                trash = workspace / ".editor-trash"
-                trash.mkdir(exist_ok=True)
-                identifier = secrets.token_hex(12)
-                folder = trash / identifier
-                folder.mkdir()
-                source.rename(folder / source.name)
-                (folder / "location.json").write_text(json.dumps({"path": req.path}))
-                return {"ok": True, "restore": identifier}
+                from .state_db import trash
+
+                # The file's bytes move into the per-user state database.
+                return {"ok": True, "restore": trash(workspace, source)}
             elif req.action == "restore":
                 import re
 
+                from .state_db import restore_from_trash
+
                 if not re.fullmatch(r"[a-f0-9]{24}", req.destination):
                     raise HTTPException(400, "Invalid trash item")
-                folder = workspace / ".editor-trash" / req.destination
-                if not folder.is_dir() or folder.is_symlink():
-                    raise HTTPException(404, "Trash item missing")
-                original = path(json.loads((folder / "location.json").read_text())["path"])
-                if original.exists():
-                    raise HTTPException(409, "Original filename is occupied")
-                (folder / original.name).rename(original)
-                shutil.rmtree(folder)
+                restore_from_trash(workspace, req.destination, path)
             else:
                 raise HTTPException(400, "Unknown file action")
         return {

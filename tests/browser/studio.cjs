@@ -74,7 +74,16 @@ function check(condition, message) {
       "--port",
       String(port),
     ],
-    { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Keep the editor state database and preview cache out of the real user folders.
+      env: {
+        ...process.env,
+        MD_DOC_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "md-doc-studio-data-")),
+        MD_DOC_CACHE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "md-doc-studio-cache-")),
+      },
+    },
   );
   let output = "";
   server.stdout.on("data", (chunk) => {
@@ -991,14 +1000,22 @@ function check(condition, message) {
     await page.locator("#settings-delay").selectOption("3000");
     await page.getByRole("button", { name: "Done", exact: true }).click();
     check(
-      await page.evaluate(() =>
-        Object.keys(localStorage).some(
-          (key) =>
-            key.endsWith(":previewDelay") &&
-            localStorage.getItem(key) === "3000",
+      await page
+        .waitForFunction(
+          async () => {
+            const response = await fetch("/api/ui-state" + location.search, {
+              cache: "no-store",
+            });
+            return (await response.json()).values.previewDelay === 3000;
+          },
+          null,
+          { timeout: 5000 },
+        )
+        .then(
+          () => true,
+          () => false,
         ),
-      ),
-      "Preview delay preference persists for the workspace",
+      "Preview delay preference persists for the workspace (server UI state)",
     );
     await page.keyboard.press("Control+k");
     await page.locator("#command-query").fill("> Studio settings");

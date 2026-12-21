@@ -1,0 +1,271 @@
+"""The editor's view of the per-user state database (:mod:`md_doc.editor_state`).
+
+History, trash and dismissed shared-content matches are keyed by *scope*: the
+project root of the file (``_find_repo_root``), so a document keeps one history
+whether the editor was opened at the workspace or at a folder inside it. UI state
+is keyed by the folder the editor was opened at.
+
+Nothing here writes into a workspace. Files that older editors left there
+(``.editor-history/``, ``.editor-trash/``, ``.editor-ignored-matches.json``) are
+imported once per process and still read as a fallback for one release; they are
+deleted only through :func:`install_state`'s ``/api/state/legacy/delete``.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import shutil
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+from md_doc import editor_state
+from md_doc.config import _find_repo_root
+from md_doc.editor_state import LEGACY_IGNORED, LEGACY_TRASH, get_db
+
+logger = logging.getLogger(__name__)
+
+_migrated: set[tuple[Path, Path]] = set()
+_migrate_lock = threading.Lock()
+
+
+def scope_of(path: Path) -> tuple[Path, str]:
+    """The scope root for *path* and *path* relative to it (POSIX)."""
+    path = Path(path)
+    base = path if path.is_dir() else path.parent
+    root = _find_repo_root(base)
+    for candidate in (path.resolve(), Path(os.path.abspath(path))):
+        if candidate.is_relative_to(root):
+            return root, candidate.relative_to(root).as_posix()
+    base = base.resolve()
+    return base, "." if path.is_dir() else path.name
+
+
+def ensure_migrated(root: Path) -> None:
+    """Import legacy workspace state under *root* once per process (never deletes)."""
+    db = get_db()
+    scope = scope_of(root)[0]
+    key = (db.path, scope)
+    with _migrate_lock:
+        if key in _migrated:
+            return
+        _migrated.add(key)
+    try:
+        report = db.import_legacy(scope)
+        if report.errors:
+            logger.warning("Editor state import from %s: %s", scope, "; ".join(report.errors))
+    except Exception as exc:  # noqa: BLE001 - old files stay readable as a fallback
+        logger.warning("Could not import editor state from %s: %s", scope, exc)
+
+
+def preserve_revision(path: Path, content: bytes) -> None:
+    """Record *content* as a revision of *path* in the state database."""
+    root, relative = scope_of(path)
+    get_db().add_revision(root, relative, content)
+
+
+def ignored(workspace: Path) -> dict[str, Any]:
+    """Dismissed matches for *workspace*, including a legacy file changed since import."""
+    db = get_db()
+    root = scope_of(workspace)[0]
+    legacy = Path(workspace) / LEGACY_IGNORED
+    if legacy.is_file():
+        relative = scope_of(legacy)[1]
+        recorded = {s["source"]: s for s in db.legacy_sources(root)}
+        if relative not in recorded or not recorded[relative]["unchanged"]:
+            db.import_legacy(root, only=[legacy])
+    return db.ignored(root)
+
+
+def set_ignored(workspace: Path, key: str, value: bool, name: str = "") -> None:
+    get_db().set_ignored(scope_of(workspace)[0], key, value, name)
+
+
+def rename(source: Path, destination: Path) -> None:
+    """Move a file's history with it."""
+    old_root, old = scope_of(source)
+    new_root, new = scope_of(destination)
+    if old_root == new_root:
+        get_db().rename_path(old_root, old, new)
+
+
+def trash(workspace: Path, source: Path) -> str:
+    """Move *source* (a file) into the database trash and return the item id."""
+    root, relative = scope_of(source)
+    content = source.read_bytes()
+    identifier = get_db().trash_put(root, relative, content, mode=source.stat().st_mode & 0o777)
+    source.unlink()
+    return identifier
+
+
+class UiStateRequest(BaseModel):
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
+def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path]) -> None:
+    """History, trash, UI state and migration endpoints for one editor root.
+
+    *locate* turns an API path into a file (same rules as ``/api/file``). Trash paths
+    are relative to *workspace*, like ``/api/files/action``.
+    """
+    workspace = Path(workspace).resolve()
+    ensure_migrated(workspace)
+
+    def check(path: str) -> Path:
+        try:
+            return locate(path)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    # ── UI state: the seam for client-side loadUiState / saveUiState ─────────
+
+    @app.get("/api/ui-state")
+    def get_ui_state():
+        return {"values": get_db().ui_state(workspace)}
+
+    @app.put("/api/ui-state")
+    def put_ui_state(req: UiStateRequest):
+        if len(req.values) > 200 or any(len(key) > 200 for key in req.values):
+            raise HTTPException(400, "Too many or too long UI state keys")
+        import json
+
+        if len(json.dumps(req.values)) > 2 * 1024 * 1024:
+            raise HTTPException(413, "UI state is too large")
+        get_db().set_ui_state(workspace, req.values)
+        return {"ok": True}
+
+    # ── History ─────────────────────────────────────────────────────────────
+
+    @app.get("/api/history")
+    def history(path: str):
+        full = check(path)
+        root, relative = scope_of(full)
+        items = [
+            {k: r[k] for k in ("hash", "created_at", "size", "source")}
+            for r in get_db().revisions(root, relative)
+        ]
+        known = {item["hash"] for item in items}
+        for legacy in editor_state.legacy_history(full):  # fallback for one release
+            if legacy["hash"] not in known:
+                items.append(
+                    {
+                        "hash": legacy["hash"],
+                        "created_at": legacy["created_at"],
+                        "size": legacy["size"],
+                        "source": "legacy",
+                    }
+                )
+        items.sort(key=lambda item: item["created_at"], reverse=True)
+        return {"path": path, "revisions": items}
+
+    @app.get("/api/history/revision")
+    def history_revision(path: str, hash: str):
+        if not re.fullmatch(r"[0-9a-f]{64}", hash):
+            raise HTTPException(400, "Unknown revision")
+        full = check(path)
+        root, relative = scope_of(full)
+        content = get_db().revision_content(root, relative, hash)
+        if content is None:
+            legacy = next((r for r in editor_state.legacy_history(full) if r["hash"] == hash), None)
+            if legacy is None:
+                raise HTTPException(404, "Revision not found")
+            content = legacy["file"].read_bytes()
+        try:
+            text = content.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(415, "Revision is not UTF-8 text") from exc
+        return {"path": path, "hash": hash, "content": text}
+
+    # ── Trash ───────────────────────────────────────────────────────────────
+
+    @app.get("/api/trash")
+    def trash_list():
+        root = scope_of(workspace)[0]
+        items = []
+        for item in get_db().trash_items(root):
+            original = root / item["path"]
+            if original.is_relative_to(workspace):
+                relative = original.relative_to(workspace).as_posix()
+                items.append({**item, "path": relative, "legacy": False})
+        known = {item["id"] for item in items}
+        legacy = workspace / LEGACY_TRASH
+        if legacy.is_dir() and not legacy.is_symlink():
+            import json
+
+            for folder in sorted(legacy.iterdir()):
+                if folder.name in known or not re.fullmatch(r"[a-f0-9]{24}", folder.name):
+                    continue
+                try:
+                    path = json.loads((folder / "location.json").read_text())["path"]
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+                items.append(
+                    {
+                        "id": folder.name,
+                        "path": path,
+                        "deleted_at": folder.stat().st_mtime,
+                        "size": None,
+                        "legacy": True,
+                    }
+                )
+        return {"items": items}
+
+    # ── Migration from workspace files ──────────────────────────────────────
+
+    @app.get("/api/state/legacy")
+    def legacy_sources():
+        root = scope_of(workspace)[0]
+        return {
+            "database": str(get_db().path),
+            "sources": [
+                s
+                for s in get_db().legacy_sources(root)
+                if (root / s["source"]).is_relative_to(workspace)
+            ],
+        }
+
+    @app.post("/api/state/legacy/delete")
+    def legacy_delete():
+        root = scope_of(workspace)[0]
+        with write_lock:
+            # Import anything new first so deletion never loses a copy.
+            get_db().import_legacy(root)
+            deleted = get_db().delete_legacy(root, within=workspace)
+        return {"deleted": deleted}
+
+
+def restore_from_trash(workspace: Path, identifier: str, resolve: Callable[[str], Path]) -> Path:
+    """Put trash item *identifier* back where it came from; returns the restored path."""
+    db = get_db()
+    root = scope_of(workspace)[0]
+    item = db.trash_get(root, identifier)
+    if item is not None:
+        original = root / item["path"]
+        if not original.resolve().is_relative_to(Path(workspace).resolve()):
+            raise HTTPException(400, "Trash item belongs to another workspace")
+        if original.exists():
+            raise HTTPException(409, "Original filename is occupied")
+        if not original.parent.is_dir():
+            original.parent.mkdir(parents=True)
+        from .snapshots import atomic_write_bytes
+
+        atomic_write_bytes(original, item["content"], item["mode"])
+        db.trash_delete(identifier)
+        return original
+    # Fallback for one release: an item an older editor put in .editor-trash.
+    import json
+
+    folder = Path(workspace) / LEGACY_TRASH / identifier
+    if not folder.is_dir() or folder.is_symlink():
+        raise HTTPException(404, "Trash item missing")
+    original = resolve(json.loads((folder / "location.json").read_text())["path"])
+    if original.exists():
+        raise HTTPException(409, "Original filename is occupied")
+    (folder / original.name).rename(original)
+    shutil.rmtree(folder)
+    return original

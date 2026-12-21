@@ -109,9 +109,9 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
         fixed = Workspace(root.name, root)
     project_root = find_project(project)
 
-    # App-owned storage: an idle sweeper and shutdown cleanup bound disk usage.
-    storage = Path(tempfile.gettempdir()) / "md-doc-edit-builds"
-    storage.mkdir(mode=0o700, exist_ok=True)
+    # App-owned storage in the user cache folder (never the workspace): an idle
+    # sweeper and shutdown cleanup bound disk usage.
+    storage = _build_storage(fixed.root if fixed else project_root)
     # Recover abandoned app directories after a crash. Live apps touch their root
     # every minute; allow the full build timeout plus token TTL before removal.
     for orphan in storage.iterdir():
@@ -137,10 +137,24 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
                 builds.pop(token, None)
                 shutil.rmtree(build_root / token, ignore_errors=True)
 
+    def prune_state() -> None:
+        """Apply history retention and trash expiry at most once a day."""
+        from md_doc.editor_state import get_db
+
+        try:
+            db = get_db()
+            if db.prune_due():
+                db.prune()
+        except Exception as exc:  # noqa: BLE001 - maintenance must not stop the editor
+            import logging
+
+            logging.getLogger(__name__).warning("Editor state maintenance failed: %s", exc)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async def sweep() -> None:
             while True:
+                await asyncio.to_thread(prune_state)
                 prune_builds()
                 prune_ws_exports()
                 if hasattr(app.state, "studio"):
@@ -456,7 +470,6 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     # ── Shared-content refactor ───────────────────────────────────────────────
 
     _FRAGMENT_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,60}")
-    _IGNORED_FILE = ".editor-ignored-matches.json"
 
     def _api_path(ws: Workspace, path: Path) -> str:
         return _prefix(ws) + path.relative_to(ws.root).as_posix()
@@ -468,13 +481,9 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
         return "project:" + path.relative_to(_find_repo_root(ws.root)).as_posix()
 
     def _ignored(ws: Workspace) -> dict[str, Any]:
-        import json
+        from .state_db import ignored
 
-        try:
-            data = json.loads((ws.root / _IGNORED_FILE).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        return ignored(ws.root)
 
     def _refactor_groups(path: str, min_docs: int, min_chars: int):
         from md_doc.refactor import find_shared_sections
@@ -526,20 +535,14 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     @app.post("/api/refactor/ignore")
     def refactor_ignore(req: IgnoreRequest) -> JSONResponse:
         """Hide (or restore) a match so it moves to the panel's Hidden list."""
-        import json
-
-        from .snapshots import atomic_write
+        from .state_db import set_ignored
 
         if not re.fullmatch(r"t?[0-9a-f]{15,16}", req.key):
             raise HTTPException(400, "Unknown match")
         ws, _ = _locate(req.path)
         with write_lock:
-            data = _ignored(ws)
-            if req.ignored:
-                data[req.key] = {"name": req.name[:120]}
-            else:
-                data.pop(req.key, None)
-            atomic_write(ws.root / _IGNORED_FILE, json.dumps(data, indent=2, sort_keys=True) + "\n")
+            _ignored(ws)  # import a legacy file first, so un-hiding sticks
+            set_ignored(ws.root, req.key, req.ignored, req.name[:120])
         return JSONResponse({"ok": True, "ignored": req.ignored})
 
     @app.post("/api/refactor/apply")
@@ -857,6 +860,11 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     install_studio(
         app, fixed.root if fixed else discover(project_root)[0].root, build_root, builds, write_lock
     )
+    from .state_db import install_state
+
+    install_state(
+        app, fixed.root if fixed else discover(project_root)[0].root, write_lock, _safe_path
+    )
     from .git_api import install_git
 
     install_git(app, fixed.root if fixed else discover(project_root)[0].root, write_lock)
@@ -876,6 +884,18 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
 
 
 # ── Module-level helpers (kept top-level so tests can import them) ───────────
+
+
+def _build_storage(project: Path) -> Path:
+    """Preview and build scratch space: the user cache folder, never the project."""
+    from md_doc.editor_state import cache_dir
+
+    storage = cache_dir() / "editor-builds"
+    if storage.resolve().is_relative_to(project.resolve()):
+        # A cache folder inside the project would end up in snapshots; use the temp dir.
+        storage = Path(tempfile.gettempdir()) / "md-doc-edit-builds"
+    storage.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return storage
 
 
 def _parse_frontmatter(text: str) -> dict[str, Any]:
