@@ -4883,6 +4883,9 @@ See the [theming guide](#themes) for what Word reads from a theme and the
 - `tests/parity/` renders controlled fixtures with LibreOffice and asserts physical geometry
   (page size, bands, footers, fonts) against the PDF within stated tolerances. It runs in CI as
   *Rendered Word/PDF parity*.
+- `tests/test_golden.py` builds reference documents to PDF and DOCX and compares them with
+  approved outputs, so a change that moves something elsewhere is caught (see
+  [Golden-output tests](#word-and-pdf-golden-outputs)). It runs in the normal test job.
 - `tools/build_sample_gallery.py` and `tools/inspect_sample_gallery.py` build every sample in
   `examples/` as PDF and DOCX and record page counts and vertical drift for review.
 
@@ -4895,6 +4898,60 @@ uv run --group parity python tools/inspect_sample_gallery.py --output build/samp
 
 Install LibreOffice Writer (and its Math component for equations) and the fonts first. A gallery
 run does not label samples pass or fail; it is a review aid.
+
+<a id="word-and-pdf-golden-outputs"></a>
+
+#### Golden-output tests
+
+`tests/golden/documents/` holds a few reference documents with a small `_meta.yml` and theme
+cascade: a report (cover page, header bar, section bars, lists, callouts, footnotes, adjacent and
+headerless tables, maths, page and section breaks), Mermaid diagrams and Mermaid charts,
+Vega-Lite charts, a fillable form, a reviewed draft built in all five review variants, and a client
+folder with an override theme. `tests/test_golden.py` builds them with `md-doc build` and
+compares every output with its approved copy in `tests/golden/approved/`:
+
+- **PDF**, by structure rather than bytes: page count and size, and per page every text run with
+  its font, size, colour and position, every rectangle (fills and rules), image, link and form
+  field. Positions are rounded to 0.5pt and may move by 1pt; text, fonts, colours and sizes must
+  match. Each page is also rendered at 36 DPI, and no more than 0.1% of its pixels may differ
+  (after a 1px blur) from the approved PNG, which catches diagrams and other drawings.
+- **DOCX**, by the XML of the body, styles (only those the document uses), headers, footers,
+  footnotes and comments, with rsids and dates removed, plus `summary.txt`, an outline of
+  paragraphs and styles, tables, sections, headers, footers and embedded images.
+
+When a change alters the output on purpose, approve the new output and commit it with the change,
+so the reviewer sees exactly what moved in the pull request:
+
+```sh
+uv run pytest tests/test_golden.py               # compare (part of the normal test run)
+uv run pytest tests/test_golden.py --update-golden   # rewrite the approved outputs
+git diff --stat tests/golden/approved/           # review what changed before committing
+MD_DOC_GOLDEN_ARTIFACTS=build/golden uv run pytest tests/test_golden.py  # keep actual outputs
+```
+
+A failure lists the differences beyond the tolerances and a diff of the summary. With
+`MD_DOC_GOLDEN_ARTIFACTS` set, the actual PDFs, Word files, summaries, page PNGs and a
+`page-N-difference.png` (changed pixels in red) are written there; CI uploads them when the
+test job fails. To add a fixture, add the document (or its output) under
+`tests/golden/documents/`, list its outputs in `OUTPUTS` in `tests/test_golden.py`, and approve it.
+
+The outputs are deterministic: the fixtures fix `date` and `author`, the test sets
+`SOURCE_DATE_EPOCH`, and every font in the fixture theme is `Golden Sans`, which the `fonts` key
+binds to the Liberation Sans files (SIL Open Font License) that ship with the browser editor's
+pdf.js, copied into the build at test time. The Word builder also looks fonts up on the machine (it
+resolves CSS fallback lists such as `'Golden Sans', sans-serif` and sizes table columns, code lines
+and form rows with the installed fonts), so the test builds under a fontconfig file whose only
+installed font is the same Liberation Sans renamed `Golden Sans`, and registers it with Vega-Lite
+too; otherwise the `.docx` would name the machine's default sans (Inter on one system, DejaVu Sans
+on another). `test_word_fonts_are_pinned` fails if any other font reaches the Word output. Two
+builds produce byte-identical approved files. Machine fonts are therefore never used; a glyph
+missing from Liberation Sans has no fallback in the test and draws as a missing-glyph box, so keep
+fixture text to Latin characters. The text layout itself comes from the system's Pango and HarfBuzz:
+the approved files are made on Ubuntu 24.04, the same as CI, and the position and pixel tolerances
+absorb sub-point shaping differences on other systems. On a very different system, run the suite
+before changing anything; if it already fails, compare against CI rather than approving local
+output. The Vega-Lite document needs the `charts` extra (`uv sync --group dev --extra charts`) and
+is skipped without it.
 
 <a id="word-and-pdf-known-differences"></a>
 

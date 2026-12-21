@@ -1,0 +1,25 @@
+P[Heading1] Golden Diagrams
+P[Heading2] Flowchart
+P[Normal] [image]
+P[Heading2] Sequence
+P[Normal] [image]
+P[Heading2] State
+P[Normal] [image]
+P[Heading2] Gantt
+P[Normal] [image]
+P[Heading2] Charts
+P[Normal] [image]
+P[Normal] [image]
+P[Normal] [image]
+P[Normal] [image]
+SECTION 11906x16838 portrait
+FOOTER1: Golden Test Co	7 October 2026	Page [field]1 of [field]1
+HEADER1: 
+MEDIA .png 884x292
+MEDIA .png 536x380
+MEDIA .png 1141x120
+MEDIA .png 1244x347
+MEDIA .png 619x439
+MEDIA .png 733x384
+MEDIA .png 948x555
+MEDIA .png 392x307

@@ -1,0 +1,263 @@
+{"pages": [
+ {
+  "size": [595.5, 842.0],
+  "runs": [
+   ["GOLDEN FIXTURE", "Golden-Sans-Bold", 8.5, "#2e86c1", 79.5, 212.0, 187.0, 220.5],
+   ["Golden Report", "Golden-Sans-Bold", 24.0, "#1b4f72", 79.5, 253.0, 246.0, 277.0],
+   ["Layout features that other changes must not move", "Golden-Sans-Bold", 13.0, "#5d6d7e", 79.5, 303.5, 392.0, 316.5],
+   ["Version 1.0", "Golden-Sans-Italic", 9.5, "#5d6d7e", 79.5, 369.0, 127.0, 378.5],
+   ["Prepared by", "Golden-Sans-Bold", 10.5, "#2c3e50", 79.5, 396.0, 140.0, 406.5],
+   [" Golden Fixture", "Golden-Sans", 10.5, "#7f8c9a", 140.0, 396.0, 212.0, 406.5],
+   ["Date", "Golden-Sans-Bold", 10.5, "#2c3e50", 79.5, 414.5, 102.0, 425.0],
+   [" 7 October 2026 ", "Golden-Sans", 10.5, "#7f8c9a", 102.0, 414.5, 180.5, 425.0],
+   ["Golden Fixture · Confidential", "Golden-Sans", 8.0, "#7f8c9a", 79.5, 792.0, 180.5, 800.0],
+   ["Golden Report", "Golden-Sans", 8.0, "#ffffff", 0.0, -32.5, 52.0, -24.5]
+  ],
+  "rects": [
+   ["#1b4f72", "none", 0.0, 0.0, 595.5, 28.5],
+   ["#1b4f72", "none", 0.0, 813.5, 595.5, 842.0],
+   ["#1b4f72", "none", 79.5, 340.5, 193.0, 343.5],
+   ["#2563eb", "none", -71.0, -51.0, 652.0, -17.0],
+   ["#2e86c1", "none", 0.0, 28.5, 17.0, 368.5],
+   ["#d5d8dc", "none", 79.5, 776.5, 538.5, 802.0],
+   ["#d5d8dc", "none", 79.5, 777.5, 538.5, 802.0],
+   ["#ffffff", "none", 0.0, 0.0, 595.5, 842.0]
+  ],
+  "images": [
+   [79.5, 170.0, 151.5, 194.0],
+   [455.5, -43.0, 527.0, -19.0]
+  ],
+  "annots": []
+ },
+ {
+  "size": [595.5, 842.0],
+  "runs": [
+   ["Text and lists", "Golden-Sans-Bold", 12.5, "#ffffff", 83.0, 76.0, 162.0, 88.5],
+   ["Body text with ", "Golden-Sans", 10.5, "#2c3e50", 71.0, 106.5, 139.0, 117.0],
+   ["bold", "Golden-Sans-Bold", 10.5, "#1b4f72", 139.0, 106.5, 161.5, 117.0],
+   [", ", "Golden-Sans", 10.5, "#2c3e50", 161.5, 106.5, 167.0, 117.0],
+   ["italic", "Golden-Sans-Italic", 10.5, "#7f8c9a", 167.0, 106.5, 188.0, 117.0],
+   [", ", "Golden-Sans", 10.5, "#2c3e50", 188.0, 106.5, 194.0, 117.0],
+   ["inline code", "Golden-Sans", 8.5, "#1b4f72", 198.0, 108.5, 238.5, 117.0],
+   [" and a ", "Golden-Sans", 10.5, "#2c3e50", 242.5, 106.5, 274.5, 117.0],
+   ["link", "Golden-Sans", 10.5, "#2e86c1", 274.5, 106.5, 290.5, 117.0],
+   [" <https://example.com>", "Golden-Sans", 7.0, "#7f8c9a", 290.5, 109.5, 363.0, 116.5],
+   [". A statement with a page footnote.", "Golden-Sans", 10.5, "#2c3e50", 363.0, 106.5, 524.5, 117.0],
+   ["1", "Golden-Sans", 5.6, "#2c3e50", 524.5, 107.5, 527.5, 113.5],
+   ["Another sentence cites a second note.", "Golden-Sans", 10.5, "#2c3e50", 71.0, 124.0, 249.5, 134.5],
+   ["2", "Golden-Sans", 5.6, "#2c3e50", 249.5, 125.0, 252.5, 130.5],
+   ["First bullet", "Golden-Sans", 10.5, "#2c3e50", 87.0, 148.0, 135.5, 158.5],
+   ["Second bullet with a longer line of text that has to wrap onto a second line in the text column so", "Golden-Sans", 10.5, "#2c3e50", 87.0, 168.0, 528.5, 178.5],
+   ["that the wrap point is part of the approved layout", "Golden-Sans", 10.5, "#2c3e50", 87.0, 184.5, 311.5, 195.0],
+   ["Nested bullet", "Golden-Sans", 10.5, "#2c3e50", 103.0, 204.5, 164.0, 215.0],
+   ["Another nested bullet", "Golden-Sans", 10.5, "#2c3e50", 103.0, 224.5, 202.0, 235.0],
+   ["Third bullet", "Golden-Sans", 10.5, "#2c3e50", 87.0, 249.0, 139.0, 259.5],
+   ["An ordered list (a paragraph keeps it from joining the bullets above):", "Golden-Sans", 10.5, "#2c3e50", 71.0, 274.0, 386.5, 284.5],
+   ["First step", "Golden-Sans", 10.5, "#2c3e50", 87.0, 298.0, 130.0, 308.5],
+   ["Second step", "Golden-Sans", 10.5, "#2c3e50", 87.0, 318.0, 145.0, 328.5],
+   ["Sub-step one", "Golden-Sans", 10.5, "#2c3e50", 103.0, 338.0, 165.5, 348.5],
+   ["Sub-step two", "Golden-Sans", 10.5, "#2c3e50", 103.0, 357.5, 164.0, 368.0],
+   ["Third step", "Golden-Sans", 10.5, "#2c3e50", 87.0, 382.5, 133.5, 393.0],
+   ["Term", "Golden-Sans-Bold", 10.5, "#1b4f72", 71.0, 407.5, 96.0, 418.0],
+   ["A definition list entry.", "Golden-Sans", 10.5, "#2c3e50", 85.0, 425.0, 180.5, 435.5],
+   ["Callouts and quotes", "Golden-Sans-Bold", 12.5, "#ffffff", 83.0, 463.0, 202.5, 475.5],
+   ["Remember", "Golden-Sans-Bold-Italic", 10.5, "#1b4f72", 84.0, 500.5, 138.0, 511.0],
+   ["A plain blockquote with a list:", "Golden-Sans-Italic", 10.5, "#7f8c9a", 84.0, 520.0, 218.5, 530.5],
+   ["Quoted item one", "Golden-Sans-Italic", 10.5, "#7f8c9a", 100.0, 540.0, 177.5, 550.5],
+   ["Quoted item two", "Golden-Sans-Italic", 10.5, "#7f8c9a", 100.0, 560.0, 176.5, 570.5],
+   ["A neutral callout box.", "Golden-Sans", 10.5, "#2c3e50", 84.0, 601.0, 181.5, 611.5],
+   ["WARNING", "Golden-Sans-Bold", 7.5, "#1b4f72", 84.0, 637.0, 126.0, 644.5],
+   ["Do not restart the service during business hours.", "Golden-Sans", 10.5, "#2c3e50", 84.0, 652.5, 309.5, 663.0],
+   ["Tip", "Golden-Sans-Bold", 7.5, "#1b4f72", 84.0, 689.0, 97.0, 696.5],
+   ["• ", "Golden-Sans", 10.5, "#2c3e50", 80.5, 148.0, 87.0, 158.5],
+   ["• ", "Golden-Sans", 10.5, "#2c3e50", 80.5, 168.0, 87.0, 178.5],
+   ["◦ ", "Golden-Sans", 10.5, "#2c3e50", 96.0, 204.5, 103.0, 215.0],
+   ["◦ ", "Golden-Sans", 10.5, "#2c3e50", 96.0, 224.5, 103.0, 235.0],
+   ["• ", "Golden-Sans", 10.5, "#2c3e50", 80.5, 249.0, 87.0, 259.5],
+   ["1. ", "Golden-Sans", 10.5, "#2c3e50", 75.0, 298.0, 87.0, 308.5],
+   ["2. ", "Golden-Sans", 10.5, "#2c3e50", 75.0, 318.0, 87.0, 328.5],
+   ["1. ", "Golden-Sans", 10.5, "#2c3e50", 91.0, 338.0, 103.0, 348.5],
+   ["2. ", "Golden-Sans", 10.5, "#2c3e50", 91.0, 357.5, 103.0, 368.0],
+   ["3. ", "Golden-Sans", 10.5, "#2c3e50", 75.0, 382.5, 87.0, 393.0],
+   ["A tip directly after a warning stays a separate box.", "Golden-Sans", 10.5, "#2c3e50", 84.0, 704.5, 315.5, 715.0],
+   ["• ", "Golden-Sans-Italic", 10.5, "#7f8c9a", 93.5, 540.0, 100.0, 550.5],
+   ["• ", "Golden-Sans-Italic", 10.5, "#7f8c9a", 93.5, 560.0, 100.0, 570.5],
+   ["Golden Report", "Golden-Sans", 8.0, "#ffffff", 71.0, 18.5, 123.0, 26.5],
+   ["1. The first footnote, printed at the foot of its page.", "Golden-Sans", 8.0, "#2c3e50", 71.0, 760.0, 249.0, 768.0],
+   ["2. The second footnote.", "Golden-Sans", 8.0, "#2c3e50", 71.0, 770.5, 156.0, 778.5],
+   ["Golden Test Co", "Golden-Sans", 7.5, "#7f8c9a", 71.0, 809.0, 122.5, 816.5],
+   ["7 October 2026", "Golden-Sans", 7.5, "#7f8c9a", 279.0, 809.0, 330.5, 816.5],
+   ["Page 2 of 6", "Golden-Sans", 7.5, "#7f8c9a", 500.0, 809.0, 538.5, 816.5]
+  ],
+  "rects": [
+   ["#2563eb", "none", 0.0, 0.0, 595.5, 34.0],
+   ["#2563eb", "none", 71.0, 65.0, 538.5, 97.5],
+   ["#2563eb", "none", 71.0, 452.0, 538.5, 484.5],
+   ["#2563eb", "none", 71.0, 593.0, 538.5, 622.5],
+   ["#2563eb", "none", 74.0, 593.0, 538.5, 622.5],
+   ["#2e86c1", "none", 71.0, 490.5, 538.5, 585.0],
+   ["#2e86c1", "none", 74.0, 490.5, 538.5, 585.0],
+   ["#2e9e5b", "none", 71.0, 682.0, 538.5, 725.5],
+   ["#2e9e5b", "none", 74.0, 682.0, 538.5, 725.5],
+   ["#b0b7bf", "none", 71.0, 754.5, 538.5, 779.5],
+   ["#b0b7bf", "none", 71.0, 755.0, 538.5, 779.5],
+   ["#c0392b", "none", 71.0, 630.5, 538.5, 674.0],
+   ["#c0392b", "none", 74.0, 630.5, 538.5, 674.0],
+   ["#e7f4ec", "none", 71.0, 682.0, 538.5, 725.5],
+   ["#e9effd", "none", 71.0, 593.0, 538.5, 622.5],
+   ["#eef5fa", "none", 71.0, 490.5, 538.5, 585.0],
+   ["#f2f8fb", "none", 194.0, 107.0, 242.5, 117.5],
+   ["#f9ebea", "none", 71.0, 630.5, 538.5, 674.0]
+  ],
+  "images": [
+   [421.0, 8.0, 492.5, 32.0]
+  ],
+  "annots": [
+   ["Link", "https://example.com", 274.5, 102.5, 363.0, 120.0],
+   ["Link", "https://example.com", 290.5, 106.5, 363.0, 118.5]
+  ]
+ },
+ {
+  "size": [595.5, 842.0],
+  "runs": [
+   ["Tables", "Golden-Sans-Bold", 12.5, "#ffffff", 83.0, 62.0, 121.5, 74.5],
+   ["ITEM", "Golden-Sans-Bold", 8.5, "#ffffff", 80.0, 98.0, 101.5, 106.5],
+   ["QUANTITY", "Golden-Sans-Bold", 8.5, "#ffffff", 345.0, 98.0, 391.0, 106.5],
+   ["PRICE", "Golden-Sans-Bold", 8.5, "#ffffff", 501.5, 98.0, 529.0, 106.5],
+   ["Widgets", "Golden-Sans", 9.5, "#2c3e50", 80.0, 122.5, 114.0, 132.0],
+   ["10", "Golden-Sans", 9.5, "#2c3e50", 381.0, 122.5, 391.5, 132.0],
+   ["$25.00", "Golden-Sans", 9.5, "#2c3e50", 500.5, 122.5, 529.5, 132.0],
+   ["Gadgets", "Golden-Sans", 9.5, "#2c3e50", 80.0, 148.5, 116.0, 158.0],
+   ["4", "Golden-Sans", 9.5, "#2c3e50", 386.0, 148.5, 391.5, 158.0],
+   ["$120.00", "Golden-Sans", 9.5, "#2c3e50", 495.0, 148.5, 529.5, 158.0],
+   ["Sprockets", "Golden-Sans", 9.5, "#2c3e50", 80.0, 174.5, 122.0, 184.0],
+   ["250", "Golden-Sans", 9.5, "#2c3e50", 375.5, 174.5, 391.5, 184.0],
+   ["$0.40", "Golden-Sans", 9.5, "#2c3e50", 506.0, 174.5, 529.5, 184.0],
+   ["SECOND TABLE", "Golden-Sans-Bold", 8.5, "#ffffff", 80.0, 213.0, 150.5, 221.5],
+   ["DIRECTLY AFTER THE FIRST", "Golden-Sans-Bold", 8.5, "#ffffff", 257.5, 213.0, 384.5, 221.5],
+   ["Adjacent tables", "Golden-Sans", 9.5, "#2c3e50", 80.0, 237.5, 145.0, 247.0],
+   ["stay separate", "Golden-Sans", 9.5, "#2c3e50", 257.5, 237.5, 314.5, 247.0],
+   ["Signed", "Golden-Sans", 9.5, "#2c3e50", 80.0, 276.0, 109.5, 285.5],
+   ["Golden Fixture", "Golden-Sans", 9.5, "#2c3e50", 220.0, 276.0, 282.5, 285.5],
+   ["Date", "Golden-Sans", 9.5, "#2c3e50", 80.0, 302.0, 100.0, 311.5],
+   ["7 October 2026", "Golden-Sans", 9.5, "#2c3e50", 220.0, 302.0, 285.5, 311.5],
+   ["Maths", "Golden-Sans-Bold", 12.5, "#ffffff", 83.0, 345.0, 119.0, 357.5],
+   ["The roots are ", "Golden-Sans", 10.5, "#2c3e50", 71.0, 376.5, 136.0, 387.0],
+   [" for any quadratic.", "Golden-Sans", 10.5, "#2c3e50", 225.0, 376.5, 309.0, 387.0],
+   ["Golden Report", "Golden-Sans", 8.0, "#ffffff", 71.0, 18.5, 123.0, 26.5],
+   ["Golden Test Co", "Golden-Sans", 7.5, "#7f8c9a", 71.0, 809.0, 122.5, 816.5],
+   ["7 October 2026", "Golden-Sans", 7.5, "#7f8c9a", 279.0, 809.0, 330.5, 816.5],
+   ["Page 3 of 6", "Golden-Sans", 7.5, "#7f8c9a", 500.0, 809.0, 538.5, 816.5]
+  ],
+  "rects": [
+   ["#000000", "none", 163.0, 383.0, 222.5, 384.0],
+   ["#000000", "none", 192.0, 372.5, 222.5, 373.0],
+   ["#000000", "none", 301.0, 414.0, 344.5, 414.5],
+   ["#1b4f72", "none", 71.0, 89.5, 230.0, 113.5],
+   ["#1b4f72", "none", 71.0, 204.5, 248.5, 228.5],
+   ["#1b4f72", "none", 230.0, 89.5, 400.5, 113.5],
+   ["#1b4f72", "none", 248.5, 204.5, 538.5, 228.5],
+   ["#1b4f72", "none", 400.5, 89.5, 538.5, 113.5],
+   ["#2563eb", "none", 0.0, 0.0, 595.5, 34.0],
+   ["#2563eb", "none", 71.0, 51.0, 538.5, 83.5],
+   ["#2563eb", "none", 71.0, 334.0, 538.5, 367.0],
+   ["#eef5fa", "none", 71.0, 139.5, 230.0, 166.0],
+   ["#eef5fa", "none", 71.0, 293.5, 211.0, 319.5],
+   ["#eef5fa", "none", 211.0, 293.5, 538.5, 319.5],
+   ["#eef5fa", "none", 230.0, 139.5, 400.5, 166.0],
+   ["#eef5fa", "none", 400.5, 139.5, 538.5, 166.0]
+  ],
+  "images": [
+   [421.0, 8.0, 492.5, 32.0]
+  ],
+  "annots": []
+ },
+ {
+  "size": [595.5, 842.0],
+  "runs": [
+   ["Breaks and sections", "Golden-Sans-Bold", 15.0, "#ffffff", 83.0, 81.0, 229.0, 96.0],
+   ["After a page break", "Golden-Sans-Bold", 12.5, "#ffffff", 83.0, 130.5, 192.0, 143.0],
+   ["This heading starts a new page after an explicit page break.", "Golden-Sans", 10.5, "#2c3e50", 71.0, 161.5, 348.5, 172.0],
+   ["Golden Report", "Golden-Sans", 8.0, "#ffffff", 71.0, 18.5, 123.0, 26.5],
+   ["Golden Test Co", "Golden-Sans", 7.5, "#7f8c9a", 71.0, 809.0, 122.5, 816.5],
+   ["7 October 2026", "Golden-Sans", 7.5, "#7f8c9a", 279.0, 809.0, 330.5, 816.5],
+   ["Page 4 of 6", "Golden-Sans", 7.5, "#7f8c9a", 500.0, 809.0, 538.5, 816.5]
+  ],
+  "rects": [
+   ["#2563eb", "none", 0.0, 0.0, 595.5, 34.0],
+   ["#2563eb", "none", 71.0, 69.0, 538.5, 106.0],
+   ["#2563eb", "none", 71.0, 120.0, 538.5, 152.5]
+  ],
+  "images": [
+   [421.0, 8.0, 492.5, 32.0]
+  ],
+  "annots": []
+ },
+ {
+  "size": [842.0, 595.5],
+  "runs": [
+   ["Landscape section", "Golden-Sans-Bold", 12.5, "#ffffff", 83.0, 76.0, 195.5, 88.5],
+   ["QUARTER", "Golden-Sans-Bold", 8.5, "#ffffff", 80.0, 112.0, 124.5, 120.5],
+   ["NORTH", "Golden-Sans-Bold", 8.5, "#ffffff", 302.0, 112.0, 333.5, 120.5],
+   ["SOUTH", "Golden-Sans-Bold", 8.5, "#ffffff", 422.0, 112.0, 453.5, 120.5],
+   ["EAST", "Golden-Sans-Bold", 8.5, "#ffffff", 531.0, 112.0, 555.0, 120.5],
+   ["WEST", "Golden-Sans-Bold", 8.5, "#ffffff", 635.5, 112.0, 661.5, 120.5],
+   ["TOTAL", "Golden-Sans-Bold", 8.5, "#ffffff", 746.5, 112.0, 776.0, 120.5],
+   ["Q1", "Golden-Sans", 9.5, "#2c3e50", 80.0, 136.5, 92.5, 146.0],
+   ["120", "Golden-Sans", 9.5, "#2c3e50", 318.0, 136.5, 334.0, 146.0],
+   ["98", "Golden-Sans", 9.5, "#2c3e50", 443.0, 136.5, 453.5, 146.0],
+   ["143", "Golden-Sans", 9.5, "#2c3e50", 539.5, 136.5, 555.5, 146.0],
+   ["87", "Golden-Sans", 9.5, "#2c3e50", 651.0, 136.5, 662.0, 146.0],
+   ["448", "Golden-Sans", 9.5, "#2c3e50", 760.5, 136.5, 776.0, 146.0],
+   ["Q2", "Golden-Sans", 9.5, "#2c3e50", 80.0, 162.5, 92.5, 172.0],
+   ["131", "Golden-Sans", 9.5, "#2c3e50", 318.0, 162.5, 334.0, 172.0],
+   ["102", "Golden-Sans", 9.5, "#2c3e50", 438.0, 162.5, 453.5, 172.0],
+   ["150", "Golden-Sans", 9.5, "#2c3e50", 539.5, 162.5, 555.5, 172.0],
+   ["91", "Golden-Sans", 9.5, "#2c3e50", 651.0, 162.5, 662.0, 172.0],
+   ["474", "Golden-Sans", 9.5, "#2c3e50", 760.5, 162.5, 776.0, 172.0],
+   ["Golden Report", "Golden-Sans", 8.0, "#ffffff", 71.0, 18.5, 123.0, 26.5],
+   ["Golden Test Co", "Golden-Sans", 7.5, "#7f8c9a", 71.0, 562.5, 122.5, 570.0],
+   ["7 October 2026", "Golden-Sans", 7.5, "#7f8c9a", 402.0, 562.5, 454.0, 570.0],
+   ["Page 5 of 6", "Golden-Sans", 7.5, "#7f8c9a", 747.0, 562.5, 785.0, 570.0]
+  ],
+  "rects": [
+   ["#1b4f72", "none", 71.0, 103.5, 222.0, 127.5],
+   ["#1b4f72", "none", 222.0, 103.5, 343.0, 127.5],
+   ["#1b4f72", "none", 343.0, 103.5, 462.5, 127.5],
+   ["#1b4f72", "none", 462.5, 103.5, 564.5, 127.5],
+   ["#1b4f72", "none", 564.5, 103.5, 671.0, 127.5],
+   ["#1b4f72", "none", 671.0, 103.5, 785.0, 127.5],
+   ["#2563eb", "none", 0.0, 0.0, 842.0, 34.0],
+   ["#2563eb", "none", 71.0, 65.0, 785.0, 97.5],
+   ["#eef5fa", "none", 71.0, 153.5, 222.0, 180.0],
+   ["#eef5fa", "none", 222.0, 153.5, 343.0, 180.0],
+   ["#eef5fa", "none", 343.0, 153.5, 462.5, 180.0],
+   ["#eef5fa", "none", 462.5, 153.5, 564.5, 180.0],
+   ["#eef5fa", "none", 564.5, 153.5, 671.0, 180.0],
+   ["#eef5fa", "none", 671.0, 153.5, 785.0, 180.0]
+  ],
+  "images": [
+   [624.5, 8.0, 696.0, 32.0]
+  ],
+  "annots": []
+ },
+ {
+  "size": [595.5, 842.0],
+  "runs": [
+   ["Back to portrait", "Golden-Sans-Bold", 12.5, "#ffffff", 83.0, 76.0, 175.0, 88.5],
+   ["The theme's original orientation is restored.", "Golden-Sans", 10.5, "#2c3e50", 71.0, 106.5, 272.0, 117.0],
+   ["Golden Report", "Golden-Sans", 8.0, "#ffffff", 71.0, 18.5, 123.0, 26.5],
+   ["Golden Test Co", "Golden-Sans", 7.5, "#7f8c9a", 71.0, 809.0, 122.5, 816.5],
+   ["7 October 2026", "Golden-Sans", 7.5, "#7f8c9a", 279.0, 809.0, 330.5, 816.5],
+   ["Page 6 of 6", "Golden-Sans", 7.5, "#7f8c9a", 500.0, 809.0, 538.5, 816.5]
+  ],
+  "rects": [
+   ["#2563eb", "none", 0.0, 0.0, 595.5, 34.0],
+   ["#2563eb", "none", 71.0, 65.0, 538.5, 97.5]
+  ],
+  "images": [
+   [421.0, 8.0, 492.5, 32.0]
+  ],
+  "annots": []
+ }
+]}
