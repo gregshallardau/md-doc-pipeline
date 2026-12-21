@@ -54,7 +54,6 @@ from ._assets import (
     _EMU_PER_PX,
     _MERMAID_IMG_RE,
     _drop_empty_table_headers,
-    _render_mermaid_to_images,
     _resolve_asset,
 )
 
@@ -68,6 +67,7 @@ _MD_EXTENSIONS = [
     "abbr",
     "attr_list",
     "md_in_html",
+    "md_doc.lists",  # a change of list marker type starts a new list
 ]
 
 _SLIDE_BREAK_RE = re.compile(r"<!--\s*slide\s*-->", re.IGNORECASE)
@@ -979,7 +979,7 @@ def build(
     try:
         from .pdf import _resolve_css, _resolve_logo
         from ..docx_theme import _load_css_with_imports
-        from ..mermaid import diagram_theme
+        from ..diagram_theme import diagram_theme
 
         css = _resolve_css(config, repo_root, doc_path=doc_path)
         mermaid_theme = diagram_theme(
@@ -990,18 +990,21 @@ def build(
         )
     except Exception:
         mermaid_theme = None
-    html, images = _render_mermaid_to_images(html, mermaid_theme)
+    # Fenced blocks plugins render (Mermaid, charts, ...) become pictures.
+    from ..fences import render_images as _render_fences
     from .docx import _render_component_svgs
 
-    html = _render_component_svgs(html, images)
-    from ..charts import render_to_images as _render_charts_to_images
-
-    html = _render_charts_to_images(
+    images: list[tuple[bytes, int, int]] = []
+    html = _render_fences(
         html,
         mermaid_theme,
         images,
-        base_dir=(doc_path.parent if doc_path and doc_path.is_file() else doc_path),
+        fmt="pptx",
+        config=config,
+        doc_path=doc_path,
+        repo_root=repo_root,
     )
+    html = _render_component_svgs(html, images)
 
     # Presentation base + slide size.
     template = (

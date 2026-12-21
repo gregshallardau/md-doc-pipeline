@@ -85,7 +85,7 @@ def is_vega(spec: dict[str, Any]) -> bool:
 
 def vega_config(theme: dict[str, str] | None = None) -> dict[str, Any]:
     """Vega ``config`` from the diagram theme tokens (brand colours, font, ink)."""
-    from .mermaid import _CATEGORICAL, _CATEGORICAL_DARK, _palette, _series_palette, _tokens
+    from .diagram_theme import _CATEGORICAL, _CATEGORICAL_DARK, _palette, _series_palette, _tokens
 
     t = _tokens(theme)
     given = theme or {}
@@ -318,10 +318,10 @@ def register_fonts(stack: str) -> None:
     vl-convert measures and draws chart text with its own font database, not
     the PDF's ``@font-face`` rules, so a family supplied only by the ``fonts``
     key would fall back to a machine font. Each file the diagram fonts hold for
-    a family named in *stack* (``mermaid.register_fonts``) is registered as a
+    a family named in *stack* (``diagram_theme.register_fonts``) is registered as a
     copy renamed to that family, spelled as the stack spells it.
     """
-    from .mermaid import _REGISTERED_FONTS
+    from .diagram_theme import _REGISTERED_FONTS
 
     wanted = [
         (name, file)
@@ -404,6 +404,48 @@ def _recover(vlc: Any) -> None:
             continue
 
 
+def align_nice_to_ticks(node: Any) -> None:
+    """Round each continuous scale's domain to the ticks its axis draws.
+
+    Vega-Lite compiles a quantitative scale to ``nice: true`` -- rounded for d3's
+    default of ten ticks -- but its axis to ``tickCount: ceil(height/40)``.  When
+    the plot is short enough for the axis to draw fewer ticks (as it is once
+    ``autosize: fit`` takes the axes out of the height), the domain ends between
+    ticks: values up to 55 give a 0-55 axis labelled every 10, so the top of the
+    axis carries no label and the tallest bar runs into the chart's top edge.
+    Giving ``nice`` the axis's own tick count ends the domain on a labelled tick.
+    """
+    if isinstance(node, list):
+        for item in node:
+            align_nice_to_ticks(item)
+        return
+    if not isinstance(node, dict):
+        return
+    counts: dict[str, Any] = {}
+    for axis in node.get("axes") or []:
+        if isinstance(axis, dict) and "tickCount" in axis and "values" not in axis:
+            counts.setdefault(str(axis.get("scale")), axis["tickCount"])
+    for scale in node.get("scales") or []:
+        if (
+            isinstance(scale, dict)
+            and scale.get("nice") is True
+            and scale.get("type", "linear") == "linear"
+            and scale.get("name") in counts
+        ):
+            scale["nice"] = counts[scale["name"]]
+    for mark in node.get("marks") or []:
+        align_nice_to_ticks(mark)
+
+
+def _to_vega(vlc: Any, spec: dict[str, Any]) -> dict[str, Any]:
+    """The Vega spec to render: a Vega spec as written, Vega-Lite compiled and tick-aligned."""
+    if is_vega(spec):
+        return spec
+    vega = vlc.vegalite_to_vega(spec, vl_version=VEGALITE_VERSION)
+    align_nice_to_ticks(vega)
+    return vega
+
+
 def render_svg(
     source: str,
     theme: dict[str, str] | None = None,
@@ -416,9 +458,7 @@ def render_svg(
     except Exception as exc:
         raise ChartError("charts need the 'charts' extra (uv sync --extra charts)") from exc
     try:
-        if is_vega(spec):
-            return vlc.vega_to_svg(spec)
-        return vlc.vegalite_to_svg(spec, vl_version=VEGALITE_VERSION)
+        return vlc.vega_to_svg(_to_vega(vlc, spec))
     except Exception as exc:
         _recover(vlc)
         raise ChartError(str(exc).splitlines()[0] if str(exc) else "render failed") from exc
@@ -438,10 +478,7 @@ def render_png(
     except Exception as exc:
         raise ChartError("charts need the 'charts' extra (uv sync --extra charts)") from exc
     try:
-        if is_vega(spec):
-            png = vlc.vega_to_png(spec, scale=_RASTER_SCALE)
-        else:
-            png = vlc.vegalite_to_png(spec, vl_version=VEGALITE_VERSION, scale=_RASTER_SCALE)
+        png = vlc.vega_to_png(_to_vega(vlc, spec), scale=_RASTER_SCALE)
     except Exception as exc:
         _recover(vlc)
         raise ChartError(str(exc).splitlines()[0] if str(exc) else "render failed") from exc

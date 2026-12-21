@@ -501,7 +501,7 @@ def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
     from jinja2.sandbox import SandboxedEnvironment
 
     from .config import coerce_bool
-    from .config_schema import BOOL_KEYS
+    from .config_schema import BOOL_KEYS, plugin_keys
 
     env = SandboxedEnvironment(undefined=DebugUndefined, trim_blocks=True, lstrip_blocks=True)
     result = dict(config)
@@ -515,7 +515,8 @@ def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
     # Coerce boolean keys to real bools *after* rendering.  A rendered template
     # (or a quoted YAML value) yields the string "false", and plain bool("false")
     # is True — so builders must receive a proper bool, not a truthy string.
-    for key in BOOL_KEYS:
+    bool_keys = set(BOOL_KEYS) | {k for k, spec in plugin_keys().items() if spec.type == "bool"}
+    for key in bool_keys:
         if key in result and not isinstance(result[key], bool):
             result[key] = coerce_bool(result[key])
     return result
@@ -778,12 +779,227 @@ def doctor() -> None:
         except Exception:  # noqa: BLE001
             click.echo(f"  {_dim('·')} {label} — {_dim(note)}")
 
+    click.echo("\n" + _bold("Editor state") + _dim(" (history, trash, layout; not content)"))
+    from . import editor_state
+
+    state_path = editor_state.db_path()
+    if state_path.exists():
+        click.echo(f"  {_dim('·')} database {state_path}  ({_human_size(editor_state.db_size())})")
+    else:
+        click.echo(f"  {_dim('·')} database {state_path}  {_dim('(not created yet)')}")
+    click.echo(f"  {_dim('·')} preview cache {editor_state.cache_dir()}")
+    click.echo(f"  {_dim('·')} {_dim('shrink it with: md-doc editor-state prune')}")
+
+    _doctor_plugins()
+
     click.echo("")
     if ok:
         click.echo(_ok("✓ All required checks passed."))
     else:
         click.echo(_err("✗ Some required checks failed — see hints above."), err=True)
         sys.exit(1)
+
+
+def _human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} GB"  # pragma: no cover
+
+
+# ---------------------------------------------------------------------------
+# editor-state
+# ---------------------------------------------------------------------------
+
+
+@main.group("editor-state")
+def editor_state_cmd() -> None:
+    """Inspect, prune and migrate the web editor's state database.
+
+    The browser editor keeps revision history, the trash, hidden shared-content
+    matches and UI layout in one SQLite file per user (see ``md-doc doctor`` for
+    where). Deleting it loses only that convenience data, never a document.
+    """
+
+
+@editor_state_cmd.command("info")
+def editor_state_info() -> None:
+    """Show the database location, size and what it holds per workspace."""
+    from .editor_state import StateDB
+
+    info = StateDB().info()
+    click.echo(f"Database: {info['path']}")
+    if not info["exists"]:
+        click.echo(_dim("  (not created yet — the editor creates it on first use)"))
+        return
+    click.echo(
+        f"Size: {_human_size(info['size'])}  ·  {info['revisions']} revisions, "
+        f"{info['blobs']} stored versions ({_human_size(info['stored_bytes'])} compressed), "
+        f"{info['trash']} in trash"
+    )
+    for ws in info["workspaces"]:
+        click.echo(
+            f"  {ws['path']}\n    {ws['revisions']} revisions of {ws['files']} files · "
+            f"{ws['trash']} in trash · {ws['ignored']} hidden matches · {ws['ui_keys']} UI settings"
+        )
+
+
+@editor_state_cmd.command("prune")
+@click.option(
+    "--trash-days",
+    type=click.IntRange(min=0),
+    default=None,
+    help="Purge trash older than this many days (default 30).",
+)
+@click.option(
+    "--no-vacuum",
+    is_flag=True,
+    default=False,
+    help="Skip VACUUM (rewriting the file to return free space to the disk).",
+)
+def editor_state_prune(trash_days: int | None, no_vacuum: bool) -> None:
+    """Apply history retention, empty old trash and compact the database.
+
+    Keeps every revision for 7 days, then one per day up to 30 days, then one per
+    week; a file's newest revision is always kept. The editor does the same pruning
+    once a day on its own; this command also runs VACUUM.
+    """
+    from .editor_state import TRASH_DAYS, StateDB, db_size
+
+    db = StateDB()
+    if not db.path.exists():
+        click.echo(f"Nothing to prune: {db.path} does not exist.")
+        return
+    before = db_size(db.path)
+    stats = db.prune(trash_days=TRASH_DAYS if trash_days is None else trash_days)
+    if not no_vacuum:
+        db.vacuum()
+    click.echo(
+        f"Removed {stats['revisions']} revisions, {stats['trash']} trash items and "
+        f"{stats['blobs']} unused versions. "
+        f"{_human_size(before)} → {_human_size(db_size(db.path))}."
+    )
+
+
+@editor_state_cmd.command("history")
+@click.argument("file", type=click.Path(path_type=Path, dir_okay=False))
+@click.option(
+    "--revision",
+    "revision",
+    default=None,
+    help="Print this revision (a hash, or a unique prefix of one) to stdout.",
+)
+def editor_state_history(file: Path, revision: str | None) -> None:
+    """List the editor's saved revisions of FILE, or print one.
+
+    For recovery without the editor: ``md-doc editor-state history doc.md
+    --revision 3fa2 > recovered.md``.
+    """
+    import datetime
+
+    from .editor_state import StateDB, legacy_history
+
+    full = file.resolve()
+    scope = _find_repo_root(full.parent)
+    relative = full.relative_to(scope).as_posix()
+    db = StateDB()
+    items = db.revisions(scope, relative) if db.path.exists() else []
+    known = {item["hash"] for item in items}
+    items += [item for item in legacy_history(full) if item["hash"] not in known]
+    if revision is None:
+        if not items:
+            click.echo(f"No saved revisions of {file}.")
+        for item in sorted(items, key=lambda r: r["created_at"], reverse=True):
+            when = datetime.datetime.fromtimestamp(item["created_at"]).strftime("%Y-%m-%d %H:%M")
+            click.echo(f"{item['hash'][:12]}  {when}  {_human_size(item['size'])}")
+        return
+    matches = [item for item in items if item["hash"].startswith(revision.lower())]
+    if len(matches) != 1:
+        raise click.UsageError(
+            f"{'No' if not matches else 'More than one'} revision of {file} matches {revision!r}."
+        )
+    content = (
+        matches[0]["file"].read_bytes()
+        if "file" in matches[0]
+        else db.revision_content(scope, relative, matches[0]["hash"])
+    )
+    click.echo((content or b"").decode("utf-8", errors="replace"), nl=False)
+
+
+@editor_state_cmd.command("migrate")
+@click.argument("root", default=".", type=click.Path(path_type=Path, file_okay=False))
+@click.option(
+    "--delete-old",
+    is_flag=True,
+    default=False,
+    help="After a verified import, delete the old .editor-* files (asks first).",
+)
+@click.option("--yes", is_flag=True, default=False, help="Do not ask before deleting.")
+def editor_state_migrate(root: Path, delete_old: bool, yes: bool) -> None:
+    """Import .editor-history/, .editor-trash/ and .editor-ignored-matches.json.
+
+    Older editors kept these inside the workspace. The editor imports them on its
+    own when it opens a workspace; this command does it for ROOT's project without
+    starting the editor. Nothing is deleted unless you pass --delete-old and confirm,
+    and only copies that were verified and have not changed since are deleted.
+    """
+    from .editor_state import StateDB
+
+    scope = _find_repo_root(root.resolve())
+    db = StateDB()
+    report = db.import_legacy(scope)
+    click.echo(f"Project: {scope}")
+    if not report.sources:
+        click.echo("No old editor state files found.")
+        return
+    click.echo(
+        f"Imported {report.revisions} revisions, {report.trash} trash items and "
+        f"{report.ignored} hidden matches into {db.path}."
+    )
+    for error in report.errors:
+        click.echo(_warn(f"  ! {error}"))
+    sources = db.legacy_sources(scope)
+    for entry in sources:
+        mark = _ok("✓ verified") if entry["deletable"] else _warn("✗ not verified")
+        click.echo(f"  {mark}  {entry['source']}  ({entry['items']} items)")
+    deletable = [e for e in sources if e["deletable"]]
+    if not delete_old:
+        if deletable:
+            click.echo(_dim("Run again with --delete-old to remove the verified copies."))
+        return
+    if not deletable:
+        click.echo("Nothing can be deleted safely.")
+        return
+    if not yes and not click.confirm(f"Delete {len(deletable)} old editor state location(s)?"):
+        click.echo("Kept the old files.")
+        return
+    for source in db.delete_legacy(scope):
+        click.echo(f"  deleted {source}")
+
+
+def _doctor_plugins() -> None:
+    """List loaded, failed, disabled and known-but-missing plugins (never fails doctor)."""
+    from .plugins import API_VERSION, DISABLE_ENV, INSTALL_HINTS, registry
+
+    reg = registry()
+    click.echo("\n" + _bold("Plugins") + _dim(f" (md-doc plugin API {API_VERSION})"))
+    for name, plugin in sorted(reg.plugins.items()):
+        origin = "built in" if reg.is_builtin(name) else f"v{plugin.version or '?'}"
+        fences = ", ".join(f"```{lang}" for lang in sorted(plugin.fences))
+        keys = ", ".join(key.name for key in plugin.config_keys)
+        detail = "; ".join(part for part in (fences, keys) if part)
+        click.echo(
+            f"  {_ok('✓')} {name}  {_dim(origin)}" + (f" — {_dim(detail)}" if detail else "")
+        )
+    for name, reason in sorted(reg.failed.items()):
+        click.echo(f"  {_err('✗')} {name} — {reason}")
+    for name in sorted(reg.disabled):
+        click.echo(f"  {_dim('·')} {name} — {_dim(f'disabled by {DISABLE_ENV}')}")
+    for name, hint in sorted(INSTALL_HINTS.items()):
+        if name not in reg.plugins and name not in reg.failed and name not in reg.disabled:
+            click.echo(f"  {_dim('·')} {name} — {_dim(f'not installed ({hint})')}")
 
 
 # ---------------------------------------------------------------------------

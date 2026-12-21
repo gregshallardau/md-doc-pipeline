@@ -36,11 +36,11 @@ Automatic preview generation waits **1.5 seconds** after typing stops. Choose **
 
 For inline Markdown edits, including unsaved included `.md` files, PDF preview retains the previous layout in an isolated worker. It maps composed content blocks to pages and resumes layout ten pages before the earliest changed block, moving farther back for enclosing paragraphs, tables, heading groups or an unsafe page boundary. Unchanged earlier body pages are reused; headers and footers are refreshed so final page totals remain correct. Markdown composition and CSS calculation still run for the complete document.
 
-The page visible when rendering starts can update before the rest of the document finishes. It appears over the previous PDF with **Updating · visible page ready** status. This page is provisional: total-page counts and references may change, and text selection/forms on it wait for the completed PDF. The final PDF replaces the temporary page, restoring normal viewer features. Downloads, search and thumbnails continue to refer to the last completed PDF during rendering. Pop-out preview receives the same page updates.
+The page visible when rendering starts can update before the rest of the document finishes. It appears over the previous PDF with **Updating · visible page ready** status. This page is provisional: total-page counts and references may change, and text selection/forms on it wait for the completed PDF. The final PDF replaces the temporary page, restoring normal viewer features. Downloads, search and thumbnails continue to refer to the last completed PDF during rendering. The preview window receives the same page updates.
 
 Theme, metadata and asset changes invalidate the cache. Interactive forms, footnotes, cross-reference counters, multi-column/flex/grid layouts and general floating/absolutely positioned content use a full render. The pipeline's hidden running date and cover artwork are supported. The adapter is verified against **WeasyPrint 68.1**, pinned by the editor package; other installed versions fall back to the public full-render API. PDF exports always use the normal full renderer. This first implementation rebuilds the tail after an edit; it does not yet reuse an unchanged tail or provide exact Markdown-line-to-page navigation.
 
-Use **Pop out preview** in the output preview header to open a resizable window, including on a second monitor. It follows the editor’s rendered updates, including unsaved changes, and has independent zoom, page navigation, search, thumbnails and PDF download. Clicking the button again focuses the existing window. Rendering and automatic/manual refresh remain controlled by the editor.
+Use **Move preview to new window** (the arrow button in the preview panel's header, or the command of the same name) to open the preview in a resizable window, including on a second monitor. The preview panel leaves the dock while the window is open and comes back when you close the window or press its **Dock in editor** button. The window follows the editor’s rendered updates, including unsaved changes, and has independent zoom, page navigation, search, thumbnails and PDF download. Using the action again focuses the existing window. Rendering and automatic/manual refresh remain controlled by the editor.
 
 Linked folders whose targets remain inside the configured workspace are scanned and included in preview snapshots. Cycles, external links and unreadable directories appear as scan diagnostics instead of silently disappearing.
 
@@ -76,11 +76,21 @@ Add `--no-browser` to start only the server. The editor and pipeline must be ins
 - **Pinned document**: opening its metadata, theme or included template keeps the document visible in the preview. Opening another document selects that document's output.
 - **Current output**: a status label distinguishes current, updating, out-of-date and failed output. The last successful PDF remains visible during updates and errors. Errors and renderer logs are available from the status bar.
 
-Drag either separator to resize navigation or source/preview. Focus a separator and use arrows (Shift for larger steps), Home/End, or double-click to reset. **Change layout** offers side-by-side, stacked, source-only and preview-only. Use **Hide preview** / **Show preview** beside Save in the editor toolbar to toggle the output pane; showing it restores the most recent side-by-side or stacked layout. Layouts and appearance persist per workspace. Narrow windows use a single main pane and navigation drawers; **Show preview** opens the preview pane there.
+### Panels
 
-The PDF viewer supports page navigation, fit page/width, zoom, text selection, search, lazy thumbnails, bookmarks and maximised preview. Choose **Side by side** in the **Page view** selector to review pairs of pages (1–2, 3–4, and so on), or **Single page** for one page per row. **Fit width** fits the pair to the available width. **Fit width** and **Fit page** recalculate when the current page changes, including landscape sections within portrait documents; fixed zoom percentages stay unchanged. This also works in the pop-out preview. Form test mode is available in Settings; test values do not change source defaults or exported artifacts. Print opens the displayed PDF in a browser tab for the browser's print controls.
+The studio is a set of dockable panels, like VS Code: **Files** (the sidebar, which also shows search, outline, shared content and source control), **Editor** (the document tabs and Source/Write editor), **Preview**, **Inspector**, **Problems** and **Output** (render diagnostics). The editor is always present; every other panel can be closed and brought back from its button, menu entry or shortcut.
 
-**Linked scroll** in the source toolbar is enabled by default and remembered for this workspace. Scrolling the source moves the PDF preview to the corresponding text, including in the pop-out window. It follows the active document when that document is also selected for preview, and works with expanded includes. Matching uses the last rendered PDF's text, with positions interpolated between matching source lines. Source-only syntax, images, and diagrams follow nearby text; large unrendered edits may need a preview refresh for accurate alignment. Turn Linked scroll off to browse the preview independently. Scrolling the preview does not move the source editor.
+- **Move a panel:** drag its tab to the left, right, top or bottom edge of another panel to dock it there, or onto another tab strip to stack it as a tab.
+- **Resize:** drag the handle between two panels. Focus a handle with Tab and use the arrows (Shift for larger steps); double-click it to give the sidebar its default width, or to share the space equally between two other panels.
+- **Maximise:** double-click a tab, or use the maximise button in the panel header. Do the same again to restore it.
+- **Change layout** offers side-by-side, stacked, source-only and preview-only arrangements of the editor and preview, and **Reset layout**, which puts every panel back where it started. **Reset layout** is also a command.
+- Use **Hide preview** / **Show preview** beside Save in the editor toolbar to toggle the preview panel.
+
+The layout is saved for each workspace in the editor's per-user state database (with the other UI preferences, see [Saving and history](#saving-and-history)) and restored when you reload, in any browser. A layout an earlier version saved in this browser's local storage is moved to the database the first time the workspace opens. A panel that was moved to its own window is docked again on reload. The PDF viewer re-fits **Fit width** and **Fit page** whenever its panel is resized or moved. In narrow windows the panels share the space in the same arrangement; use **Preview only** or the Files button to make room.
+
+The PDF viewer supports page navigation, fit page/width, zoom, text selection, search, lazy thumbnails, bookmarks and maximised preview. Choose **Side by side** in the **Page view** selector to review pairs of pages (1–2, 3–4, and so on), or **Single page** for one page per row. **Fit width** fits the pair to the available width. **Fit width** and **Fit page** recalculate when the current page changes, including landscape sections within portrait documents; fixed zoom percentages stay unchanged. This also works in the preview window. Form test mode is available in Settings; test values do not change source defaults or exported artifacts. Print opens the displayed PDF in a browser tab for the browser's print controls.
+
+**Linked scroll** in the source toolbar is enabled by default and remembered for this workspace. Scrolling the source moves the PDF preview to the corresponding text, including in the preview window. It follows the active document when that document is also selected for preview, and works with expanded includes. Matching uses the last rendered PDF's text, with positions interpolated between matching source lines. Source-only syntax, images, and diagrams follow nearby text; large unrendered edits may need a preview refresh for accurate alignment. Turn Linked scroll off to browse the preview independently. Scrolling the preview does not move the source editor.
 
 JavaScript modules and PDF.js workers are served with explicit browser-compatible content types, independent of system MIME settings. If a viewer module fails to load, Diagnostics reports the failing asset or response type and **Open generated PDF** remains available. Restart the editor and reload the page after updating; the browser can retain a failed module import until reload.
 
@@ -90,7 +100,7 @@ The inspector shows editable common properties, the configuration cascade and pr
 
 Use the insertion toolbar for formatting, tables, fields, PDF forms, page breaks, Mermaid, includes and slide directives. The **More insert options** button opens a compact submenu beside the toolbar. Use arrow keys to choose an item, Enter to insert, or Escape/click outside to dismiss. Insert images by searching existing workspace assets or uploading a new local image; existing filenames are never silently overwritten. The **+** button opens a menu of document scaffolds (report, fillable PDF form, deck, blank) and creates the document in the folder you last clicked. Right-click a folder for **Import documents here**, **New … here** and **New folder here**; right-click a file for rename, move, duplicate and recoverable trash. Menus are popups, not dialogs: arrow keys move, Enter chooses, Escape or a click elsewhere closes. Import converts and saves immediately with an Undo (see the [handbook](../docs/handbook.md#extracting-importing-in-the-web-editor)); drop files on a folder to import there, or on the editor to insert at the cursor. After moving a document, review relative asset/include references; the studio preserves them as written.
 
-Use **Check workspace** in the diagnostics panel to run the pipeline linter against the current workspace snapshot, including unsaved text buffers. Results are grouped by file and open the relevant source; missing local Markdown image files are reported with their line number. Run the check again after editing to refresh its results.
+Use **Check workspace** (in the **Problems** panel, or as a command) to run the pipeline linter against the current workspace snapshot, including unsaved text buffers. The Problems panel opens with the results grouped by file, with a count of errors and warnings; click a problem to open its file at the reported line. The status bar shows the number of issues and toggles the Problems panel; missing local Markdown image files are reported with their line number. Run the check again after editing to refresh its results.
 
 Workspace search finds text in Markdown, YAML and CSS. The outline navigates source headings. The shared command bar opens with **Ctrl+P** for file search or **Ctrl+Shift+P** / **F1** for commands (**Ctrl+K** also opens commands). Type `>` to switch to commands, or delete it to search files in the same input. File names, paths and commands support fuzzy matching. Use ⌘ instead of Ctrl on macOS.
 
@@ -100,20 +110,24 @@ Workspace search finds text in Markdown, YAML and CSS. The outline navigates sou
 | Ctrl/⌘ K | Files and commands |
 | Ctrl/⌘ S | Save active buffer |
 | Ctrl/⌘ B / I | Bold / italic in Source |
+| Ctrl/⌘ B (outside Source and Write) | Toggle the sidebar (Files panel) |
+| Ctrl/⌘ Shift V | Toggle the preview panel |
+| F6 / Shift F6 | Focus the next / previous panel |
+| Double-click a tab | Maximise or restore its panel |
 | Escape | Close dialog or leave focus mode |
-| Arrows on a separator | Resize panes |
+| Arrows on a resize handle | Resize panels |
 
 ## Saves and recovery
 
 Save is an explicit action. Atomic, revision-checked writes detect external edits and offer a comparison before choosing the disk version or saving your draft. Opening another file replaces the previous tab if it has never been edited. Once edited, a tab stays open even after saving or undoing its changes; this is preserved across reloads. Switching tabs preserves unsaved changes. Closing an unsaved tab offers Save, Discard or Cancel.
 
-Drafts and session preferences are stored in this browser's local storage, scoped to the workspace path. Reloading or reopening restores drafts without writing them to disk. If the disk revision changed, review the recovered draft before saving. Private browsing, storage limits and clearing browser data can remove these drafts; save important work to disk.
+Drafts are stored in this browser's local storage, scoped to the workspace path; preferences and the panel layout live in the per-user state database. Reloading or reopening restores drafts without writing them to disk. If the disk revision changed, review the recovered draft before saving. Private browsing, storage limits and clearing browser data can remove these drafts; save important work to disk.
 
 External file changes are checked every second while the tab is visible, and when you return to the editor. Saved files refresh automatically in source and visual mode, including expanded templates and the pinned preview. Unsaved edits are preserved without repeated warning pop-ups; if both versions changed, saving offers a comparison before overwriting the disk file. Dependency changes refresh the pinned preview.
 
 ## Shared content
 
-The **Shared content** panel (layers icon in the left rail, or *Find repeated text* in the command bar) finds text that appears word for word in several documents, such as a company blurb or legal wording, and moves it into one shared template. Scan the whole workspace or the open document's folder; *Sensitivity* sets the minimum number of documents and characters. Text that already matches a fragment in a `templates/` folder (reachable from that document) is listed first under *Matches an existing template* and can be swapped for an include of it, even when it appears in only one document. Each result shows a preview; *Hide* moves a match to the *Hidden* list at the bottom of the panel so it stops coming back (it is remembered in `.editor-ignored-matches.json` in the workspace root, and *Restore* brings it back). *Review and extract…* lets you name the template, choose where it is saved (by default the closest folder the selected documents share, or any parent folder up to the workspace root, since includes only resolve from there), see the full text, and choose which documents to change (documents with unsaved edits are disabled until saved). Each chosen copy becomes `{% include "name.md" %}`. Every document is rendered before and after, and nothing is written if any output would change. Previous versions are kept in `.editor-history`, and open tabs reload automatically. It is the editor front end of `md-doc refactor`; only identical text matches, so make a varying name or date a `{{ variable }}` first.
+The **Shared content** panel (layers icon in the left rail, or *Find repeated text* in the command bar) finds text that appears word for word in several documents, such as a company blurb or legal wording, and moves it into one shared template. Scan the whole workspace or the open document's folder; *Sensitivity* sets the minimum number of documents and characters. Text that already matches a fragment in a `templates/` folder (reachable from that document) is listed first under *Matches an existing template* and can be swapped for an include of it, even when it appears in only one document. Each result shows a preview; *Hide* moves a match to the *Hidden* list at the bottom of the panel so it stops coming back (it is remembered in your per-user editor database, not in the workspace, and *Restore* brings it back). *Review and extract…* lets you name the template, choose where it is saved (by default the closest folder the selected documents share, or any parent folder up to the workspace root, since includes only resolve from there), see the full text, and choose which documents to change (documents with unsaved edits are disabled until saved). Each chosen copy becomes `{% include "name.md" %}`. Every document is rendered before and after, and nothing is written if any output would change. Previous versions are kept in the file history (*File history* in the command bar), and open tabs reload automatically. It is the editor front end of `md-doc refactor`; only identical text matches, so make a varying name or date a `{{ variable }}` first.
 
 ## Source control
 
@@ -173,7 +187,7 @@ npm ci --prefix tests/browser
 node tests/browser/studio.cjs
 ```
 
-The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, resizing, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts. Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.
+The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, panel docking, resizing, layout persistence and reset, the problems panel, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts. Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.
 
 Build distributable assets and run the installed-package smoke check:
 
@@ -200,18 +214,32 @@ save completed are ignored and retried. Review dialogs refuse to replace a draft
 that changed after the comparison opened.
 
 Before each accepted save, the editor preserves both the current disk content
-and the submitted content under `.editor-history/<filename>/<sha256>.txt` in the
-source file's parent directory (including inherited template/theme directories).
-These are exact UTF-8 recovery copies, including original line endings, and
-survive server restarts and preview cleanup. If a recovery copy cannot be
-written, the source is not replaced. To recover, copy the chosen `.txt` content
-to a **new file**, compare it with the current document, then restore deliberately.
-History is hidden from the file tree, preview snapshots and editor Git status.
-External Git tools can still add it: add `**/.editor-history/` to your project's
-Git ignore rules. Copies are deduplicated by content and are not automatically
-pruned; their disk usage grows with saved versions. They are created by this
-version onward and cannot recover earlier losses. They only capture external
-edits present at an editor save, not every VS Code keystroke.
+and the submitted content as revisions in its per-user state database
+(`md-doc doctor` shows where; see `md-doc editor-state` in the
+[handbook](../docs/handbook.md#commands-editor-state)). Nothing is written into the
+workspace. These are exact recovery copies, including original line endings,
+stored once per distinct content (compressed), and survive server restarts and
+preview cleanup. If a revision cannot be recorded, the source is not replaced.
+*File history* in the command bar lists a file's revisions, shows one beside the
+current text and can restore it as an unsaved change; without the editor,
+`md-doc editor-state history FILE --revision HASH` prints one. Renaming a file in
+the editor moves its history with it. Revisions are kept for 7 days, then one per
+day up to 30 days, then one per week (the newest is always kept). They only
+capture external edits present at an editor save, not every VS Code keystroke.
+
+Deleted files go to the editor's **Trash** (command bar), also in the database,
+and are purged after 30 days. UI preferences (preview delay, layout, recent
+choices) are stored there per workspace, so they follow you between browsers;
+unsaved drafts and recovery journals stay in the browser. Losing the database
+loses only this convenience data, never a document.
+
+Older editors kept `.editor-history/`, `.editor-trash/` and
+`.editor-ignored-matches.json` inside the workspace. The editor imports them
+the first time it opens the workspace, read each copy back to verify it, and then
+delete the old files whose copy was verified and that have not changed since
+(the first-run clean-up pass). Anything that fails verification is left alone and
+is still read as a fallback; it stays hidden from the file tree, previews and Git
+actions, and the editor offers to retry the clean-up.
 
 The browser also keeps an independent last-draft recovery journal for each page
 session, in addition to automatic draft restoration. Saving, discarding,

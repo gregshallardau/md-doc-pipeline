@@ -7,6 +7,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Editor state moves out of workspaces into a per-user SQLite database.** The browser editor's
+  revision history, trash, hidden shared-content matches and UI preferences now live in
+  `editor-state.sqlite3` in the user data folder (WAL mode; revisions stored once, compressed,
+  with 7-day/daily/weekly retention; trash purged after 30 days). Preview scratch files go to the
+  user cache folder. Workspaces hold only content. New `md-doc editor-state` command
+  (`info`, `prune`, `history`, `migrate`); `md-doc doctor` shows the database location and size.
+  The editor gains *File history* and *Trash* commands. Old `.editor-history/`, `.editor-trash/`
+  and `.editor-ignored-matches.json` are imported and verified the first time the editor opens a workspace, and the verified,
+  unchanged originals are then cleaned up automatically (the CLI `migrate` still needs
+  `--delete-old`); for one release anything left is still read as a fallback.
+
+- **Plugin architecture, phase 1** (#101). A versioned plugin API, `md_doc.api`
+  (`API_VERSION = 1`): rendering to HTML, theme and diagram colours, text measurement, asset
+  resolution, config access and lint. A registry, `md_doc.plugins`, finds plugins through the
+  `md_doc.plugins` entry-point group on first use; plugins can render fenced blocks in every
+  format, add config keys (with a `replace` or `append` cascade) and add lint rules. Mermaid
+  and charts now go through it as built-in plugins, with unchanged output. A fence whose plugin
+  is missing stays a code block and `md-doc lint` names the plugin to install;
+  `md-doc doctor` lists plugins; `MD_DOC_PLUGINS_DISABLE` switches them off. The repository is
+  a uv workspace, with `plugins/swatches` (```` ```swatches ```` colour strips, `swatch_size`,
+  `swatch_brand`) as the example plugin, installed by `uv sync`. The released wheel stays core
+  only. The diagram theme, design tokens and text measurement moved from `md_doc/mermaid.py`
+  to the core module `md_doc/diagram_theme.py` (the old names still import from
+  `md_doc.mermaid`). See [handbook › Plugins](docs/handbook.md#plugins).
+
 - **Golden-output tests.** `tests/test_golden.py` builds reference documents (cover, header and
   section bars, tables, lists, callouts, footnotes, Mermaid, charts, maths, forms, review
   markup, breaks, a client override theme) to PDF and DOCX and compares them with approved
@@ -154,6 +179,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   change is today, a committed one its commit date, an untracked file (or no git) its
   modification time. `SOURCE_DATE_EPOCH` still overrides; themes and `[[fields]]` never count.
   Editor previews use the real project's date. (#95)
+- **A numbered list after a bullet list stays numbered.** Markdown joined a numbered list
+  written straight after a bullet list (or the reverse) onto the first list, so it rendered
+  as bullets. A change of marker type at the same indentation now starts a new list in PDF,
+  Word, PowerPoint and the editor outline; a loose list of one type is still one list.
 - **Word output no longer depends on the build machine's fonts.** A family supplied by the
   `fonts` key now counts as available to Word, as it does to the PDF: the `.docx` names that
   family instead of the machine's fallback, table column widths, code line spacing and form row

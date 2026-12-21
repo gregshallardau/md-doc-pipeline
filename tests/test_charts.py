@@ -260,6 +260,91 @@ def test_unreadable_local_data_uses_chart_error(tmp_path, monkeypatch):
         charts.prepare_spec("data: {url: d.json}\nmark: point", base_dir=tmp_path)
 
 
+# Values up to 55: d3 nices the domain to 0-55 for ten ticks, but the axis of a
+# 320px chart draws seven (step 10), so before #117 the axis stopped at an
+# unlabelled 55 and the tallest bar ran into the chart's top edge.
+BAR_55 = """
+data:
+  values:
+    - {category: A, value: 28}
+    - {category: B, value: 55}
+    - {category: C, value: 43}
+mark: bar
+encoding:
+  x: {field: category, type: nominal}
+  y: {field: value, type: quantitative}
+"""
+
+
+def _y_labels(svg: str) -> list[tuple[float, str]]:
+    import re
+
+    root_y = float(re.search(r'transform="translate\([\d.-]+,([\d.-]+)\)"', svg).group(1))
+    return [
+        (root_y + float(y), text)
+        for y, text in re.findall(
+            r'text-anchor="end" transform="translate\([\d.-]+,([\d.-]+)\)"[^>]*>([\d.]+)</text>',
+            svg,
+        )
+    ]
+
+
+def test_y_axis_ends_on_a_labelled_tick_inside_the_chart():
+    import re
+
+    svg = charts.render_svg(BAR_55)
+    height = float(re.search(r'viewBox="0 0 [\d.]+ ([\d.]+)"', svg).group(1))
+    labels = _y_labels(svg)
+    top_y, top_text = min(labels)
+    assert top_text == "60", labels  # the domain was rounded up to a tick the axis labels
+    # the whole top label (11px text, baseline at top_y) sits inside the viewBox
+    assert 11 <= top_y <= height, (top_y, height)
+
+
+def test_png_domain_is_tick_aligned_too(monkeypatch):
+    import vl_convert as vlc
+
+    seen: list[dict] = []
+    real = vlc.vega_to_png
+
+    def spy(spec, **kw):
+        seen.append(spec)
+        return real(spec, **kw)
+
+    monkeypatch.setattr(vlc, "vega_to_png", spy)
+    charts.render_png(BAR_55)
+    y = next(s for s in seen[0]["scales"] if s["name"] == "y")
+    assert y["nice"] == {"signal": "ceil(height/40)"}
+
+
+def test_align_nice_to_ticks_rules():
+    vega = {
+        "scales": [
+            {"name": "y", "type": "linear", "nice": True},
+            {"name": "kept", "type": "linear", "nice": 4},
+            {"name": "t", "type": "time", "nice": True},
+            {"name": "fixed", "nice": True},
+        ],
+        "axes": [
+            {"scale": "y", "tickCount": {"signal": "ceil(height/40)"}},
+            {"scale": "kept", "tickCount": 9},
+            {"scale": "t", "tickCount": 5},
+            {"scale": "fixed", "tickCount": 5, "values": [0, 50]},
+        ],
+        "marks": [
+            {
+                "type": "group",
+                "scales": [{"name": "child_y", "type": "linear", "nice": True}],
+                "axes": [{"scale": "child_y", "tickCount": {"signal": "ceil(child_height/40)"}}],
+            }
+        ],
+    }
+    charts.align_nice_to_ticks(vega)
+    nice = {s["name"]: s["nice"] for s in vega["scales"]}
+    assert nice == {"y": {"signal": "ceil(height/40)"}, "kept": 4, "t": True, "fixed": True}
+    assert vega["marks"][0]["scales"][0]["nice"] == {"signal": "ceil(child_height/40)"}
+
+
 def test_fonts_key_families_are_registered_with_vl_convert(tmp_path, monkeypatch):
     """A family from the ``fonts`` key is given to vl-convert under its own name (#124)."""
     from pathlib import Path
@@ -267,7 +352,7 @@ def test_fonts_key_families_are_registered_with_vl_convert(tmp_path, monkeypatch
     import vl_convert
     from fontTools.ttLib import TTFont
 
-    from md_doc import mermaid
+    from md_doc import diagram_theme
 
     root = Path(__file__).resolve().parent.parent
     source = next(root.glob("md-doc-web-editor/**/standard_fonts/LiberationSans-Regular.ttf"), None)
@@ -276,8 +361,8 @@ def test_fonts_key_families_are_registered_with_vl_convert(tmp_path, monkeypatch
     registered: list[Path] = []
     monkeypatch.setattr(vl_convert, "register_font_directory", lambda d: registered.append(Path(d)))
     monkeypatch.setattr(charts, "_VL_FONTS", set())
-    monkeypatch.setattr(mermaid, "_REGISTERED_FONTS", {})
-    mermaid.register_fonts([("Brand", source, 400)])
+    monkeypatch.setattr(diagram_theme, "_REGISTERED_FONTS", {})
+    diagram_theme.register_fonts([("Brand", source, 400)])
 
     charts.prepare_spec(LINE, {"font": "'Brand', sans-serif"})
     assert len(registered) == 1
@@ -297,16 +382,16 @@ def test_chart_draws_in_the_registered_family(monkeypatch):
     """A chart whose font comes only from the ``fonts`` key renders with that file."""
     from pathlib import Path
 
-    from md_doc import mermaid
+    from md_doc import diagram_theme
 
     root = Path(__file__).resolve().parent.parent
     fonts = next(root.glob("md-doc-web-editor/**/standard_fonts"), None)
     if fonts is None:
         pytest.skip("bundled Liberation fonts not found")
-    monkeypatch.setattr(mermaid, "_REGISTERED_FONTS", {})
+    monkeypatch.setattr(diagram_theme, "_REGISTERED_FONTS", {})
     # Two names for the same file draw identical charts, whatever the machine's own fonts are.
-    mermaid.register_fonts([("Md Doc Test A", fonts / "LiberationSans-Bold.ttf", 400)])
-    mermaid.register_fonts([("Md Doc Test B", fonts / "LiberationSans-Bold.ttf", 400)])
+    diagram_theme.register_fonts([("Md Doc Test A", fonts / "LiberationSans-Bold.ttf", 400)])
+    diagram_theme.register_fonts([("Md Doc Test B", fonts / "LiberationSans-Bold.ttf", 400)])
     a = charts.render_png(LINE, {"font": "'Md Doc Test A', serif"})[0]
     b = charts.render_png(LINE, {"font": "'Md Doc Test B', serif"})[0]
     fallback = charts.render_png(LINE, {"font": "'Md Doc Test Missing', serif"})[0]

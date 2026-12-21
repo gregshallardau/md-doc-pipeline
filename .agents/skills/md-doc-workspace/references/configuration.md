@@ -331,6 +331,8 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `export_filename` | string | source name | Output name for an exported note. |
 | `export_folder` | string | `SOURCE/Exports` | Default export destination (in `_meta.yml`); relative paths resolve against the source. |
 | `tags` | list | — | Tags for `md-doc export --tag`. |
+| `swatch_size` | int | `40` | [swatches plugin](plugins.md#plugins-the-swatches-example-plugin): side of each swatch in px (16–96). |
+| `swatch_brand` | list | — | [swatches plugin](plugins.md#plugins-the-swatches-example-plugin): swatch lines shown first in every block. **Appends** down the cascade: each folder level adds its own. |
 | `draft` | boolean | `false` | Skip this note when exporting. |
 
 Details and examples for each group are in the sections above, the [authoring guide](../../md-doc-authoring/references/authoring.md#authoring), the [theming guide](../../md-doc-theming/references/themes.md#themes), the [slides guide](../../md-doc-slides/references/slides.md#slides), the [PDF forms guide](../../md-doc-forms-templates/references/forms.md#forms) and the [export guide](exporting.md#exporting).

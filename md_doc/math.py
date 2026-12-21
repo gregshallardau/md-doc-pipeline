@@ -13,6 +13,8 @@ from .linebreaks import backslash_line_breaks
 
 # Arithmatex runs inside Markdown, so code and escaped delimiters stay literal.
 _EXTENSION = "pymdownx.arithmatex"
+# A numbered list straight after a bullet list (or the reverse) starts a new list.
+_LISTS = "md_doc.lists"
 _MATH_RE = re.compile(r'<(?P<tag>span|div) class="arithmatex">(?P<body>.*?)</(?P=tag)>', re.DOTALL)
 
 
@@ -24,14 +26,15 @@ def markdown_html(
 ) -> str:
     """Convert Markdown to HTML; ``line_breaks`` keeps single newlines (``<br>``).
 
-    A backslash at the end of a line is a hard line break, as in CommonMark.
+    A backslash at the end of a line is a hard line break, as in CommonMark, and a
+    change of list marker type (``-`` / ``1.``) starts a new list.
     """
     body = backslash_line_breaks(body)
     configs: dict[str, Any] = {_EXTENSION: {"generic": True}}
     if toc_options:
         configs["toc"] = toc_options
     return markdown.Markdown(
-        extensions=[*extensions, *(["nl2br"] if line_breaks else []), _EXTENSION],
+        extensions=[*extensions, *(["nl2br"] if line_breaks else []), _EXTENSION, _LISTS],
         extension_configs=configs,
     ).convert(body)
 

@@ -44,6 +44,7 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 | [`register`](#commands-register) | Write a document register (JSON, Markdown, CSV). |
 | [`workspaces`](#commands-workspaces) | List named remote workspaces. |
 | [`doctor`](#commands-doctor) | Check that the environment can build documents. |
+| [`editor-state`](#commands-editor-state) | Inspect, prune and migrate the browser editor's state database. |
 
 <a id="commands-build"></a>
 
@@ -57,7 +58,8 @@ Builds every document under `ROOT` (default: the current directory) to the forma
 `outputs` config. A pre-flight lint runs first; lint errors abort the build.
 
 Build, lint and `register` never look inside hidden folders (any folder below `ROOT` whose name
-starts with `.`, such as the web editor's `.editor-history/` and `.editor-trash/`) or tooling
+starts with `.`, such as the `.editor-history/` and `.editor-trash/` folders older web editors
+wrote) or tooling
 folders (`node_modules`, `venv`, `build`, `dist`, `__pycache__`, `site-packages`). Files named
 `_*.md`, `README.md`, `AGENTS.md` and similar, and anything under `templates/` or `themes/`, are
 not built as documents.
@@ -283,7 +285,57 @@ md-doc doctor
 
 Verifies the Python version, core dependencies and WeasyPrint's system libraries (with a tiny
 in-memory render), and reports which optional extras (S3, Azure, Mermaid-in-Word) are installed.
-Exits non-zero if a required check fails, so it can gate CI.
+It also shows where the browser editor's state database lives and how big it is, and the preview
+cache folder (see [editor-state](#commands-editor-state)).
+A **Plugins** list shows each loaded [plugin](plugins.md#plugins) with its fences and config keys, any
+plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
+first-party plugins that are not installed with the command that installs them. Plugin
+problems never fail `doctor`. Exits non-zero if a required check fails, so it can gate CI.
+
+<a id="commands-editor-state"></a>
+
+### editor-state
+
+```
+md-doc editor-state info
+md-doc editor-state prune [--trash-days N] [--no-vacuum]
+md-doc editor-state history FILE [--revision HASH]
+md-doc editor-state migrate [ROOT] [--delete-old] [--yes]
+```
+
+The browser editor keeps its convenience data in **one SQLite database per user**, never in a
+workspace: the revision history of every saved file, the trash, the shared-content matches you
+hid, and UI preferences (layout, preview delay, recent choices). Workspace folders hold only
+content, so nothing hidden ends up next to your documents or in Git.
+
+- **Where:** `editor-state.sqlite3` in the user data folder
+  (`platformdirs.user_data_dir("md-doc")`, for example `~/.local/share/md-doc/` on Linux,
+  `~/Library/Application Support/md-doc/` on macOS, `%LOCALAPPDATA%\md-doc\` on Windows).
+  Preview scratch PDFs go to the user cache folder (`platformdirs.user_cache_dir("md-doc")`).
+  `md-doc doctor` prints both. `MD_DOC_DATA_DIR` and `MD_DOC_CACHE_DIR` override them.
+- **What losing it costs:** only convenience (history, trash, hidden matches, layout). Your
+  documents are never stored only in the database. Deleting the file is a safe way to start
+  over; the editor creates a new one.
+- **Retention:** every revision is kept for 7 days, then the newest per day up to 30 days,
+  then the newest per week. A file's newest revision is always kept. Identical content is stored
+  once, compressed. Trash items are purged after 30 days. The editor applies this once a day.
+- **Several writers:** the database runs in WAL mode with a busy timeout, so the editor, its
+  preview workers and these commands can use it at the same time.
+
+`info` shows the location, size and what each workspace holds. `prune` applies the retention
+rules now, empties trash older than `--trash-days` (default 30) and compacts the file with
+`VACUUM` (skip that with `--no-vacuum`). `history` lists the saved revisions of `FILE`, or prints
+one with `--revision` (a hash or a unique prefix), for recovery without the editor:
+`md-doc editor-state history doc.md --revision 3fa2 > recovered.md`.
+
+`migrate` imports the state older editors wrote into workspaces (`.editor-history/` folders,
+`.editor-trash/` and `.editor-ignored-matches.json`) for the project containing `ROOT`. The
+editor does the same automatically the first time it opens a workspace, and then deletes the
+old files too (the first-run clean-up pass). Each copy is read back and compared before it
+counts as verified, and only verified copies that have not changed since the import are
+removed; anything else stays and is offered again as a one-click prompt. The command line never
+deletes unless you pass `--delete-old` and confirm (`--yes` skips the question). For one more
+release the editor and build still skip those old names and read them as a fallback.
 
 <a id="commands-remote-workspaces-file"></a>
 
@@ -311,6 +363,9 @@ workspace*: `md-doc build -w acme products/nova`.
 | Variable | Used by | Effect |
 |----------|---------|--------|
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
+| `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
+| `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](plugins.md#plugins) names to skip, built-in ones included (`mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |

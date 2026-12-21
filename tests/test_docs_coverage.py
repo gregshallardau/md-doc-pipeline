@@ -13,6 +13,31 @@ from md_doc.config_schema import BOOL_KEYS, ENUM_KEYS, KNOWN_KEYS
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
+# Python plugins' READMEs must also lint and render cleanly (they are md-doc documents).
+_PLUGIN_READMES = [ROOT / "plugins" / "README.md"] + sorted(
+    p.parent / "README.md" for p in ROOT.glob("plugins/*/pyproject.toml")
+)
+
+
+def _plugin_config_keys() -> set[str]:
+    """Config keys plugins register: the installed ones, plus every first-party plugin's
+    ``ConfigKey("name", ...)`` read from source (so the check holds with none installed)."""
+    import ast
+
+    from md_doc.config_schema import plugin_keys
+
+    keys = set(plugin_keys())
+    for path in ROOT.glob("plugins/*/**/*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and getattr(node.func, "id", getattr(node.func, "attr", "")) == "ConfigKey"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                keys.add(node.args[0].value)
+    return keys
 
 
 def test_repository_docs_render_and_keep_examples_literal() -> None:
@@ -24,6 +49,7 @@ def test_repository_docs_render_and_keep_examples_literal() -> None:
         ROOT / "README.md",
         ROOT / "md-doc-web-editor/README.md",
         ROOT / "nvim-plugin/README.md",
+        *_PLUGIN_READMES,
     ]
     for path in paths:
         assert lint_file(path, repo_root=ROOT) == []
@@ -46,7 +72,7 @@ def _walk(cmd: click.Command, path: list[str]):
 
 def test_every_config_key_is_in_the_key_index() -> None:
     reference = (DOCS / "handbook.md").read_text()
-    keys = set(KNOWN_KEYS) | set(BOOL_KEYS) | set(ENUM_KEYS)
+    keys = set(KNOWN_KEYS) | set(BOOL_KEYS) | set(ENUM_KEYS) | _plugin_config_keys()
     missing = sorted(k for k in keys if f"| `{k}` |" not in reference)
     assert not missing, f"keys missing from docs/handbook.md#configuration key index: {missing}"
 
@@ -82,11 +108,17 @@ def test_every_guide_is_linked_from_the_readme() -> None:
 _LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\((?!https?:|mailto:|#)([^)#\s]+)(?:#[^)]*)?\)")
 
 
+def test_plugin_config_keys_are_found() -> None:
+    """The source scan above sees the example plugin's keys (guards the scan itself)."""
+    assert {"swatch_size", "swatch_brand"} <= _plugin_config_keys()
+
+
 def test_relative_links_in_docs_resolve() -> None:
     broken: list[str] = []
     for md in [
         ROOT / "README.md",
         *sorted(DOCS.glob("*.md")),
+        *sorted(ROOT.glob("plugins/**/README.md")),
     ]:
         for target in _LINK_RE.findall(md.read_text()):
             if not (md.parent / target).resolve().exists():
@@ -100,7 +132,9 @@ _TOKENIZERS = [
 
 
 def test_editor_highlighters_know_every_config_key() -> None:
-    """The browser editors colour config keys from a hand-kept list; keep it complete."""
+    """The browser editors colour config keys from a hand-kept list; keep it complete.
+
+    Core keys only: highlighting plugin keys needs the editor hooks of a later phase."""
     keys = set(KNOWN_KEYS) | set(BOOL_KEYS) | set(ENUM_KEYS)
     for path in _TOKENIZERS:
         listed = set(re.findall(r"'([a-z_]+)'", path.read_text()))

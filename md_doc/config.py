@@ -79,6 +79,42 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _merge_strategy(key: str) -> str:
+    """``replace`` for every core key; a plugin's config key may declare ``append``."""
+    from .plugins import registry
+
+    spec = registry().config_key(key)
+    return spec.merge if spec is not None else "replace"
+
+
+def _append(base: Any, override: Any) -> Any:
+    """Combine two levels of an ``append`` key (root first); ``None`` resets."""
+    if override is None:
+        return None
+    if base is None:
+        return override
+    if isinstance(base, dict) and isinstance(override, dict):
+        return {**base, **override}
+    if isinstance(base, list) or isinstance(override, list):
+        head = base if isinstance(base, list) else [base]
+        tail = override if isinstance(override, list) else [override]
+        return [*head, *tail]
+    if isinstance(base, str) and isinstance(override, str):
+        return f"{base.rstrip()}\n\n{override.lstrip()}" if base and override else base or override
+    return override
+
+
+def _merge_config(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Merge one cascade level: override wins, except plugin keys that ``append``."""
+    result = dict(base)
+    for key, value in override.items():
+        if key in result and _merge_strategy(key) == "append":
+            result[key] = _append(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
 def _extract_frontmatter(md_path: Path) -> dict[str, Any]:
     """
     Extract YAML frontmatter from a Markdown file.
@@ -190,12 +226,12 @@ def load_config(doc_path: Path, repo_root: Path | None = None) -> dict[str, Any]
     for directory in parts:
         meta_file = directory / "_meta.yml"
         layer = _load_yaml_file(meta_file)
-        merged = _merge(merged, layer)
+        merged = _merge_config(merged, layer)
 
     # Document frontmatter overrides everything
     if doc_path.is_file() and doc_path.suffix == ".md":
         frontmatter = _extract_frontmatter(doc_path)
-        merged = _merge(merged, frontmatter)
+        merged = _merge_config(merged, frontmatter)
 
     return merged
 

@@ -615,7 +615,7 @@ def _css_line_pt(value: str | None, size_pt: float, default_pt: float) -> float:
 
 def _css_hex(value: str | None, default: str) -> str:
     """A CSS colour as ``rrggbb`` (no ``#``), or *default*."""
-    from ..mermaid import css_color_to_hex
+    from ..diagram_theme import css_color_to_hex
 
     found = css_color_to_hex(value) if value else None
     return found.lstrip("#").lower() if found else default.lstrip("#")
@@ -2589,7 +2589,7 @@ class _DocxBuilder(HTMLParser):
         """Label / outer-rule / inner-rule colours of the form grids (same as the PDF's)."""
         cached = self.__dict__.get("_form_colors_cache")
         if cached is None:
-            from ..mermaid import extract_theme_from_css
+            from ..diagram_theme import extract_theme_from_css
             from .pdf import form_rule_colors
 
             primary = None
@@ -5389,7 +5389,7 @@ def build(
     layout_css_path: Path | None = None
     try:
         from .pdf import _resolve_css, _resolve_logo
-        from ..mermaid import diagram_theme
+        from ..diagram_theme import diagram_theme
 
         css_path = _resolve_css(config, repo_root, doc_path=doc_path)
         if css_path and css_path.exists():
@@ -5402,14 +5402,18 @@ def build(
         )
     except Exception:
         mermaid_theme = None
-    html, mermaid_images = _render_mermaid_to_images(html, mermaid_theme)
-    from ..charts import render_to_images as _render_charts_to_images
+    # Fenced blocks plugins render (Mermaid, charts, ...) become pictures.
+    from ..fences import render_images as _render_fences
 
-    html = _render_charts_to_images(
+    mermaid_images: list[tuple[bytes, int, int]] = []
+    html = _render_fences(
         html,
         mermaid_theme,
         mermaid_images,
-        base_dir=(doc_path.parent if doc_path and doc_path.is_file() else doc_path),
+        fmt=output_format,
+        config=config,
+        doc_path=doc_path,
+        repo_root=repo_root,
     )
     html = _render_component_svgs(html, mermaid_images)
 

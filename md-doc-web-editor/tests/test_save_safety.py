@@ -27,12 +27,15 @@ def test_existing_file_requires_revision_and_history_survives_restart(tmp_path):
         )
         assert result.status_code == 200
         assert result.headers["cache-control"] == "no-store"
-    folder = tmp_path / ".editor-history/doc.md"
-    assert (folder / (revision(original) + ".txt")).read_bytes() == original
-    assert (folder / (revision(b"Saved draft") + ".txt")).read_bytes() == b"Saved draft"
+    assert not (tmp_path / ".editor-history").exists()
     with TestClient(create_app(tmp_path)) as client:
-        assert folder.exists()
-        assert ".editor-history" not in client.get("/api/tree").text
+        listed = client.get("/api/history?path=doc.md").json()["revisions"]
+        assert [r["hash"] for r in listed] == [revision(b"Saved draft"), revision(original)]
+        for content in (original, b"Saved draft"):
+            copy = client.get(
+                "/api/history/revision", params={"path": "doc.md", "hash": revision(content)}
+            ).json()
+            assert copy["content"].encode() == content
 
 
 def test_history_failure_leaves_source_untouched(tmp_path, monkeypatch):
