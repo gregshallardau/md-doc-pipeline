@@ -35,7 +35,11 @@ encoding:
   the same way. A chart that matches none of the wizard's types is left for you to edit by hand, and the
   wizard says so. In the deck studio you can also right-click a chart on the slide.
 - **Data.** Inline with `data: {values: [...]}`, or `data: {url: file.csv}` (`.csv`, `.tsv` or `.json`)
-  read relative to the document. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
+  read relative to the document. The file must be inside the project: the path is resolved (symlinks
+  followed) and refused if it ends up outside the project root (the folder with `.git` or
+  `pyproject.toml`, else the topmost `_meta.yml`), so `../` cannot climb out and an absolute path is
+  accepted only when it points inside the project. A refused file fails that chart like any unreadable
+  data file, and `md-doc lint` reports it as an error. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
   use the same resolution, including built-in maps. Local JSON keeps `format` settings such as
   `property` and TopoJSON `feature`. Remote URLs are not fetched at build time.
 - **Built-in maps.** `data: {url: "vega-datasets:world-110m"}` (countries; ISO 3166-1 numeric ids) and
@@ -43,7 +47,8 @@ encoding:
   The map charts below match your data to them by name, ISO code or FIPS code.
 - **Theme.** The spec holds data and encodings only. Colours, fonts, gridlines and the series palette
   come from the same theme as Mermaid diagrams (`--mddoc-diagram-*` properties and the brand colours;
-  the series lead with the brand primary), and anything under the spec's own `config` wins.
+  the series lead with the brand primary), and anything under the spec's own `config` wins. Fonts
+  added with the [`fonts`](../../md-doc-authoring/references/pdf-features.md#pdf-features-fonts) key are used to measure and draw chart text.
 - **Size.** `width` and `height` size the whole chart including axes and legend. The default width is
   the text column (at most 720px) and the default height 320px; `width: container` means the default.
   Charts that carry their own layout (the full-Vega ones, repeats and facets) keep their own size.

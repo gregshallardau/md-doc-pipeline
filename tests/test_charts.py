@@ -343,3 +343,57 @@ def test_align_nice_to_ticks_rules():
     nice = {s["name"]: s["nice"] for s in vega["scales"]}
     assert nice == {"y": {"signal": "ceil(height/40)"}, "kept": 4, "t": True, "fixed": True}
     assert vega["marks"][0]["scales"][0]["nice"] == {"signal": "ceil(child_height/40)"}
+
+
+def test_fonts_key_families_are_registered_with_vl_convert(tmp_path, monkeypatch):
+    """A family from the ``fonts`` key is given to vl-convert under its own name (#124)."""
+    from pathlib import Path
+
+    import vl_convert
+    from fontTools.ttLib import TTFont
+
+    from md_doc import mermaid
+
+    root = Path(__file__).resolve().parent.parent
+    source = next(root.glob("md-doc-web-editor/**/standard_fonts/LiberationSans-Regular.ttf"), None)
+    if source is None:
+        pytest.skip("bundled Liberation fonts not found")
+    registered: list[Path] = []
+    monkeypatch.setattr(vl_convert, "register_font_directory", lambda d: registered.append(Path(d)))
+    monkeypatch.setattr(charts, "_VL_FONTS", set())
+    monkeypatch.setattr(mermaid, "_REGISTERED_FONTS", {})
+    mermaid.register_fonts([("Brand", source, 400)])
+
+    charts.prepare_spec(LINE, {"font": "'Brand', sans-serif"})
+    assert len(registered) == 1
+    files = list(registered[0].iterdir())
+    assert len(files) == 1
+    copy, original = TTFont(str(files[0])), TTFont(str(source))
+    assert copy["name"].getDebugName(1) == "Brand"
+    assert copy["hmtx"].metrics == original["hmtx"].metrics  # same glyphs, new name
+
+    # Registered once per family and file; families the chart does not use are left alone.
+    charts.prepare_spec(LINE, {"font": "'Brand', sans-serif"})
+    charts.prepare_spec(LINE, {"font": "'Other', sans-serif"})
+    assert len(registered) == 1
+
+
+def test_chart_draws_in_the_registered_family(monkeypatch):
+    """A chart whose font comes only from the ``fonts`` key renders with that file."""
+    from pathlib import Path
+
+    from md_doc import mermaid
+
+    root = Path(__file__).resolve().parent.parent
+    fonts = next(root.glob("md-doc-web-editor/**/standard_fonts"), None)
+    if fonts is None:
+        pytest.skip("bundled Liberation fonts not found")
+    monkeypatch.setattr(mermaid, "_REGISTERED_FONTS", {})
+    # Two names for the same file draw identical charts, whatever the machine's own fonts are.
+    mermaid.register_fonts([("Md Doc Test A", fonts / "LiberationSans-Bold.ttf", 400)])
+    mermaid.register_fonts([("Md Doc Test B", fonts / "LiberationSans-Bold.ttf", 400)])
+    a = charts.render_png(LINE, {"font": "'Md Doc Test A', serif"})[0]
+    b = charts.render_png(LINE, {"font": "'Md Doc Test B', serif"})[0]
+    fallback = charts.render_png(LINE, {"font": "'Md Doc Test Missing', serif"})[0]
+    assert a == b
+    assert a != fallback
