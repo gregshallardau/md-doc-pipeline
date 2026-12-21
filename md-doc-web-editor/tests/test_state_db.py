@@ -134,17 +134,13 @@ def _write_legacy(docs: Path) -> None:
     (trash / "location.json").write_text(json.dumps({"path": "old.md"}))
 
 
-def test_migration_on_start_then_delete_only_on_request(project):
+def test_first_run_imports_then_cleans_up_old_files(project):
     docs = project / "docs"
     _write_legacy(docs)
     with TestClient(create_app(docs)) as client:
-        # Imported and verified at start-up, but nothing deleted.
-        assert (docs / ".editor-history").is_dir() and (docs / ".editor-trash").is_dir()
-        sources = client.get("/api/state/legacy").json()["sources"]
-        assert {s["source"]: s["deletable"] for s in sources} == {
-            "docs/.editor-history": True,
-            "docs/.editor-trash": True,
-        }
+        # Imported, verified and cleaned up at start-up.
+        assert not list(docs.rglob(".editor-*"))
+        assert client.get("/api/state/legacy").json()["sources"] == []
         listed = client.get("/api/history?path=a.md").json()["revisions"]
         assert [r["source"] for r in listed] == ["legacy"]
         assert client.get("/api/trash").json()["items"][0]["legacy"] is False
@@ -155,10 +151,6 @@ def test_migration_on_start_then_delete_only_on_request(project):
             "/api/git/action", json={"action": "stage", "path": ".editor-trash/" + "c" * 24}
         )
         assert staged.status_code == 400
-        deleted = client.post("/api/state/legacy/delete").json()["deleted"]
-        assert sorted(deleted) == ["docs/.editor-history", "docs/.editor-trash"]
-        assert not list(docs.rglob(".editor-*"))
-        assert client.get("/api/state/legacy").json()["sources"] == []
         restored = client.post(
             "/api/files/action",
             json={"action": "restore", "path": "old.md", "destination": "c" * 24},
@@ -272,3 +264,12 @@ def test_a_normal_editing_session_writes_nothing_else_into_the_workspace(project
     expected["docs/b2.md"] = expected.pop("docs/b.md")
     assert after == expected
     assert not [p for p in docs.rglob(".*")]
+
+
+def test_first_run_cleanup_keeps_sources_that_do_not_verify(project, monkeypatch):
+    docs = project / "docs"
+    _write_legacy(docs)
+    # A history file whose name does not match its content cannot be verified.
+    (docs / ".editor-history" / "a.md" / ("f" * 64 + ".txt")).write_bytes(b"tampered\n")
+    with TestClient(create_app(docs)):
+        assert (docs / ".editor-history").is_dir()
