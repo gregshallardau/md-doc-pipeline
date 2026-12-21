@@ -133,7 +133,94 @@
   function key(name) {
     return `md-doc-studio:${state.workspace?.workspace || "pending"}:${name}`;
   }
+  // UI state (panel layout, open tabs, preferences) lives in the editor's per-user
+  // database via GET/PUT /api/ui-state, so it follows the user, not the browser.
+  // This is the only UI-state store: everything that remembers how the studio
+  // looks goes through loadUiState/saveUiState. The server scopes values to the
+  // served workspace, so keys are bare names ("layout", "previewDelay").
+  // loadUiState/saveUiState keep localStorage's synchronous shape: values are
+  // preloaded once (preloadUiState) and writes are batched. Unsaved drafts and
+  // recovery journals stay in this browser's localStorage.
+  const uiState = { values: null, pending: {}, sending: false, timer: null, unloading: false };
+  const browserOnly = (name) => name === "drafts" || name.startsWith("recovery:");
+  async function preloadUiState() {
+    try {
+      uiState.values = (await api("/api/ui-state")).values || {};
+    } catch {
+      uiState.values = null; // the server is unavailable: keep using localStorage
+    }
+  }
+  // Where this browser kept a value before UI state moved to the server. The dockable
+  // panels (#91) first stored their layout under "md-doc-studio:ui:layout:<workspace path>".
+  function legacyKeys(name) {
+    const keys = [key(name)];
+    if (name === "layout")
+      keys.push(`md-doc-studio:ui:layout:${state.workspace?.workspace || "pending"}`);
+    return keys;
+  }
+  function loadUiState(name, fallback = null) {
+    if (uiState.values && name in uiState.values) return uiState.values[name] ?? fallback;
+    let value = null;
+    for (const legacy of legacyKeys(name)) {
+      try {
+        value = JSON.parse(localStorage.getItem(legacy));
+      } catch {}
+      if (value !== null && value !== undefined) break;
+    }
+    // Preferences saved in this browser before they moved to the server.
+    if (uiState.values && value !== null && value !== undefined) saveUiState(name, value);
+    return value ?? fallback;
+  }
+  function saveUiState(name, value) {
+    if (!uiState.values) return writeLocal(name, value);
+    if (JSON.stringify(uiState.values[name]) === JSON.stringify(value)) return;
+    uiState.values[name] = value;
+    uiState.pending[name] = value;
+    clearTimeout(uiState.timer);
+    // A write made while the page unloads goes out at once; a timer would never fire.
+    if (uiState.unloading) flushUiState(true);
+    else uiState.timer = setTimeout(flushUiState, 400);
+  }
+  function flushUiState(unloading = false) {
+    clearTimeout(uiState.timer);
+    uiState.timer = null;
+    // One write at a time, so an older value cannot land after a newer one.
+    if (uiState.sending && !unloading) {
+      uiState.timer = setTimeout(flushUiState, 100);
+      return;
+    }
+    const values = uiState.pending;
+    uiState.pending = {};
+    if (!Object.keys(values).length) return;
+    const body = JSON.stringify({ values });
+    uiState.sending = true;
+    fetch(workspaceUrl("/api/ui-state"), {
+      method: "PUT",
+      // keepalive lets a write outlive a reload; browsers cap such bodies at 64 KiB.
+      keepalive: body.length < 60000,
+      headers: { "Content-Type": "application/json", "X-Editor-Token": state.session || "" },
+      body,
+    })
+      .catch(() => {
+        // Navigation cancels a large (non-keepalive) write; nothing more can be done then.
+        if (uiState.unloading) return;
+        for (const [name, value] of Object.entries(values)) writeLocal(name, value);
+      })
+      .finally(() => {
+        uiState.sending = false;
+      });
+  }
+  addEventListener("pagehide", () => {
+    // The panel layout's debounced save joins this last write instead of racing it.
+    state.panels?.flush?.();
+    uiState.unloading = true;
+    flushUiState(true);
+  });
+  addEventListener("pageshow", () => {
+    uiState.unloading = false;
+  });
   function readStorage(name, fallback) {
+    if (!browserOnly(name)) return loadUiState(name, fallback);
     try {
       return JSON.parse(localStorage.getItem(key(name))) ?? fallback;
     } catch {
@@ -141,6 +228,10 @@
     }
   }
   function store(name, value) {
+    if (browserOnly(name)) writeLocal(name, value);
+    else saveUiState(name, value);
+  }
+  function writeLocal(name, value) {
     try {
       localStorage.setItem(key(name), JSON.stringify(value));
     } catch {
@@ -153,26 +244,6 @@
       }
     }
   }
-  // UI state (panel layout, ...). Everything that remembers how the studio looks goes
-  // through this one pair, so the storage backend can move to the per-user database
-  // planned in #97 without touching the callers. Keys name their workspace themselves
-  // (see uiKey); values are JSON. Both return promises, as a server API would.
-  const uiPrefix = "md-doc-studio:ui:";
-  async function loadUiState(key) {
-    try {
-      return JSON.parse(localStorage.getItem(uiPrefix + key)) ?? null;
-    } catch {
-      return null;
-    }
-  }
-  async function saveUiState(key, value) {
-    try {
-      if (value === null || value === undefined) localStorage.removeItem(uiPrefix + key);
-      else localStorage.setItem(uiPrefix + key, JSON.stringify(value));
-    } catch {}
-  }
-  // The workspace id is the served workspace's path, the identity drafts already use.
-  const uiKey = (name) => `${name}:${state.workspace?.workspace || "pending"}`;
   const selectedFolder = new URLSearchParams(location.search).get("folder");
   const selectedWorkspace = new URLSearchParams(location.search).get(
     "workspace",
@@ -3386,7 +3457,7 @@
     }
     if (failed.length) toast(failed.join("; "), true);
   }
-  // Moves everything an import wrote to the trash (recoverable from .editor-trash).
+  // Moves everything an import wrote to the trash (recoverable from Trash).
   async function undoImport(created) {
     if (created.some((path) => state.buffers.has(path) && dirty(state.buffers.get(path)))) {
       toast("Save or close the imported documents before undoing.", true);
@@ -3515,7 +3586,7 @@
     if (action === "trash") {
       const choice = await confirmDialog(
         "Move file to trash?",
-        path + " will be moved to .editor-trash in this workspace.",
+        path + " will be moved to the editor trash (Trash command, kept for 30 days).",
         [
           { label: "Cancel", value: false },
           { label: "Move to trash", value: true, danger: true },
@@ -3844,10 +3915,118 @@
           parent + "assets/" + file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
     };
   }
+  // Revisions saved by the editor (one per save), from the per-user database.
+  async function showHistory() {
+    const buffer = current();
+    if (!buffer) {
+      toast("Open a file to see its history.", true);
+      return;
+    }
+    const { revisions } = await api("/api/history?path=" + encodeURIComponent(buffer.path));
+    const body = el("div");
+    const select = el("select", "input");
+    const preview = el("textarea", "input");
+    preview.readOnly = true;
+    const now = el("textarea", "input");
+    now.readOnly = true;
+    now.value = buffer.content;
+    if (!revisions.length)
+      body.append(el("p", "inspector-note", "No saved revisions yet. One is kept each time you save."));
+    else {
+      for (const item of revisions) {
+        const option = el(
+          "option",
+          null,
+          new Date(item.created_at * 1000).toLocaleString() + " · " + item.size + " bytes",
+        );
+        option.value = item.hash;
+        select.append(option);
+      }
+      select.setAttribute("aria-label", "Revision");
+      body.append(select, el("label", null, "Saved revision"), preview, el("label", null, "Current text"), now);
+    }
+    const show = async () => {
+      const query = "path=" + encodeURIComponent(buffer.path) + "&hash=" + select.value;
+      preview.value = (await api("/api/history/revision?" + query)).content;
+    };
+    select.onchange = () => show().catch((error) => toast(error.message, true));
+    const actions = [{ label: "Close", run: (d) => d.close() }];
+    if (revisions.length)
+      actions.push({
+        label: "Restore into editor",
+        primary: true,
+        run: (d) => {
+          const text = preview.value;
+          if (buffer.model) buffer.model.setValue(text);
+          else if (state.active === buffer.path) state.fallback.value = text;
+          buffer.content = text;
+          state.revision++;
+          persist();
+          schedulePreview();
+          d.close();
+          toast("Revision restored as an unsaved change. Save to keep it.");
+        },
+      });
+    dialog("History · " + buffer.path, body, actions, true);
+    if (revisions.length) await show();
+  }
+  async function showTrash() {
+    const { items } = await api("/api/trash");
+    const body = el("div");
+    if (!items.length)
+      body.append(el("p", "inspector-note", "The trash is empty. Deleted files are kept for 30 days."));
+    for (const item of items) {
+      const row = el("p", "trash-item");
+      const restore = el("button", "button", "Restore");
+      restore.type = "button";
+      restore.onclick = async () => {
+        try {
+          await api("/api/files/action", {
+            method: "POST",
+            body: JSON.stringify({ action: "restore", path: item.path, destination: item.id }),
+          });
+          row.remove();
+          await loadTree();
+          toast("Restored " + item.path);
+        } catch (error) {
+          toast(error.message, true);
+        }
+      };
+      row.append(
+        el("strong", null, item.path + " "),
+        el("small", null, new Date(item.deleted_at * 1000).toLocaleString() + " "),
+        restore,
+      );
+      body.append(row);
+    }
+    dialog("Trash", body, [{ label: "Close", run: (d) => d.close() }]);
+  }
+  // Older editors kept history and trash inside the workspace. They are copied into
+  // the per-user database automatically; deleting the old files needs consent.
+  async function offerLegacyCleanup() {
+    const { sources } = await api("/api/state/legacy");
+    const deletable = sources.filter((source) => source.deletable);
+    if (!deletable.length) return;
+    toast(
+      "Editor history and trash from this workspace's .editor-* files were copied into your editor database. Delete the old files?",
+      false,
+      {
+        label: "Delete old files",
+        run: async () => {
+          try {
+            const result = await api("/api/state/legacy/delete", { method: "POST" });
+            toast("Deleted " + result.deleted.join(", "));
+          } catch (error) {
+            toast(error.message, true);
+          }
+        },
+      },
+    );
+  }
   function settings() {
     dialog(
       "Studio settings",
-      `<p>Preferences are saved for this workspace on this browser.</p><label for="settings-appearance">Appearance</label><select class="input" id="settings-appearance"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select><label for="settings-refresh">Preview updates</label><select class="input" id="settings-refresh"><option value="auto">Automatic after typing pauses</option><option value="manual">Manual refresh</option></select><label for="settings-delay">Preview delay after typing</label><select class="input" id="settings-delay"><option value="1500">1.5 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select><label for="settings-page">PDF reading layout</label><select class="input" id="settings-page"><option value="continuous">Continuous pages</option><option value="single">Single page</option></select><label for="settings-forms">PDF form test mode</label><select class="input" id="settings-forms"><option value="off">Off — show exported appearance</option><option value="on">On — fill fields for testing</option></select><p style="margin-top:15px">Form test values do not change document defaults or downloaded artifacts.</p><p><strong>When importing documents</strong></p><label><input type="checkbox" id="settings-import-frontmatter"> Add starter frontmatter (title, output name, formats)</label><br><label><input type="checkbox" id="settings-import-images"> Save embedded images to an assets folder</label><br><label><input type="checkbox" id="settings-import-fields"> Add merge fields to _merge_fields.yml</label>`,
+      `<p>Preferences are saved for this workspace in your editor state database.</p><label for="settings-appearance">Appearance</label><select class="input" id="settings-appearance"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select><label for="settings-refresh">Preview updates</label><select class="input" id="settings-refresh"><option value="auto">Automatic after typing pauses</option><option value="manual">Manual refresh</option></select><label for="settings-delay">Preview delay after typing</label><select class="input" id="settings-delay"><option value="1500">1.5 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select><label for="settings-page">PDF reading layout</label><select class="input" id="settings-page"><option value="continuous">Continuous pages</option><option value="single">Single page</option></select><label for="settings-forms">PDF form test mode</label><select class="input" id="settings-forms"><option value="off">Off — show exported appearance</option><option value="on">On — fill fields for testing</option></select><p style="margin-top:15px">Form test values do not change document defaults or downloaded artifacts.</p><p><strong>When importing documents</strong></p><label><input type="checkbox" id="settings-import-frontmatter"> Add starter frontmatter (title, output name, formats)</label><br><label><input type="checkbox" id="settings-import-images"> Save embedded images to an assets folder</label><br><label><input type="checkbox" id="settings-import-fields"> Add merge fields to _merge_fields.yml</label>`,
       [
         {
           label: "Done",
@@ -3885,6 +4064,8 @@
     );
   }
   const actions = {
+    history: () => showHistory(),
+    "trash-view": () => showTrash(),
     "quick-open": () => commandPalette(),
     lint: () => checkWorkspace(),
     appearance: () => {
@@ -4062,6 +4243,8 @@
       ["Save document", "save", "Ctrl S"],
       ["Focus mode", "focus", ""],
       ["Studio settings", "settings", ""],
+      ["File history", "history", ""],
+      ["Trash", "trash-view", ""],
       ["Find repeated text", "shared", ""],
       ["Source control", "git", ""],
       ["Insert form or diagram", "insert-menu", ""],
@@ -4514,7 +4697,7 @@
       el(
         "p",
         "shared-note",
-        'Each copy becomes {% include "name.md" %}. Every document is rendered before and after, and nothing is written if any output would change. Earlier versions stay in each folder’s .editor-history.',
+        'Each copy becomes {% include "name.md" %}. Every document is rendered before and after, and nothing is written if any output would change. Earlier versions stay in the editor’s file history.',
       ),
     );
     dialog(
@@ -5025,6 +5208,7 @@
     try {
       state.workspace = await api("/api/capabilities");
       state.session = state.workspace.session;
+      await preloadUiState();
       const badge = document.querySelector(".local-badge");
       badge.replaceChildren(
         el("i"),
@@ -5066,6 +5250,7 @@
         state.pinned = session.pinned;
       await checkChanges();
       loadGit().catch(() => {});
+      offerLegacyCleanup().catch(() => {});
       setInterval(checkChanges, 1000);
       window.addEventListener("focus", checkChanges);
       document.addEventListener("visibilitychange", checkChanges);
@@ -5164,8 +5349,9 @@
       park: $("panel-park"),
       panels: definitions,
       icon,
-      loadState: () => loadUiState(uiKey("layout")),
-      saveState: (value) => saveUiState(uiKey("layout"), value),
+      // The server scopes UI state to the workspace, so the key is just "layout".
+      loadState: () => loadUiState("layout"),
+      saveState: (value) => saveUiState("layout", value),
     });
     const restore = panels.restore;
     panels.restore = async () => {

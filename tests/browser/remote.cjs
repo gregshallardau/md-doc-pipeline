@@ -34,7 +34,16 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const server = spawn(
     python,
     ["-m", "md_doc_web_editor.cli", "--no-browser", "--port", String(port)],
-    { cwd: fixture.project, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: fixture.project,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Keep the editor state database and preview cache out of the real user folders.
+      env: {
+        ...process.env,
+        MD_DOC_DATA_DIR: path.join(temporary, "state-data"),
+        MD_DOC_CACHE_DIR: path.join(temporary, "state-cache"),
+      },
+    },
   );
   let output = "",
     browser,

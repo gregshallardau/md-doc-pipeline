@@ -7,7 +7,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-
 - Mermaid flowcharts: fans of three or more lines leaving or entering one node share one trunk (drawn like any
   other line) that branches later; the trunk lines up with a branch so merges don't hook, and unrelated lines
   sharing a channel stay 14px apart (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
@@ -16,6 +15,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`bpmn` diagrams.** A new diagram type that draws BPMN 2.0 (ISO/IEC 19510): typed events, tasks, gateways,
   data objects, pools and lanes, sequence/message/association flows, and a check that logs each departure from
   the standard.
+- **Editor state moves out of workspaces into a per-user SQLite database.** The browser editor's
+  revision history, trash, hidden shared-content matches and UI preferences now live in
+  `editor-state.sqlite3` in the user data folder (WAL mode; revisions stored once, compressed,
+  with 7-day/daily/weekly retention; trash purged after 30 days). Preview scratch files go to the
+  user cache folder. Workspaces hold only content. New `md-doc editor-state` command
+  (`info`, `prune`, `history`, `migrate`); `md-doc doctor` shows the database location and size.
+  The editor gains *File history* and *Trash* commands. Old `.editor-history/`, `.editor-trash/`
+  and `.editor-ignored-matches.json` are imported and verified the first time the editor opens a workspace, and the verified,
+  unchanged originals are then cleaned up automatically (the CLI `migrate` still needs
+  `--delete-old`); for one release anything left is still read as a fallback.
 - **Plugin architecture, phase 1** (#101). A versioned plugin API, `md_doc.api`
   (`API_VERSION = 1`): rendering to HTML, theme and diagram colours, text measurement, asset
   resolution, config access and lint. A registry, `md_doc.plugins`, finds plugins through the
@@ -171,7 +180,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
-
 - PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
   and the version that fills the slide better is used.
 
@@ -257,6 +265,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   label is placed by scoring spots on and beside its own line against all nodes, all other lines
   and all other labels, so a label no longer sits on a neighbour's trunk or runs off the edge of
   the drawing.
+- **A numbered list after a bullet list stays numbered.** Markdown joined a numbered list
+  written straight after a bullet list (or the reverse) onto the first list, so it rendered
+  as bullets. A change of marker type at the same indentation now starts a new list in PDF,
+  Word, PowerPoint and the editor outline; a loose list of one type is still one list.
 - **Word output no longer depends on the build machine's fonts.** A family supplied by the
   `fonts` key now counts as available to Word, as it does to the PDF: the `.docx` names that
   family instead of the machine's fallback, table column widths, code line spacing and form row

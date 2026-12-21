@@ -1,11 +1,14 @@
 """Shared file discovery for build, lint, register and export.
 
 One walk so every command agrees on what is part of a workspace. Hidden
-directories (any name starting with ``.`` below the root, e.g. the web
-editor's ``.editor-history/`` and ``.editor-trash/``) and tooling directories
-are never entered, and only regular files are returned — the editor keeps a
-file's history in a *directory* named after the file, so a
-``.editor-history/_meta.yml/`` directory must not be read as config.
+directories (any name starting with ``.`` below the root, e.g. the
+``.editor-history/`` and ``.editor-trash/`` folders that web editors before the
+state database wrote) and tooling directories are never entered, and only
+regular files are returned — those old editors kept a file's history in a
+*directory* named after the file, so a ``.editor-history/_meta.yml/`` directory
+must not be read as config. The editor now keeps its state outside the
+workspace (:mod:`md_doc.editor_state`); the old names stay skipped while it
+reads them as a fallback.
 """
 
 from __future__ import annotations

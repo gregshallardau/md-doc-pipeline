@@ -79,7 +79,8 @@ def test_apply_extracts_subset_and_keeps_snapshots(client, workspace):
     assert changed == set(docs)
     for path in docs:
         assert '{% include "about-us.md" %}' in (workspace / path).read_text()
-        assert list((workspace / path).parent.glob(".editor-history/proposal.md/*.txt"))
+        assert len(client.get("/api/history", params={"path": path}).json()["revisions"]) == 2
+        assert not list(workspace.rglob(".editor-history"))
     other = (set(o["path"] for o in g["occurrences"]) - set(docs)).pop()
     assert "Blueshift is a consultancy" in (workspace / other).read_text()
 
@@ -183,7 +184,10 @@ def test_ignore_and_restore_persist_across_scans(client, workspace):
     )
     assert r.status_code == 200
     assert scan(client)["groups"][0]["ignored"] is True
-    assert (workspace / ".editor-ignored-matches.json").exists()
+    assert not (workspace / ".editor-ignored-matches.json").exists()
+    from md_doc.editor_state import get_db
+
+    assert g["key"] in get_db().ignored(workspace)
     client.post("/api/refactor/ignore", json={"key": g["key"], "ignored": False})
     assert scan(client)["groups"][0]["ignored"] is False
     assert (
