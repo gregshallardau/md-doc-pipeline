@@ -401,7 +401,7 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     def chart_config(path: str | None = None) -> JSONResponse:
         """Vega config for the chart wizard's preview, in this document's theme."""
         from md_doc import charts
-        from md_doc.mermaid import diagram_theme
+        from md_doc.api import diagram_theme
 
         theme = None
         if path:

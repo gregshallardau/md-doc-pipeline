@@ -59,6 +59,7 @@ When acting as the authoring agent:
 - [Extracting](#extracting)
 - [Troubleshooting](#troubleshooting)
 - [Python API](#python-api)
+- [Plugins](#plugins)
 - [Set up a company workspace](#workspace-setup)
 - [Upgrade an existing theme](theme_upgrade.md)
 
@@ -6276,6 +6277,8 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `export_filename` | string | source name | Output name for an exported note. |
 | `export_folder` | string | `SOURCE/Exports` | Default export destination (in `_meta.yml`); relative paths resolve against the source. |
 | `tags` | list | — | Tags for `md-doc export --tag`. |
+| `swatch_size` | int | `40` | [swatches plugin](#plugins-the-swatches-example-plugin): side of each swatch in px (16–96). |
+| `swatch_brand` | list | — | [swatches plugin](#plugins-the-swatches-example-plugin): swatch lines shown first in every block. **Appends** down the cascade: each folder level adds its own. |
 | `draft` | boolean | `false` | Skip this note when exporting. |
 
 Details and examples for each group are in the sections above, the [authoring guide](#authoring), the [theming guide](#themes), the [slides guide](#slides), the [PDF forms guide](#forms) and the [export guide](#exporting).
@@ -6564,7 +6567,10 @@ md-doc doctor
 
 Verifies the Python version, core dependencies and WeasyPrint's system libraries (with a tiny
 in-memory render), and reports which optional extras (S3, Azure, Mermaid-in-Word) are installed.
-Exits non-zero if a required check fails, so it can gate CI.
+A **Plugins** list shows each loaded [plugin](#plugins) with its fences and config keys, any
+plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
+first-party plugins that are not installed with the command that installs them. Plugin
+problems never fail `doctor`. Exits non-zero if a required check fails, so it can gate CI.
 
 <a id="commands-remote-workspaces-file"></a>
 
@@ -6592,6 +6598,7 @@ workspace*: `md-doc build -w acme products/nova`.
 | Variable | Used by | Effect |
 |----------|---------|--------|
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](#plugins) names to skip, built-in ones included (`mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |
@@ -6982,6 +6989,16 @@ reports this as a failed "render a test PDF" check.
 - **Other platforms**: see the
   [WeasyPrint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html).
 
+<a id="troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin"></a>
+
+### A fenced block shows as source code and lint says it needs a plugin
+
+`md-doc lint` reports ``line N: ```swatches block needs the swatches plugin (uv sync --group
+swatches)`` when a document uses a fence whose [plugin](#plugins) is not installed (or is
+switched off with `MD_DOC_PLUGINS_DISABLE`). The build does not fail: the block is printed as
+a plain code block and the build log warns once. Run the command in the message, then
+`md-doc doctor` to confirm the plugin is listed.
+
 <a id="troubleshooting-mermaid-diagrams-show-as-source-code-in-word-docx--dotx"></a>
 
 ### Mermaid diagrams show as source code in Word (.docx / .dotx)
@@ -7142,6 +7159,16 @@ svg = render_to_svg("flowchart LR\n  A --> B")
 parts = render_to_svgs(source, {"page_px": "945", "column_px": "640"})
 ```
 
+<a id="python-api-the-plugin-api"></a>
+
+### The plugin API
+
+`md_doc.api` is the stable, versioned surface for plugins and other tools that build on
+md-doc: rendering to HTML, theme and diagram colours, text measurement, asset resolution,
+config access and lint. It is described with the plugin hooks in
+[Writing a plugin](#plugins-writing-a-plugin). The other modules shown above work, but they
+are internal and may change in any release; prefer `md_doc.api` in new code.
+
 <a id="python-api-logging"></a>
 
 ### Logging
@@ -7153,6 +7180,167 @@ logger; the CLI's `--debug` / `--quiet` flags simply set this logger's level.
 import logging
 logging.getLogger("md_doc").setLevel(logging.DEBUG)
 ```
+
+<a id="plugins"></a>
+
+## Plugins
+
+md-doc is a lean core (the `md-doc` command and the PDF and Word pipeline) plus optional
+**plugins** under `plugins/` in the repository. A plugin can draw a fenced code block (for
+example ```` ```mermaid ````), add config keys to `_meta.yml` and frontmatter, and add
+`md-doc lint` checks. Plugins depend on the core; the core never depends on a plugin.
+
+<a id="plugins-installing-plugins"></a>
+
+### Installing plugins
+
+Python plugins are workspace members of the repository, installed from a checkout with `uv`.
+They are not published, so a plugin is never an *extra* of the core package.
+
+```bash
+uv sync                                    # core, the editor and every first-party plugin
+uv sync --group swatches                   # add one plugin to a custom install
+uv sync --no-default-groups --group dev    # core only (no plugins, no editor)
+```
+
+`md-doc doctor` lists the plugins it found. To switch plugins off for one run, built-in ones
+included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
+
+| Plugin | Fences | Install | Notes |
+|--------|--------|---------|-------|
+| `mermaid` | `mermaid` | built in | [Mermaid diagrams](#markdown-diagrams-mermaid). Still part of the core package; it moves to `plugins/mermaid` in a later release and stays in the default `uv sync`. |
+| `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](#markdown-charts-vega). Still part of the core package. |
+| `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
+
+**The released wheel is core only.** The wheel attached to a GitHub release names no plugin
+distribution, so `pip install` of it works anywhere, but it has only the built-in plugins.
+Plugins that live under `plugins/` (and, once it moves, Mermaid) need a repository checkout
+and `uv sync` until plugins are published.
+
+**When a plugin is missing**, a fence that needs it is printed as a plain code block, the
+build log warns once per fence language, and `md-doc lint` reports each such fence with the
+plugin to install, for example
+``line 12: ```swatches block needs the swatches plugin (uv sync --group swatches)``.
+A plugin that fails to load, or was written for another plugin API version, is skipped with
+a warning; the build carries on.
+
+Installing a plugin means trusting it: plugins run with your permissions, like any Python
+package.
+
+<a id="plugins-the-swatches-example-plugin"></a>
+
+### The swatches example plugin
+
+`plugins/swatches` is a small, complete plugin: copy it to start your own. A ```` ```swatches ````
+block draws a strip of colour swatches in PDF, Word and PowerPoint. Each line is
+`[colour] label`; a line with no colour takes the document's next series colour, and the
+words `primary`, `accent` and `ink` name the theme's own colours:
+
+````markdown
+```swatches
+primary
+accent
+#e67e22 Warning orange
+rgb(46, 134, 193) Link blue
+A series colour
+```
+````
+
+| Key | Merge | Effect |
+|-----|-------|--------|
+| `swatch_size` | replace | Side of each swatch in px, 16–96 (default 40). |
+| `swatch_brand` | append | Lines shown first in every block. A workspace `_meta.yml` lists the brand colours and a client folder adds its own; each level appends to the one above. |
+
+`md-doc lint` warns about an empty block and about a colour it cannot read (`#zz`).
+
+<a id="plugins-writing-a-plugin"></a>
+
+### Writing a plugin
+
+A plugin is a Python distribution that publishes an `md_doc.api.Plugin` under the
+`md_doc.plugins` entry-point group, and imports nothing from `md_doc` except `md_doc.api`:
+
+```toml
+# plugins/myplugin/pyproject.toml
+[project]
+name = "md-doc-myplugin"
+dependencies = ["md-doc-pipeline"]
+
+[project.entry-points."md_doc.plugins"]
+myplugin = "md_doc_myplugin:plugin"
+
+[tool.uv.sources]
+md-doc-pipeline = { workspace = true }
+```
+
+```python
+# plugins/myplugin/md_doc_myplugin/__init__.py
+from md_doc.api import API_VERSION, ConfigKey, Figure, LintMessage, Plugin, iter_fences
+
+
+def render(source, ctx):           # one fence -> figures, or None to keep the code block
+    from .draw import to_svg       # import heavy code here, not at module level
+    return [Figure(svg=to_svg(source, ctx.theme, ctx.config))]
+
+
+def check(ctx):                    # one document -> findings
+    for language, source, line in iter_fences(ctx.body, ctx.body_start_line):
+        if language == "myfence" and not source.strip():
+            yield LintMessage("warning", "myfence block is empty", line)
+
+
+plugin = Plugin(
+    name="myplugin",
+    api=API_VERSION,
+    fences={"myfence": render},
+    config_keys=(ConfigKey("myplugin_size", type="int", range=(1, 10)),),
+    lint=(check,),
+)
+```
+
+Then list it in the root `pyproject.toml` (`[tool.uv.workspace] members`, a dependency group
+named after it, added to the `plugins` group, and a `[tool.uv.sources]` entry), add it to the
+import-linter contracts and the CI plugin matrix, and run `uv sync`. Discovery is lazy: the
+module that defines `plugin` is imported the first time md-doc looks up a fence, config key or
+lint rule, so keep it light.
+
+**Hooks (phase 1).**
+
+- **Fences** (`Plugin.fences`): `{language: render}`. `render(source, ctx)` gets the block's
+  text and a `RenderContext` (`fmt`, `theme`, `config`, `doc_path`, `repo_root`, `base_dir`,
+  `resolve_asset(name)`) and returns a list of `Figure`s (`svg`, `png` as
+  `(bytes, width_px, height_px)`, or PDF-only `html`), or `None` to leave the code block.
+  The core places them: an SVG inline in the PDF at its natural width, a PNG picture in Word
+  and PowerPoint (SVGs are rasterised for you). A later plugin that registers the same
+  language replaces the earlier renderer.
+- **Config keys** (`Plugin.config_keys`): `ConfigKey(name, type, merge, choices, range, doc)`.
+  `type` is `any`, `bool`, `int`, `float`, `enum`, `str`, `list` or `map`; `md-doc lint`
+  checks values against it. `merge` is `replace` (the deepest level wins, like every core key)
+  or `append` (lists are joined, text is joined with a blank line, mappings are merged, root
+  first; `null` at a level drops what came from above). A plugin cannot redefine a core key.
+  Document every key in the [key index](#configuration-key-index).
+- **Lint rules** (`Plugin.lint`): `rule(ctx)` gets a `LintContext` (`doc_path`, `repo_root`,
+  `body`, `body_start_line`, `config`, `frontmatter`) and yields `LintMessage(severity,
+  message, line)`.
+
+**The API (`md_doc.api`, `API_VERSION = 1`).** A plugin declares the version it was written
+for; any other version is refused at load time. Everything else in `md_doc` is private.
+
+| Area | Names |
+|------|-------|
+| Plugin contract | `Plugin`, `Figure`, `RenderContext`, `ConfigKey`, `LintContext`, `LintMessage`, `FenceRenderer`, `LintRule`, `API_VERSION` |
+| Rendering | `render_document(doc_path)` (Jinja), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints) |
+| Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK` |
+| Text measurement | `text_width(text, size, weight, font=)`, `register_fonts`, `font_generation`, `svg_natural_width`, `FONT_SIZE`, `FONT_SIZE_SMALL`, `FONT_SIZE_TITLE` |
+| Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
+| Config | `load_config`, `find_repo_root`, `coerce_bool`, `load_merge_fields` |
+| Lint | `LintIssue`, `lint_file`, `lint_directory`, `iter_fences(body, first_line)` |
+
+**Boundaries CI enforces.** The core never imports a plugin, and a plugin imports only
+`md_doc.api` (import-linter contracts in `pyproject.toml`, run as `uv run lint-imports`, and
+`tests/test_plugin_boundary.py`). The core test suite runs with no plugin installed, and each
+plugin's own tests run in a job of their own. Put a plugin's tests in `plugins/<name>/tests/`
+and run them with `uv run pytest plugins/<name>/tests`.
 
 <a id="workspace-setup"></a>
 
