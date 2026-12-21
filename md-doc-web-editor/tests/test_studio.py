@@ -266,6 +266,46 @@ def test_recoverable_trash_and_file_search(project):
         assert (project / "doc.md").read_text() == original
 
 
+def test_new_folder_is_empty_and_settings_are_explicit(project):
+    with TestClient(create_app(project)) as client:
+        created = client.post("/api/files/action", json={"action": "folder", "path": "clients"})
+        assert created.status_code == 200
+        assert (project / "clients").is_dir()
+        assert list((project / "clients").iterdir()) == []
+        tree = client.get("/api/tree").json()["tree"]
+        folder = next(node for node in tree if node["path"] == "clients")
+        assert folder["type"] == "dir" and folder["children"] == []
+        again = client.post("/api/files/action", json={"action": "folder", "path": "clients"})
+        assert again.status_code == 409
+        orphan = client.post("/api/files/action", json={"action": "folder", "path": "no/such"})
+        assert orphan.status_code == 400
+        # "Add folder settings" is a separate, explicit file creation.
+        settings = client.post(
+            "/api/files/action",
+            json={"action": "new", "path": "clients/_meta.yml", "content": "# Settings\n"},
+        )
+        assert settings.status_code == 200
+        assert (project / "clients/_meta.yml").read_text() == "# Settings\n"
+
+
+def test_rename_keeps_content_and_refuses_taken_names(project):
+    with TestClient(create_app(project)) as client:
+        original = (project / "doc.md").read_text()
+        (project / "other.md").write_text("# Other\n")
+        taken = client.post(
+            "/api/files/action",
+            json={"action": "rename", "path": "doc.md", "destination": "other.md"},
+        )
+        assert taken.status_code == 409
+        renamed = client.post(
+            "/api/files/action",
+            json={"action": "rename", "path": "doc.md", "destination": "report.txt"},
+        )
+        assert renamed.json() == {"ok": True, "path": "report.txt"}
+        assert (project / "report.txt").read_text() == original
+        assert not (project / "doc.md").exists()
+
+
 def test_asset_upload_validation_and_collision(project):
     import base64
     from PIL import Image

@@ -756,10 +756,9 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                 if not source.parent.is_dir():
                     raise HTTPException(400, "Parent directory does not exist")
                 if req.action == "folder":
+                    # An empty folder, as a file manager makes. Folder settings
+                    # (_meta.yml) are an explicit, separate "new" action.
                     source.mkdir()
-                    atomic_write(
-                        source / "_meta.yml", "# Settings inherited by documents in this folder\n"
-                    )
                 else:
                     if source.suffix not in {".md", ".css", ".yml", ".yaml"}:
                         raise HTTPException(400, "Choose a Markdown, YAML or CSS filename")
