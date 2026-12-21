@@ -94,11 +94,25 @@ The PDF viewer supports page navigation, fit page/width, zoom, text selection, s
 
 JavaScript modules and PDF.js workers are served with explicit browser-compatible content types, independent of system MIME settings. If a viewer module fails to load, Diagnostics reports the failing asset or response type and **Open generated PDF** remains available. Restart the editor and reload the page after updating; the browser can retain a failed module import until reload.
 
+### Files panel
+
+The Files panel works like VS Code's Explorer; when in doubt, it does what VS Code does.
+
+- **New document** (the file **+** button, **Ctrl/⌘+N**, or *New document…* on a right-click menu) opens a menu of scaffolds (report, fillable PDF form, deck, blank). Pick one and a name field appears in the tree, in the folder you last clicked (or the open document's folder), filled with `untitled.md` and the name before `.md` selected. Type a name and press **Enter** to create and open it; **Escape** cancels and creates nothing. A name without an extension gets `.md`.
+- **New folder** (the folder **+** button or the right-click menu) also asks for the name inline. The folder is created empty: no `_meta.yml` is written behind your back. Right-click a folder → **Add folder settings** creates its `_meta.yml` and opens it (**Open folder settings** once it exists).
+- **Rename** (**F2** or the right-click menu) edits the name in place with only the part before the extension selected, so the extension is kept. Changing or removing the extension asks first. Save a file with unsaved changes before renaming it.
+- **Delete** (or **⌘+Backspace** on macOS) moves the focused file to the workspace trash after a confirmation; the toast's **Undo** restores it. Folders cannot be renamed or deleted from the editor yet.
+- A name that is empty, contains `/`, starts with `.` or is already taken is reported under the field while you type; moving focus away confirms a valid name and drops an invalid one.
+- **Right-click** a file or folder (or press **Shift+F10** / the Menu key on a focused row) for the same actions as the toolbar: Open, Rename, Move to…, Duplicate, Move to trash, New document…, New folder, Import documents here, folder settings and Refresh files.
+- A click opens a file and keeps keyboard focus in the tree, so F2 and Delete act on it; **Enter** or a double-click opens it and moves into the editor. **↑/↓** move between rows and **←/→** collapse and expand folders. These keys act only while a tree row has focus, never while you type in Source or Write.
+
+Every dialog follows the same rules: **Escape**, **Cancel**, the close button or finishing the action closes it, and a click outside never does, so nothing you typed is lost. Quick open is a picker rather than a dialog and, as in VS Code, closes when you click elsewhere.
+
 ## Document tools
 
 The inspector shows editable common properties, the configuration cascade and provenance, the resolved PDF theme, included templates, and documented merge fields. Simple property changes update individual frontmatter lines. Structured YAML is edited in Source to preserve its syntax. Inherited metadata, theme and template files can be opened without changing the selected document.
 
-Use the insertion toolbar for formatting, tables, fields, PDF forms, page breaks, Mermaid, includes and slide directives. The **More insert options** button opens a compact submenu beside the toolbar. Use arrow keys to choose an item, Enter to insert, or Escape/click outside to dismiss. Insert images by searching existing workspace assets or uploading a new local image; existing filenames are never silently overwritten. The **+** button opens a menu of document scaffolds (report, fillable PDF form, deck, blank) and creates the document in the folder you last clicked. Right-click a folder for **Import documents here**, **New … here** and **New folder here**; right-click a file for rename, move, duplicate and recoverable trash. Menus are popups, not dialogs: arrow keys move, Enter chooses, Escape or a click elsewhere closes. Import converts and saves immediately with an Undo (see the [handbook](../docs/handbook.md#extracting-importing-in-the-web-editor)); drop files on a folder to import there, or on the editor to insert at the cursor. After moving a document, review relative asset/include references; the studio preserves them as written.
+Use the insertion toolbar for formatting, tables, fields, PDF forms, page breaks, Mermaid, includes and slide directives. The **More insert options** button opens a compact submenu beside the toolbar. Use arrow keys to choose an item, Enter to insert, or Escape/click outside to dismiss. Insert images by searching existing workspace assets or uploading a new local image; existing filenames are never silently overwritten. Menus are popups, not dialogs: arrow keys move, Enter chooses, Escape or a click elsewhere closes. Import converts and saves immediately with an Undo (see the [handbook](../docs/handbook.md#extracting-importing-in-the-web-editor)); drop files on a folder to import there, or on the editor to insert at the cursor. After moving a document, review relative asset/include references; the studio preserves them as written.
 
 Use **Check workspace** (in the **Problems** panel, or as a command) to run the pipeline linter against the current workspace snapshot, including unsaved text buffers. The Problems panel opens with the results grouped by file, with a count of errors and warnings; click a problem to open its file at the reported line. The status bar shows the number of issues and toggles the Problems panel; missing local Markdown image files are reported with their line number. Run the check again after editing to refresh its results.
 
@@ -109,12 +123,18 @@ Workspace search finds text in Markdown, YAML and CSS. The outline navigates sou
 | Ctrl/⌘ P | Quick open |
 | Ctrl/⌘ K | Files and commands |
 | Ctrl/⌘ S | Save active buffer |
+| Ctrl/⌘ N | New document (menu, then name it in the tree); Ctrl/⌘ Alt N where the browser keeps Ctrl+N |
+| F2 (tree) | Rename the focused file in place |
+| Delete (tree), ⌘ Backspace on macOS | Move the focused file to trash (Undo in the toast) |
+| Enter (tree) | Open the focused file in the editor |
+| Shift F10 or Menu key (tree) | Context menu for the focused row |
+| ↑ / ↓, ← / → (tree) | Move between rows; collapse / expand a folder |
 | Ctrl/⌘ B / I | Bold / italic in Source |
 | Ctrl/⌘ B (outside Source and Write) | Toggle the sidebar (Files panel) |
 | Ctrl/⌘ Shift V | Toggle the preview panel |
 | F6 / Shift F6 | Focus the next / previous panel |
 | Double-click a tab | Maximise or restore its panel |
-| Escape | Close dialog or leave focus mode |
+| Escape | Close dialog, cancel an inline name, or leave focus mode |
 | Arrows on a resize handle | Resize panels |
 
 ## Saves and recovery
@@ -164,7 +184,7 @@ Limits: 128 MiB / 10,000 snapshot inputs, 20 MiB text files, 100 unsaved buffers
 | GET `/api/artifacts/{id}` | Display artifact; `?download=true` for attachment |
 | GET `/api/changes` | Dependency change signature |
 | GET `/api/search?q=…` | Workspace text matches |
-| POST `/api/files/action` | Scaffold, duplicate, move, trash, restore |
+| POST `/api/files/action` | Scaffold, create an (empty) folder, rename, duplicate, move, trash, restore |
 | POST `/api/assets` | Validated base64 raster image upload |
 | GET `/api/refactor/scan`, POST `/api/refactor/apply`, POST `/api/refactor/ignore` | Find text repeated across documents; extract a chosen run into a template (revision-checked, verified, rolled back on any output change) |
 | GET `/api/git/status`, `/api/git/diff` | Workspace source control inspection |
@@ -184,10 +204,10 @@ the existing artifact endpoint; the final `artifact` is the complete document.
 ```bash
 .venv/bin/pytest md-doc-web-editor/tests --no-cov
 npm ci --prefix tests/browser
-node tests/browser/studio.cjs
+node tests/browser/offline.cjs   # studio.cjs, remote.cjs and explorer.cjs
 ```
 
-The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, panel docking, resizing, layout persistence and reset, the problems panel, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts. Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.
+The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, panel docking, resizing, layout persistence and reset, the problems panel, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts; `explorer.cjs` covers the Files panel (inline create and rename, tree-only keys, context menus, trash and Undo, dialog close rules). Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.
 
 Build distributable assets and run the installed-package smoke check:
 

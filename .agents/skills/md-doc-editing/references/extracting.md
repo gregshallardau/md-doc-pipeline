@@ -204,8 +204,9 @@ To put the converted text into the document you are editing instead, use the com
 **Where it goes:** new documents land in the folder you last clicked in the file tree (it is
 highlighted), or in the open document's folder if you opened a file more recently. The same
 folder is used by the **+** button (a menu of report, fillable form, slide deck and blank
-document; it creates `untitled.md`, or the next free name, and opens it) and the folder
-right-click menu (**New … here**).
+document; a name field then appears in the tree with `untitled.md`, or the next free name,
+and **Enter** creates and opens it) and the folder right-click menu (**New document…**,
+**New folder**).
 
 **Name clashes:** a file name that is already taken gets the next free one (`client-letter-2.md`)
 and the toast says so. Nothing is overwritten.
