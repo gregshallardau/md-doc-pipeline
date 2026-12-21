@@ -144,17 +144,23 @@ def make_snapshot(workspace: Path, destination: Path, buffers: dict[str, str]) -
 
 
 def atomic_write(path: Path, content: str) -> None:
+    atomic_write_bytes(path, content.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, content: bytes, mode: int | None = None) -> None:
     import tempfile
 
     descriptor, name = tempfile.mkstemp(prefix=".editor-save-", dir=path.parent)
     temporary = Path(name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+        with os.fdopen(descriptor, "wb") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
         if path.exists():
             shutil.copymode(path, temporary)
+        elif mode is not None:
+            os.chmod(temporary, mode)
         os.replace(temporary, path)
         if os.name == "posix":
             directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -167,13 +173,11 @@ def atomic_write(path: Path, content: str) -> None:
 
 
 def preserve_revision(path: Path, content: bytes) -> None:
-    """Keep content-addressed recovery copies beside the edited source directory.
+    """Keep a content-addressed recovery copy of *path* in the editor state database.
 
-    Hidden history is excluded from builds, previews and Git actions. It is not
-    temporary build storage and is never removed by the editor's cleanup jobs.
+    Copies live in the per-user database (``md_doc.editor_state``), never in the
+    workspace. A failure raises, so callers must preserve before replacing a source.
     """
-    folder = path.parent / ".editor-history" / path.name
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = folder / (revision(content) + ".txt")
-    if not target.exists():
-        atomic_write(target, content.decode("utf-8"))
+    from .state_db import preserve_revision as record
+
+    record(path, content)

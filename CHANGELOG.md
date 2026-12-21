@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Editor state moves out of workspaces into a per-user SQLite database.** The browser editor's
+  revision history, trash, hidden shared-content matches and UI preferences now live in
+  `editor-state.sqlite3` in the user data folder (WAL mode; revisions stored once, compressed,
+  with 7-day/daily/weekly retention; trash purged after 30 days). Preview scratch files go to the
+  user cache folder. Workspaces hold only content. New `md-doc editor-state` command
+  (`info`, `prune`, `history`, `migrate`); `md-doc doctor` shows the database location and size.
+  The editor gains *File history* and *Trash* commands. Old `.editor-history/`, `.editor-trash/`
+  and `.editor-ignored-matches.json` are imported and verified the first time the editor opens a workspace, and the verified,
+  unchanged originals are then cleaned up automatically (the CLI `migrate` still needs
+  `--delete-old`); for one release anything left is still read as a fallback.
+
 - **Plugin architecture, phase 1** (#101). A versioned plugin API, `md_doc.api`
   (`API_VERSION = 1`): rendering to HTML, theme and diagram colours, text measurement, asset
   resolution, config access and lint. A registry, `md_doc.plugins`, finds plugins through the
