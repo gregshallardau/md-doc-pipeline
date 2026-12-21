@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Golden-output tests.** `tests/test_golden.py` builds reference documents (cover, header and
+  section bars, tables, lists, callouts, footnotes, Mermaid, charts, maths, forms, review
+  markup, breaks, a client override theme) to PDF and DOCX and compares them with approved
+  outputs: PDF by per-page text, fonts, sizes, positions and a low-resolution visual diff, DOCX by
+  normalised XML and an outline. `pytest --update-golden` approves intended changes.
+
 - **`callouts` and `callout_style`.** Callout kinds are now yours to declare: `::: callout` is a
   neutral box that needs no config, and the `callouts` key adds any others with their own
   label and colours (the label colour defaults to one that meets WCAG AA on the fill).
@@ -148,6 +154,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   change is today, a committed one its commit date, an untracked file (or no git) its
   modification time. `SOURCE_DATE_EPOCH` still overrides; themes and `[[fields]]` never count.
   Editor previews use the real project's date. (#95)
+- **Word output no longer depends on the build machine's fonts.** A family supplied by the
+  `fonts` key now counts as available to Word, as it does to the PDF: the `.docx` names that
+  family instead of the machine's fallback, table column widths, code line spacing and form row
+  heights are measured with those files, and charts are measured and drawn in them.
 - **A quote after a callout stays outside it.** A `>` quote written straight after a `:::`
   callout was pulled into the callout's box (PDF and Word), because Markdown continues the
   previous blockquote.

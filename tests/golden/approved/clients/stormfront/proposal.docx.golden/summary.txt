@@ -1,0 +1,26 @@
+TABLE 1x1
+  | 
+P[Normal]
+P[Normal] PROPOSAL
+P[Normal] Stormfront Proposal
+P[Normal]
+P[Normal] Prepared by Stormfront Account Team
+P[Normal] Date 7 October 2026
+P[Normal] Stormfront Account Team · Confidential
+P[Normal]
+P[Normal]
+P[Heading2] Summary
+P[Normal] This proposal inherits the workspace theme and overrides its colours for one client: headings, table headers, quotes and the footer name come from clients/stormfront/_pdf-theme.css.
+TABLE 3x3
+  | PHASE | WEEKS | COST
+  | Discovery | 2 | $8,000
+  | Delivery | 6 | $42,000
+P[Normal] Note: the client's accent colour also styles this quote.
+P[Heading2] Next steps
+P[ListNumber] Confirm scope
+P[ListNumber] Sign the agreement
+SECTION 11906x16838 portrait
+FOOTER1: Golden Test Co	7 October 2026	Page [field]1 of [field]1
+FOOTER2: 
+HEADER1: Stormfront Inc
+HEADER2: 
