@@ -2204,6 +2204,14 @@ class _DocxBuilder(HTMLParser):
             except ValueError:
                 self._table_gap = 0.0
             self._table_pdf_html = dict(attrs).get("data-pdf")
+            if self._table_form_kind == "field-row" and "signature-field" in (
+                self._table_pdf_html or ""
+            ):
+                # A label paragraph right above a ?[row] signature row stays on
+                # its page (the PDF wraps the two in a keep-together .field-group).
+                label = self._last_body_paragraph()
+                if label is not None:
+                    label.paragraph_format.keep_with_next = True
             self._active_table_group_striping = self._next_table_group_striping
             self._next_table_group_striping = False
             self._in_table = True
@@ -2296,7 +2304,11 @@ class _DocxBuilder(HTMLParser):
             if pre_line:
                 # Prefer the pitch WeasyPrint actually produces (monospace metrics
                 # enlarge the line box); fall back to font-size x line-height.
-                measured = css_code_line_pitch(self._layout_css, self._text_width_emu() / 12700)
+                measured = css_code_line_pitch(
+                    self._layout_css,
+                    self._text_width_emu() / 12700,
+                    self._theme.get("font_face_css", ""),
+                )
                 para.paragraph_format.line_spacing = Pt(measured or pre_size * float(pre_line))
                 para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
             # Keep the whole code block on one page (mirrors the PDF theme's
@@ -2701,6 +2713,7 @@ class _DocxBuilder(HTMLParser):
                 [[(cell[0], cell[1]) for cell in row] for row in rows],
                 self._layout_css,
                 text_width_twips / 20,
+                self._theme.get("font_face_css", ""),
             )
         self._active_table_col_widths = None
         if weights and len(weights) == max_cols and sum(weights) > 0:
@@ -2805,7 +2818,10 @@ class _DocxBuilder(HTMLParser):
         pdf_heights: list[float] | None = None
         if form_kind in ("field-box", "field-row") and self._table_pdf_html:
             pdf_heights = css_row_heights(
-                self._table_pdf_html, self._layout_css, self._text_width_emu() / 12700
+                self._table_pdf_html,
+                self._layout_css,
+                self._text_width_emu() / 12700,
+                self._theme.get("font_face_css", ""),
             )
             if pdf_heights is not None and len(pdf_heights) != n_rows:
                 pdf_heights = None
@@ -4287,6 +4303,14 @@ def _convert_form_fields_for_dotx(md_content: str) -> str:
     """
     from ..forms import INPUT_TYPES, OPTION_TYPES, parse_field_spec
 
+    def field_marker(ftype: str, name: str, options: list[str]) -> str:
+        """The bare ``[[...]]`` marker for a text-ish, select or radio field."""
+        if ftype in OPTION_TYPES:  # select / radio / radio-inline
+            opts = "|".join(o for o in options if not o.startswith("--"))
+            return f"[[?dd:{name}|{opts}]]" if opts else f"[[{name}]]"
+        # text / email / date / number / tel / url / textarea / signature / unknown
+        return f"[[{name}]]"
+
     def convert(m: re.Match) -> str:
         spec = m.group(1).strip()
         parsed = parse_field_spec(spec)
@@ -4304,12 +4328,9 @@ def _convert_form_fields_for_dotx(md_content: str) -> str:
             )
         if ftype == "yesno":
             return f"[[?cb:{name}_yes]] Yes   [[?cb:{name}_no]] No"
-        if ftype in OPTION_TYPES:  # select / radio / radio-inline
-            opts = "|".join(o for o in options if not o.startswith("--"))
-            return _cell_input(f"[[?dd:{name}|{opts}]]" if opts else f"[[{name}]]")
-        # text / email / date / number / tel / url / textarea / signature / unknown
         return _cell_input(
-            f"[[{name}]]", _cell_textarea_height(attrs) if ftype == "textarea" else None
+            field_marker(ftype, name, options),
+            _cell_textarea_height(attrs) if ftype == "textarea" else None,
         )
 
     def boxed(m: re.Match) -> str:
@@ -4317,14 +4338,19 @@ def _convert_form_fields_for_dotx(md_content: str) -> str:
         if parsed is None:
             return convert(m)
         ftype, name, options, attrs = parsed
-        marker = convert(m)
+        # A stand-alone box takes the bare [[...]] marker: the grid-cell
+        # <span class="docx-input"> wrapper would be escaped into visible text.
+        marker = field_marker(ftype, name, options)
         if ftype == "textarea":
             return _field_box(marker, height=_textarea_height(attrs), filled=False)
         if ftype == "signature":
-            return _field_box(marker, height=40.0, style="line", filled=False)
+            return (
+                _field_box(marker, height=_dim("signature_h"), style="line", filled=False)
+                + '\n\n<div class="docx-caption">Signature</div>\n\n'
+            )
         if ftype == "select" or ftype in INPUT_TYPES or ftype not in _CHOICE_TYPES:
             return _field_box(marker, filled=False)
-        return marker
+        return convert(m)
 
     return _convert_form_markup(md_content, convert, boxed)
 

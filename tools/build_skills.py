@@ -262,6 +262,27 @@ def uncovered_lines() -> list[int]:
     ]
 
 
+def unpacked_sections() -> list[str]:
+    """Top-level (``##``) handbook sections whose anchor starts no span in PACK.
+
+    A section appended after the last packed one is otherwise swallowed by that span's
+    ``END`` and lands in the wrong skill without any check noticing.
+    """
+    lines = HANDBOOK.read_text().splitlines()
+    starts = {start for files in PACK.values() for spans in files.values() for start, _ in spans}
+    out = []
+    for i, line in enumerate(
+        lines[_marker_index(lines, BODY_START) :], _marker_index(lines, BODY_START)
+    ):
+        m = re.fullmatch(r'<a id="([^"]+)"></a>', line.strip())
+        if not m:
+            continue
+        nxt = next((x for x in lines[i + 1 :] if x.strip()), "")
+        if nxt.startswith("## ") and m.group(1) not in starts:
+            out.append(m.group(1))
+    return out
+
+
 def stale() -> list[Path]:
     """Generated files that are missing or out of date, plus orphans to delete."""
     wanted = render()
@@ -315,7 +336,10 @@ def main() -> int:
         missing = uncovered_lines()
         if missing:
             print(f"handbook lines in no skill: {missing[:20]}{' …' if len(missing) > 20 else ''}")
-        if problems or missing:
+        unpacked = unpacked_sections()
+        for anchor in unpacked:
+            print(f"handbook section #{anchor} starts no span in PACK")
+        if problems or missing or unpacked:
             print("run: uv run python tools/build_skills.py")
             return 1
         return 0
@@ -331,6 +355,8 @@ def main() -> int:
     missing = uncovered_lines()
     if missing:
         print(f"warning: handbook lines in no skill: {missing[:20]}", file=sys.stderr)
+    for anchor in unpacked_sections():
+        print(f"warning: handbook section #{anchor} starts no span in PACK", file=sys.stderr)
     return 0
 
 

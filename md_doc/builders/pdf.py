@@ -564,18 +564,26 @@ _BLOCK_RE = re.compile(rf"(<{_BLOCK_TAG}[^>]*>.*?</{_BLOCK_TAG}>)", re.DOTALL)
 _BREAK_DIV_MARKERS = ("md-doc-page-break", "md-doc-section-break")
 
 
-_LABEL_TEXTAREA_RE = re.compile(
-    r"(<p>(?:(?!</p>).)*</p>)(\s*)(<textarea\b.*?</textarea>)", re.DOTALL
+_LABEL_FIELD_RE = re.compile(
+    r"(<p>(?:(?!</p>).)*</p>)(\s*)"
+    r"(<textarea\b.*?</textarea>"
+    r'|<div class="signature-field">.*?<div class="signature-label">.*?</div>\s*</div>'
+    r'|<table class="field-row"[^>]*>(?:(?!</table>).)*?class="signature-field"'
+    r"(?:(?!</table>).)*</table>)",
+    re.DOTALL,
 )
 
 
-def _group_label_with_textarea(html_body: str) -> str:
-    """Wrap ``<p>label</p><textarea>`` pairs so a label is never stranded.
+def _group_label_with_field(html_body: str) -> str:
+    """Wrap a label paragraph and the block field after it so the label is never stranded.
 
-    Python-Markdown emits a ``<textarea>`` as its own block after the label's
-    paragraph, so nothing ties the two together across a page break.
+    Python-Markdown emits a ``<textarea>``, a ``?[signature]`` block or a
+    ``?[row]`` holding a signature as its own element after the label's
+    paragraph, so nothing ties the two together across a page break: the label
+    would sit at the foot of one page and the field (or the signature rule and
+    caption) at the top of the next.
     """
-    return _LABEL_TEXTAREA_RE.sub(
+    return _LABEL_FIELD_RE.sub(
         lambda m: f'<div class="field-group">{m.group(1)}{m.group(2)}{m.group(3)}</div>',
         html_body,
     )
@@ -1028,7 +1036,7 @@ _BASE_FIXES_CSS = (
 _FORM_SUPPORT_CSS = """<style>
 /* Forms don't show the running date used by report footers */
 .running-date { display: none; }
-/* A label and its separate textarea block never split across pages */
+/* A label and its separate textarea / signature block never split across pages */
 .report-body .field-group { page-break-inside: avoid; break-inside: avoid; }
 /* Bordered field-grid (?[box] … ?[/box]) — crisp black rules, labels inside
    the cells, deterministic row heights so the grid has an even rhythm */
@@ -2165,7 +2173,7 @@ def build(
         page_size_mm = review_geometry["size"]
         page_margins_mm = (page_margins_mm[0], review_geometry["margin_right"])
 
-    html_body = _keep_heading_with_next(_group_label_with_textarea(html_body), split_tables=True)
+    html_body = _keep_heading_with_next(_group_label_with_field(html_body), split_tables=True)
     html_body, section_css = pdf_sections(html_body, page_size_mm)
     html = _build_html(
         title,

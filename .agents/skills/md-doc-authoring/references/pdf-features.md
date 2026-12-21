@@ -102,8 +102,12 @@ fonts:
     weight: 500
 ```
 
-Then refer to the family in the theme (`font-family: "Inter", sans-serif`). Word cannot embed
-fonts, so the font must be installed for Word to use it; the PDF always has it.
+Then refer to the family in the theme (`font-family: "Inter", sans-serif`). The PDF always has
+the font. Word output names the family too, whatever fonts the build machine has installed, and
+table column widths, code line spacing and form row heights are measured with these files, so
+the same source gives the same `.docx` on every machine. Charts are measured and drawn with
+them as well. Word cannot embed fonts, so the font must be installed where the `.docx` is
+opened for Word to draw it.
 
 ```yaml
 lang: de                              # hyphenation dictionary and PDF language

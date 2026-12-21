@@ -168,6 +168,12 @@ series yourself:
 - Put these properties in the shared `_theme.css` so the PDF, Word and PowerPoint builds agree.
 - A diagram's own `themeVariables` (`primaryColor`, `secondaryColor`, ...) still override the
   theme for that one diagram.
+- The same brand drives a reveal.js deck built with
+  [presentation-framework](https://github.com/gregshallardau/presentation-framework):
+  `npm run deck -- theme import <path/to/_theme.css> --name <skin>` reads this theme with the
+  rules above (the `--mddoc-diagram-*` properties first, then the heading, link and body
+  colours and the body font), and writes a deck skin. Re-run it after a brand change, so the
+  documents, their diagrams and the deck stay one brand.
 
 <a id="themes-page-setup"></a>
 

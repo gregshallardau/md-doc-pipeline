@@ -16,7 +16,7 @@ Public API
     parse_css_for_word(css_path)                    → dict[str, Any]
     apply_theme_to_doc(doc, theme)                  → None
     set_cell_shading(cell, hex_color)               → None
-    resolve_docx_theme(doc_path, repo_root)         → dict[str, Any] | None
+    resolve_docx_theme(doc_path, repo_root, config) → dict[str, Any] | None
 """
 
 from __future__ import annotations
@@ -1136,6 +1136,39 @@ def _resolve_font_stack(stack: str) -> str | None:
     """
     if "," not in stack:
         return None
+    return _match_installed(stack)
+
+
+_GENERIC_FAMILIES = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math"}
+
+
+def _supplied_font_stack(stack: str, supplied: dict[str, str]) -> str | None:
+    """The family Word gets for *stack* when the ``fonts`` key supplies some of it.
+
+    A supplied family is available on every machine, as it is to the PDF (which
+    loads it with ``@font-face``). The first family in the stack that is
+    supplied wins, unless an installed family listed before it matches first.
+    ``None`` when the stack names no supplied family.
+    """
+    names = [p.strip().strip("\"'") for p in stack.split(",") if p.strip()]
+    for i, name in enumerate(names):
+        family = supplied.get(name.lower())
+        if family is None:
+            continue
+        earlier = names[:i]
+        if earlier:
+            matched = _match_installed(",".join(earlier))
+            if any(n.lower() in _GENERIC_FAMILIES for n in earlier):
+                return matched or family
+            if matched and matched.lower() in {n.lower() for n in earlier}:
+                return matched
+        return family
+    return None
+
+
+@lru_cache(maxsize=64)
+def _match_installed(stack: str) -> str | None:
+    """The installed family Pango (the PDF renderer) picks for *stack*."""
     try:
         from weasyprint.text.ffi import ffi, pango, gobject
         from weasyprint.text.fonts import FontConfiguration
@@ -1173,17 +1206,44 @@ def resolve_docx_theme(
     if not path:
         return None
     theme = parse_css_for_word(path)
+    faces = _config_font_faces(config, doc_path, repo_root)
+    supplied = {family.lower(): family for family, _path, _weight, _style in faces}
+    if faces:
+        from .pdf_features import _font_face
+
+        # @font-face rules for measuring with the same files the PDF embeds
+        theme["font_face_css"] = "\n".join(_font_face(*face) for face in faces)
+
+    def resolve(stack: str) -> str | None:
+        return _supplied_font_stack(stack, supplied) or _resolve_font_stack(stack)
+
     for key, stack in list(theme.items()):
         if key.startswith("font_stack_"):
-            family = _resolve_font_stack(stack)
+            family = resolve(stack)
             if family:
                 theme[key.replace("font_stack_", "font_", 1)] = family
     for rule in (theme.get("para_classes") or {}).values():
         if rule.get("font_stack"):
-            family = _resolve_font_stack(rule["font_stack"])
+            family = resolve(rule["font_stack"])
             if family:
                 rule["font"] = family
     return theme
+
+
+def _config_font_faces(
+    config: "dict[str, Any] | None", doc_path: Path, repo_root: Path
+) -> "list[tuple[str, Path, str, str]]":
+    """The ``fonts`` key's faces, resolved like the PDF builder resolves them."""
+    if not config or not config.get("fonts"):
+        return []
+    try:
+        from .builders.pdf import _resolve_logo
+        from .pdf_features import font_faces
+
+        return font_faces(config, lambda value: _resolve_logo(value, repo_root, doc_path))
+    except Exception:  # noqa: BLE001 - fonts are best effort, as in the PDF
+        _log.debug("fonts key not resolved for Word", exc_info=True)
+        return []
 
 
 def set_para_shading(paragraph: Any, hex_color: str) -> None:
