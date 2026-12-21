@@ -1,0 +1,39 @@
+/* PDF Theme override — Stormfront Inc
+   Inherits base layout and typography from the parent theme.
+   Only brand colours and footer identity are redefined here.
+*/
+@import "../../_theme.css";
+
+@page {
+  @bottom-left {
+    content: "Stormfront Inc";
+    font-size: 7.5pt;
+    color: #7f8c9a;
+    border-top: 0.5pt solid #d5d8dc;
+    padding-top: 3pt;
+  }
+}
+
+/* Cover page */
+.cover-bar    { background: #7b241c; }
+.cover-stripe { background: #d35400; }
+.cover-label  { color: #d35400; }
+.cover-title  { color: #7b241c; }
+.cover-divider { border-top-color: #7b241c; }
+
+/* Headings and accents */
+h1     { color: #7b241c; }
+h2     { color: #d35400; }
+strong { color: #7b241c; }
+a      { color: #d35400; }
+
+/* Tables and code */
+th                    { background: #7b241c; }
+tr:nth-child(even) td { background: #fbf1eb; }
+code  { background: #fcf5f0; color: #7b241c; }
+pre   { background: #fbf1eb; border-left-color: #d35400; }
+
+/* Blockquotes */
+blockquote        { border-left-color: #d35400; background: #fbf1eb; }
+blockquote strong { color: #7b241c; }
+dt { color: #7b241c; }

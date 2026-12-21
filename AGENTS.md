@@ -37,6 +37,29 @@ Examples: `feature/llm-integration`, `refactor/plugin-architecture`, `fix/docx-t
 If your tool or harness starts you on an auto-named branch, create a correctly named branch
 before your first commit and push only to that one.
 
+## Working the backlog
+
+Work is tracked as GitHub issues. When asked to "work through the issues" (or pick up the next
+one):
+
+1. **Pick:** the earliest open milestone (`M1`, then `M2`, ...), then the lowest priority label
+   (`P0` before `P1` before `P2` before `P3`), then the oldest issue. Skip umbrella issues
+   (they only group sub-issues; work their sub-issues) and anything already assigned or with an
+   open PR.
+2. **Skip `needs-decision`:** those issues have open questions only the owner can answer. Don't
+   guess. List the questions and ask. Likewise, stop and ask whenever an issue marks something as
+   open or undecided.
+3. **Branch:** one issue per branch, named with the rule in [Branch names](#branch-names) plus the
+   issue number: `<type>/<issue#>-<short-kebab-description>`. Take the type from the issue's
+   label (`feature`, `fix`, `refactor`, `docs`, `test`, `chore`), e.g.
+   `test/100-golden-outputs`, `fix/87-chart-data-paths`. Branch from the latest `master`.
+4. **Scope:** only what the issue asks. Note anything else you find as a new issue rather than
+   fixing it in the same branch.
+5. **Finish:** tests and docs updated in the same change (see [Documentation](#documentation)),
+   `uv run pytest`, `ruff`, `black --check` and `mypy` passing, then open a PR that says
+   `Closes #<issue>` and summarises what changed and anything left open. One PR per issue. The
+   owner reviews and merges; never merge your own PR.
+
 ## Commands
 
 ```bash
@@ -91,6 +114,8 @@ uv run md-doc --quiet build workspace/   # errors only  (also: --log-level debug
 # Tests
 uv run pytest                    # All tests
 uv run pytest tests/test_renderer.py -v  # Single file
+uv run pytest tests/test_golden.py --update-golden  # approve intended PDF/DOCX output changes
+                                 #   (docs/handbook.md#word-and-pdf-golden-outputs)
 
 # Linting / formatting
 uv run ruff check .

@@ -1230,7 +1230,11 @@ encoding:
   the same way. A chart that matches none of the wizard's types is left for you to edit by hand, and the
   wizard says so. In the deck studio you can also right-click a chart on the slide.
 - **Data.** Inline with `data: {values: [...]}`, or `data: {url: file.csv}` (`.csv`, `.tsv` or `.json`)
-  read relative to the document. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
+  read relative to the document. The file must be inside the project: the path is resolved (symlinks
+  followed) and refused if it ends up outside the project root (the folder with `.git` or
+  `pyproject.toml`, else the topmost `_meta.yml`), so `../` cannot climb out and an absolute path is
+  accepted only when it points inside the project. A refused file fails that chart like any unreadable
+  data file, and `md-doc lint` reports it as an error. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
   use the same resolution, including built-in maps. Local JSON keeps `format` settings such as
   `property` and TopoJSON `feature`. Remote URLs are not fetched at build time.
 - **Built-in maps.** `data: {url: "vega-datasets:world-110m"}` (countries; ISO 3166-1 numeric ids) and
@@ -1238,7 +1242,8 @@ encoding:
   The map charts below match your data to them by name, ISO code or FIPS code.
 - **Theme.** The spec holds data and encodings only. Colours, fonts, gridlines and the series palette
   come from the same theme as Mermaid diagrams (`--mddoc-diagram-*` properties and the brand colours;
-  the series lead with the brand primary), and anything under the spec's own `config` wins.
+  the series lead with the brand primary), and anything under the spec's own `config` wins. Fonts
+  added with the [`fonts`](#pdf-features-fonts) key are used to measure and draw chart text.
 - **Size.** `width` and `height` size the whole chart including axes and legend. The default width is
   the text column (at most 720px) and the default height 320px; `width: container` means the default.
   Charts that carry their own layout (the full-Vega ones, repeats and facets) keep their own size.
@@ -3824,6 +3829,11 @@ What is the maximum value horse on agistment? | $ ?[number: max_value]
 ?[/row]
 ```
 
+**Labels stay with their field.** A paragraph directly above a
+`?[textarea]`, a `?[signature]` or a `?[row]` holding a signature is kept on
+the same page as the field, so a page break never leaves the label at the foot
+of one page and the signature line on the next (PDF, `.docx` and `.dotx`).
+
 **Fillable cells in ordinary markdown tables** — put a field in a cell and it
 renders borderless, filling the cell:
 
@@ -3855,7 +3865,9 @@ documented in any AcroForm viewer.
 
 - **`.dotx`** — `?[...]` fields become real Word form fields: text-ish types →
   Text Form Fields, `checkbox`/`yesno` → legacy checkboxes (FORMCHECKBOX),
-  `select`/`radio` → dropdowns (FORMDROPDOWN). Protect the template for
+  `select`/`radio` → dropdowns (FORMDROPDOWN). A `signature` is a Text Form
+  Field on a ruled line with the `SIGNATURE` caption under it, as in the PDF
+  and `.docx`. Protect the template for
   filling in Word (Review → Restrict Editing → Filling in forms).
 - **`.docx`** — fields render as bordered, PDF-sized boxes (grid cells stay blank, `?[row]` inputs become rules, signatures keep their rule and caption) for print-and-write; the submit button is omitted.
 
@@ -4871,6 +4883,9 @@ See the [theming guide](#themes) for what Word reads from a theme and the
 - `tests/parity/` renders controlled fixtures with LibreOffice and asserts physical geometry
   (page size, bands, footers, fonts) against the PDF within stated tolerances. It runs in CI as
   *Rendered Word/PDF parity*.
+- `tests/test_golden.py` builds reference documents to PDF and DOCX and compares them with
+  approved outputs, so a change that moves something elsewhere is caught (see
+  [Golden-output tests](#word-and-pdf-golden-outputs)). It runs in the normal test job.
 - `tools/build_sample_gallery.py` and `tools/inspect_sample_gallery.py` build every sample in
   `examples/` as PDF and DOCX and record page counts and vertical drift for review.
 
@@ -4883,6 +4898,60 @@ uv run --group parity python tools/inspect_sample_gallery.py --output build/samp
 
 Install LibreOffice Writer (and its Math component for equations) and the fonts first. A gallery
 run does not label samples pass or fail; it is a review aid.
+
+<a id="word-and-pdf-golden-outputs"></a>
+
+#### Golden-output tests
+
+`tests/golden/documents/` holds a few reference documents with a small `_meta.yml` and theme
+cascade: a report (cover page, header bar, section bars, lists, callouts, footnotes, adjacent and
+headerless tables, maths, page and section breaks), Mermaid diagrams and Mermaid charts,
+Vega-Lite charts, a fillable form, a reviewed draft built in all five review variants, and a client
+folder with an override theme. `tests/test_golden.py` builds them with `md-doc build` and
+compares every output with its approved copy in `tests/golden/approved/`:
+
+- **PDF**, by structure rather than bytes: page count and size, and per page every text run with
+  its font, size, colour and position, every rectangle (fills and rules), image, link and form
+  field. Positions are rounded to 0.5pt and may move by 1pt; text, fonts, colours and sizes must
+  match. Each page is also rendered at 36 DPI, and no more than 0.1% of its pixels may differ
+  (after a 1px blur) from the approved PNG, which catches diagrams and other drawings.
+- **DOCX**, by the XML of the body, styles (only those the document uses), headers, footers,
+  footnotes and comments, with rsids and dates removed, plus `summary.txt`, an outline of
+  paragraphs and styles, tables, sections, headers, footers and embedded images.
+
+When a change alters the output on purpose, approve the new output and commit it with the change,
+so the reviewer sees exactly what moved in the pull request:
+
+```sh
+uv run pytest tests/test_golden.py               # compare (part of the normal test run)
+uv run pytest tests/test_golden.py --update-golden   # rewrite the approved outputs
+git diff --stat tests/golden/approved/           # review what changed before committing
+MD_DOC_GOLDEN_ARTIFACTS=build/golden uv run pytest tests/test_golden.py  # keep actual outputs
+```
+
+A failure lists the differences beyond the tolerances and a diff of the summary. With
+`MD_DOC_GOLDEN_ARTIFACTS` set, the actual PDFs, Word files, summaries, page PNGs and a
+`page-N-difference.png` (changed pixels in red) are written there; CI uploads them when the
+test job fails. To add a fixture, add the document (or its output) under
+`tests/golden/documents/`, list its outputs in `OUTPUTS` in `tests/test_golden.py`, and approve it.
+
+The outputs are deterministic: the fixtures fix `date` and `author`, the test sets
+`SOURCE_DATE_EPOCH`, and every font in the fixture theme is `Golden Sans`, which the `fonts` key
+binds to the Liberation Sans files (SIL Open Font License) that ship with the browser editor's
+pdf.js, copied into the build at test time. The Word builder also looks fonts up on the machine (it
+resolves CSS fallback lists such as `'Golden Sans', sans-serif` and sizes table columns, code lines
+and form rows with the installed fonts), so the test builds under a fontconfig file whose only
+installed font is the same Liberation Sans renamed `Golden Sans`, and registers it with Vega-Lite
+too; otherwise the `.docx` would name the machine's default sans (Inter on one system, DejaVu Sans
+on another). `test_word_fonts_are_pinned` fails if any other font reaches the Word output. Two
+builds produce byte-identical approved files. Machine fonts are therefore never used; a glyph
+missing from Liberation Sans has no fallback in the test and draws as a missing-glyph box, so keep
+fixture text to Latin characters. The text layout itself comes from the system's Pango and HarfBuzz:
+the approved files are made on Ubuntu 24.04, the same as CI, and the position and pixel tolerances
+absorb sub-point shaping differences on other systems. On a very different system, run the suite
+before changing anything; if it already fails, compare against CI rather than approving local
+output. The Vega-Lite document needs the `charts` extra (`uv sync --group dev --extra charts`) and
+is skipped without it.
 
 <a id="word-and-pdf-known-differences"></a>
 
@@ -4919,7 +4988,9 @@ run does not label samples pass or fail; it is a review aid.
   [PDF features](#pdf-features)). Word does take the `description` and `keywords` metadata and
   the `{chapter}`, `{section}` and `{title}` header and footer tokens.
 - **Fonts and emoji.** Unsupported emoji glyphs, and fonts that are not installed on the viewing
-  machine, fall back differently per application.
+  machine, fall back differently per application. A family added with the
+  [`fonts`](#pdf-features-fonts) key counts as available when the Word file is built: Word gets
+  that family name and its tables are laid out with those files, as in the PDF.
 
 
 <a id="pdf-features"></a>
@@ -5024,8 +5095,12 @@ fonts:
     weight: 500
 ```
 
-Then refer to the family in the theme (`font-family: "Inter", sans-serif`). Word cannot embed
-fonts, so the font must be installed for Word to use it; the PDF always has it.
+Then refer to the family in the theme (`font-family: "Inter", sans-serif`). The PDF always has
+the font. Word output names the family too, whatever fonts the build machine has installed, and
+table column widths, code line spacing and form row heights are measured with these files, so
+the same source gives the same `.docx` on every machine. Charts are measured and drawn with
+them as well. Word cannot embed fonts, so the font must be installed where the `.docx` is
+opened for Word to draw it.
 
 ```yaml
 lang: de                              # hyphenation dictionary and PDF language
@@ -6308,7 +6383,9 @@ config cascade (warning); `{% include %}` targets resolve (error); `[[fields]]` 
 typed; PDF form fields have valid types and unique names; CriticMarkup marks are closed, and a
 `status: final` document has none left (warning); `::: figure` component options (`cards`,
 `tiers`, `flow`, `rings`, `matrix`, `process`) are valid YAML with known keys (warning, naming
-the component, the key and its line; see [Component options](#markdown-component-options)).
+the component, the key and its line; see [Component options](#markdown-component-options));
+`chart` data files stay inside the project (error; see
+[Charts](#markdown-charts-vega)).
 Exits non-zero on errors; warnings do not affect the exit code.
 
 | Option | Description |
