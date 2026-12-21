@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Golden-output tests.** `tests/test_golden.py` builds reference documents (cover, header and
+  section bars, tables, lists, callouts, footnotes, Mermaid, charts, maths, forms, review
+  markup, breaks, a client override theme) to PDF and DOCX and compares them with approved
+  outputs: PDF by per-page text, fonts, sizes, positions and a low-resolution visual diff, DOCX by
+  normalised XML and an outline. `pytest --update-golden` approves intended changes.
+
 - **`callouts` and `callout_style`.** Callout kinds are now yours to declare: `::: callout` is a
   neutral box that needs no config, and the `callouts` key adds any others with their own
   label and colours (the label colour defaults to one that meets WCAG AA on the fill).
