@@ -1261,6 +1261,11 @@ encoding:
 - **Size.** `width` and `height` size the whole chart including axes and legend. The default width is
   the text column (at most 720px) and the default height 320px; `width: container` means the default.
   Charts that carry their own layout (the full-Vega ones, repeats and facets) keep their own size.
+- **Axes end on a label.** A Vega-Lite quantitative axis is rounded to the ticks the axis actually draws,
+  so values up to 55 give a 0–60 axis labelled every 10 rather than an unlabelled 0–55 axis with the
+  tallest bar touching the top edge. A `scale: {nice: …}` or `domain` you set yourself is kept, and
+  full Vega specs are drawn as written. (Vega-Lite in the browser rounds for ten ticks, so a short
+  browser chart can still end between ticks.)
 - **Same chart every time.** A build never uses random numbers, so a chart is identical on every build
   and between a document and a slide. Where Vega-Lite would bootstrap a confidence interval from random
   resamples, the wizard uses mean ± 1.96 standard errors (or standard error, standard deviation, or
