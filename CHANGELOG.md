@@ -142,6 +142,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **Word output no longer depends on the build machine's fonts.** A family supplied by the
+  `fonts` key now counts as available to Word, as it does to the PDF: the `.docx` names that
+  family instead of the machine's fallback, table column widths, code line spacing and form row
+  heights are measured with those files, and charts are measured and drawn in them.
 - **A quote after a callout stays outside it.** A `>` quote written straight after a `:::`
   callout was pulled into the callout's box (PDF and Word), because Markdown continues the
   previous blockquote.

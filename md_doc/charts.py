@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import struct
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -259,8 +260,59 @@ def prepare_spec(
     if background:
         config["background"] = background
     spec["config"] = _deep_merge(config, spec.get("config") or {})
+    register_fonts(str(spec["config"].get("font") or ""))
     _inline_data(spec, base_dir)
     return spec
+
+
+_VL_FONTS: set[tuple[str, Path]] = set()
+
+
+def register_fonts(stack: str) -> None:
+    """Give vl-convert the ``fonts``-key files for the families in *stack*.
+
+    vl-convert measures and draws chart text with its own font database, not
+    the PDF's ``@font-face`` rules, so a family supplied only by the ``fonts``
+    key would fall back to a machine font. Each file the diagram fonts hold for
+    a family named in *stack* (``mermaid.register_fonts``) is registered as a
+    copy renamed to that family, spelled as the stack spells it.
+    """
+    from .mermaid import _REGISTERED_FONTS
+
+    wanted = [
+        (name, file)
+        for name in (part.strip().strip("'\"") for part in stack.split(","))
+        for file in (_REGISTERED_FONTS.get(name.lower()) or {}).values()
+        if name and (name, file) not in _VL_FONTS
+    ]
+    if not wanted:
+        return
+    try:
+        import vl_convert as vlc
+        from fontTools.ttLib import TTFont
+    except Exception:  # charts or fontTools unavailable: nothing to register
+        return
+    directory = Path(tempfile.mkdtemp(prefix="md-doc-chart-fonts-"))
+    for index, (family, file) in enumerate(wanted):
+        _VL_FONTS.add((family, file))
+        try:
+            font = TTFont(str(file))
+            font.flavor = None  # plain sfnt: vl-convert reads ttf/otf only
+            names = font["name"]
+            style = names.getDebugName(2) or "Regular"
+            for name_id in (1, 4, 6, 16, 17):
+                names.removeNames(nameID=name_id)
+            names.setName(family, 1, 3, 1, 0x409)
+            names.setName(style, 2, 3, 1, 0x409)
+            names.setName(f"{family} {style}", 4, 3, 1, 0x409)
+            names.setName(re.sub(r"[^A-Za-z0-9-]", "", f"{family}-{style}"), 6, 3, 1, 0x409)
+            font.save(str(directory / f"{index}.{'otf' if 'CFF ' in font else 'ttf'}"))
+        except Exception as exc:  # noqa: BLE001 - fonts are best effort, as for diagrams
+            logger.debug("chart font %s not registered: %s", file, exc)
+    try:
+        vlc.register_font_directory(str(directory))
+    except Exception as exc:  # pragma: no cover - vl-convert refused the directory
+        logger.debug("chart fonts not registered: %s", exc)
 
 
 # Vega transforms that measure text or draw density grids on a canvas. vl-convert's Vega runtime has none: it logs the

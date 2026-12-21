@@ -2296,7 +2296,11 @@ class _DocxBuilder(HTMLParser):
             if pre_line:
                 # Prefer the pitch WeasyPrint actually produces (monospace metrics
                 # enlarge the line box); fall back to font-size x line-height.
-                measured = css_code_line_pitch(self._layout_css, self._text_width_emu() / 12700)
+                measured = css_code_line_pitch(
+                    self._layout_css,
+                    self._text_width_emu() / 12700,
+                    self._theme.get("font_face_css", ""),
+                )
                 para.paragraph_format.line_spacing = Pt(measured or pre_size * float(pre_line))
                 para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
             # Keep the whole code block on one page (mirrors the PDF theme's
@@ -2701,6 +2705,7 @@ class _DocxBuilder(HTMLParser):
                 [[(cell[0], cell[1]) for cell in row] for row in rows],
                 self._layout_css,
                 text_width_twips / 20,
+                self._theme.get("font_face_css", ""),
             )
         self._active_table_col_widths = None
         if weights and len(weights) == max_cols and sum(weights) > 0:
@@ -2805,7 +2810,10 @@ class _DocxBuilder(HTMLParser):
         pdf_heights: list[float] | None = None
         if form_kind in ("field-box", "field-row") and self._table_pdf_html:
             pdf_heights = css_row_heights(
-                self._table_pdf_html, self._layout_css, self._text_width_emu() / 12700
+                self._table_pdf_html,
+                self._layout_css,
+                self._text_width_emu() / 12700,
+                self._theme.get("font_face_css", ""),
             )
             if pdf_heights is not None and len(pdf_heights) != n_rows:
                 pdf_heights = None
