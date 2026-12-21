@@ -1350,6 +1350,8 @@ async function sashAt(page, orientation, position, across) {
     await page.waitForFunction(() =>
       document.querySelector("#workbench").classList.contains("layout-horizontal"),
     );
+    // The layout class follows the dock's groups at once; the panes move a frame later.
+    await settle(page);
     const stackedEditor = await page.locator("#editor-pane").boundingBox();
     const stackedPreview = await page.locator("#preview-pane").boundingBox();
     check(
@@ -1377,6 +1379,7 @@ async function sashAt(page, orientation, position, across) {
     await page.waitForFunction(() =>
       document.querySelector("#workbench").classList.contains("layout-horizontal"),
     );
+    await settle(page);
     check(
       (await page.locator("#preview-pane").boundingBox()).y >
         (await page.locator("#editor-pane").boundingBox()).y + 50,
@@ -1399,6 +1402,7 @@ async function sashAt(page, orientation, position, across) {
     await page.waitForFunction(
       () => !document.querySelector("#workbench").classList.contains("layout-horizontal"),
     );
+    await settle(page);
     const resetEditor = await page.locator("#editor-pane").boundingBox();
     const resetPreview = await page.locator("#preview-pane").boundingBox();
     check(
