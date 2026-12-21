@@ -25,7 +25,7 @@ outputs: [pdf]
 |-----|------|---------|-------------|
 | `title` | string | First H1 in document | Document title. Used on cover page and in metadata. |
 | `author` | string | `"Document Producer"` | Author name. Shown on cover page and page footer. |
-| `date` | string | Today's date | Date string for cover page (free-form, e.g. `"April 2026"`). |
+| `date` | string | When the content last changed ([default date](#configuration-default-date)) | Date string for the cover page and running date (free-form, e.g. `"April 2026"`). |
 | `outputs` | list | `[pdf]` | Output formats to generate. Values: `pdf`, `docx`, `dotx`, `pptx`. |
 | `output_filename` | string | `<source name>` | Override the output file name for every format. Jinja2 variables are allowed (`"{{ product }}-proposal"`); the extension is added automatically. |
 | `output_dir` | string | *(alongside source)* | Directory to write built outputs into. Set at any `_meta.yml` level — cascades down, overridden by deeper levels or document frontmatter. CLI `--output` always takes precedence. Supports `~` expansion. |
@@ -36,6 +36,36 @@ outputs: [pdf]
 | `slide_split` | string | `"h2"` | Slide boundaries for `pptx` output: `"h2"` (each H2 → a slide), `"h1"` (only H1s), or `"marker"` (only `<!-- slide -->`). |
 | `slide_size` | string | `"16:9"` | Slide aspect for `pptx`: `"16:9"` or `"4:3"`. Quote it so YAML doesn't read `16:9` as a number. |
 | `pptx_template` | string | *(built-in)* | Path to a `.pptx`/`.potx` used as the base for `pptx` output (brand master slides/layouts). Resolved doc dir → ancestors → repo root. |
+
+<a id="configuration-default-date"></a>
+
+#### Default date
+
+Without a `date`, a document is dated by when its **content** last changed, not by the day you
+build it, so rebuilding an unchanged document keeps its date. PDF and Word (cover, running date,
+PDF metadata creation date) use one rule, in this order:
+
+1. An explicit `date` in frontmatter or any `_meta.yml` always wins, shown as written.
+2. `SOURCE_DATE_EPOCH` (seconds since 1970, UTC), if set, for reproducible builds.
+3. Otherwise, the latest change across the document's content inputs:
+   - the document's body (frontmatter excluded; its keys count as below);
+   - every template fragment it actually includes or imports, including fragments those
+     include, so changing a shared template re-dates every document that uses it;
+   - each config key the content actually reads (`{{ client_name }}`, names used in
+     `output_filename`, and keys those values reference). A key counts from the day its
+     *resolved* value changed: moving a key to another `_meta.yml` level with the same value
+     does not re-date anything, and keys the content never reads (cover options, colours,
+     `outputs`) never do.
+
+   For each input, an uncommitted change means today; otherwise the date of the last git commit
+   that changed it; an untracked file, or a folder outside git, uses the file's modification
+   time. Themes and `[[fields]]` never count.
+
+The date is displayed as `20 December 2026`. In a shallow clone (CI with `fetch-depth: 1`)
+inputs whose history stops at the clone boundary fall back to their modification time; use
+`fetch-depth: 0` or set `date` / `SOURCE_DATE_EPOCH` for stable dates there. Slide decks show a
+date on the title slide only when `date` is set. Editor previews are dated from the real
+project, so they match a build; unsaved edits to the document or its inputs date them today.
 
 **Slides (`pptx`):** the first `# H1` (or `title`) becomes a title slide, later `# H1`s become section slides, and each `## H2` a content slide. Use `<!-- slide -->` to force a break and `<!-- notes: … -->` to add speaker notes. Mermaid diagrams embed as images (needs the `[mermaid]` extra / `cairosvg`).
 
@@ -164,7 +194,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 |-----|------|---------|-------------|
 | `title` | string | first H1 | Document title (cover page, metadata). |
 | `author` | string | `"Document Producer"` | Author name for the cover and footer. |
-| `date` | string | today | Date shown on the cover and as the running date. |
+| `date` | string | last content change | Date shown on the cover and as the running date. Unset: when the content last changed (git, else file times; `SOURCE_DATE_EPOCH` overrides). See [Default date](#configuration-default-date). |
 | `product` | string | — | Free metadata; available as `{{ product }}`. |
 | `document_type` | string | — | Informational label used in the document register. |
 | `version` | string | — | Free metadata; available as `{{ version }}`. |

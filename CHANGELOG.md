@@ -142,6 +142,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- **The default document date is when the content last changed, not today.** Without a `date`,
+  PDF and Word (cover, running date, PDF metadata) now use the latest change across the
+  document's body, the templates it includes and the config keys it reads: an uncommitted
+  change is today, a committed one its commit date, an untracked file (or no git) its
+  modification time. `SOURCE_DATE_EPOCH` still overrides; themes and `[[fields]]` never count.
+  Editor previews use the real project's date. (#95)
 - **A quote after a callout stays outside it.** A `>` quote written straight after a `:::`
   callout was pulled into the callout's box (PDF and Word), because Markdown continues the
   previous blockquote.

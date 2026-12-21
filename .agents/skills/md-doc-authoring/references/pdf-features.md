@@ -27,7 +27,7 @@ pdf_bookmarks: false      # no outline at all
 ### Metadata, standards and accessibility
 
 The PDF carries the document's `title`, `author`, `description` (Subject), `keywords` (falling
-back to `tags`), a creation date and the generator. With `pdf_custom_metadata` (on by default)
+back to `tags`), a creation date (the document's [date](../../md-doc-workspace/references/configuration.md#configuration-default-date)) and the generator. With `pdf_custom_metadata` (on by default)
 `version`, `status`, `product` and `document_type` are written as custom properties too. Word
 output receives the same Subject and Keywords.
 

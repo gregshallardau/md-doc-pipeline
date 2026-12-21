@@ -467,3 +467,58 @@ def test_inline_template_resolution_uses_cascade_and_authoring_boundary(project)
             ).status_code
             == 404
         )
+
+
+def _dated_repo(tmp_path):
+    import os
+    import shutil
+
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    root = tmp_path / "dated"
+    workspace = root / "documents"
+    workspace.mkdir(parents=True)
+    (root / "_meta.yml").write_text("client: Acme\n")
+    (workspace / "doc.md").write_text("---\ncover_page: true\n---\n# Report for {{ client }}\n")
+    env = {**os.environ, "GIT_AUTHOR_DATE": "2026-03-01T12:00:00+00:00"}
+    env["GIT_COMMITTER_DATE"] = env["GIT_AUTHOR_DATE"]
+    for args in (
+        ["init", "-q"],
+        ["config", "user.name", "Studio Test"],
+        ["config", "user.email", "studio@example.com"],
+        ["config", "commit.gpgsign", "false"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "initial"],
+    ):
+        subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+    return workspace
+
+
+def test_snapshot_builds_use_the_real_document_date(tmp_path, monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    workspace = _dated_repo(tmp_path)
+    with TestClient(create_app(workspace)) as client:
+        response = client.post("/api/preview/jobs", json={"path": "doc.md"})
+        assert response.status_code == 202, response.text
+        job = wait_job(client, response.json())
+        assert job["state"] == "succeeded", job
+        artifact = client.get(job["artifact"]["url"])
+        with pdfplumber.open(io.BytesIO(artifact.content)) as pdf:
+            text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+    assert "1 March 2026" in text
+
+
+def test_unsaved_input_buffers_date_the_snapshot_today(tmp_path, monkeypatch):
+    import datetime
+
+    from md_doc_web_editor.studio import source_document_date
+
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    workspace = _dated_repo(tmp_path)
+    assert source_document_date(workspace, "doc.md", {}) == "2026-03-01"
+    saved = (workspace / "doc.md").read_text()
+    assert source_document_date(workspace, "doc.md", {"doc.md": saved}) == "2026-03-01"
+    today = datetime.date.today().isoformat()
+    assert source_document_date(workspace, "doc.md", {"doc.md": saved + "\nMore.\n"}) == today
+    edited_meta = {"project:_meta.yml": "client: Globex\n"}
+    assert source_document_date(workspace, "doc.md", edited_meta) == today

@@ -15,9 +15,19 @@ from urllib.parse import unquote, urlsplit
 _base_fetch = None
 
 
-def build(document, root, output, format_name) -> int:
+def build(document, root, output, format_name, document_date=None) -> int:
     global _base_fetch
     project = Path(root).resolve()
+    # The snapshot has no git history; the server resolved the real document's
+    # date (md_doc.document_date) and passes it in so previews match builds.
+    import datetime
+
+    from md_doc.document_date import pin_document_date
+
+    pin_document_date(
+        Path(document),
+        datetime.date.fromisoformat(document_date) if document_date else None,
+    )
     from md_doc.builders import pdf
 
     if _base_fetch is None:
@@ -158,7 +168,13 @@ def persistent(root: Path) -> int:
             settings.update(inputs=digest.hexdigest(), visible_page=request.get("visible_page", 1))
             captured = io.StringIO()
             with redirect_stdout(captured):
-                code = build(str(project / document), str(project), request["output"], "pdf")
+                code = build(
+                    str(project / document),
+                    str(project),
+                    request["output"],
+                    "pdf",
+                    request.get("document_date"),
+                )
             result = json.loads(captured.getvalue().strip().splitlines()[-1])
             emit({"type": "result", "result": result, "stats": preview.stats, "code": code})
         except Exception as exc:

@@ -955,6 +955,10 @@ def build(
     body = expand_components(body, "docx", config.get("callout_style"), config.get("callouts"))
     title = config.get("title") or _extract_title(body) or out_path.stem
     author = str(config.get("author", ""))
+    # Like `author`, the title slide shows a date only when one is configured:
+    # decks do not invent metadata (PDF and Word always print a date, so they
+    # fall back to md_doc.document_date). An explicit `date` reads the same
+    # in every format.
     date = str(config.get("date", ""))
     product = str(config.get("product", ""))
 

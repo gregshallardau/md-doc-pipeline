@@ -25,7 +25,6 @@ Use ``[[field_name]]`` in Markdown source alongside Jinja2 ``{{ }}``:
 
 from __future__ import annotations
 
-import datetime
 import logging
 import re
 import shutil
@@ -5301,7 +5300,11 @@ def build(
     # Same defaults as the PDF builder so the cover carries identical metadata
     # (the PDF always shows an author and a date).
     author: str = config.get("author", "Document Producer")
-    date_str: str = config.get("date") or f"{(today := datetime.date.today()).day} {today:%B %Y}"
+    # One shared rule for every format: explicit `date`, else SOURCE_DATE_EPOCH,
+    # else when the document's content last changed (md_doc.document_date).
+    from ..config import document_date
+
+    date_str: str = document_date(doc_path, config, repo_root=repo_root).text
 
     if cover_page:
         # The first H1 becomes the cover title. Without a cover the H1 stays in

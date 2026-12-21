@@ -186,11 +186,13 @@ def keywords_of(config: dict[str, Any]) -> list[str]:
     return items
 
 
-def head_meta(config: dict[str, Any], *, author: str) -> str:
+def head_meta(config: dict[str, Any], *, author: str, created: str | None = None) -> str:
     """``<meta>`` tags WeasyPrint copies into the PDF info dictionary and XMP.
 
     ``author``, ``description``, ``keywords``, ``generator`` and the creation
-    date are standard PDF metadata. ``version``, ``status``, ``product`` and
+    date are standard PDF metadata. *created* is the ISO document date from
+    :func:`md_doc.config.document_date` (the same date the cover shows); without
+    it the date comes from ``date`` / ``SOURCE_DATE_EPOCH`` / today. ``version``, ``status``, ``product`` and
     ``document_type`` become custom entries (see ``pdf_custom_metadata``).
     """
     esc = lambda text: _html.escape(str(text), quote=True)  # noqa: E731
@@ -204,7 +206,7 @@ def head_meta(config: dict[str, Any], *, author: str) -> str:
     if keywords:
         tags.append(("keywords", ", ".join(keywords)))
     tags.append(("generator", _generator()))
-    tags.append(("dcterms.created", _created(config)))
+    tags.append(("dcterms.created", created or _created(config)))
     if _flag(config, "pdf_custom_metadata", True):
         for key in ("version", "status", "product", "document_type"):
             value = config.get(key)
