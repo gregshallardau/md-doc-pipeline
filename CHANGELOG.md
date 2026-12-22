@@ -241,6 +241,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writes are now journaled in local storage, laid over the server's values and resent on the next
   load, and each write carries a per-browser sequence number so the server drops one that arrives
   after a newer write.
+- Running the CLI in-process (`CliRunner`, the web editor, the Python API) no longer leaves the
+  `md_doc` logger changed afterwards (#138). The `--debug`/`--quiet`/`--log-level` setup set the
+  level, added a stream handler bound to that run's stderr and turned off propagation for good,
+  so later `caplog` tests and the caller's own log handlers saw nothing from md-doc. The logger's
+  level, handlers and propagation are now put back when the command finishes.
 - PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
   and the version that fills the slide better is used.
 
