@@ -69,6 +69,7 @@ def test_unresolved_image_falls_back_to_alt_text(tmp_repo):
 
 def test_mermaid_diagram_is_rasterized(tmp_repo):
     pytest.importorskip("cairosvg")
+    pytest.importorskip("md_doc_mermaid", reason="needs the mermaid plugin")
     out = _build(tmp_repo, '```mermaid\npie\n"Done" : 100\n```\n', {})
     assert len(_media_names(out)) == 1
     # The diagram source must not leak as literal text.

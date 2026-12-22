@@ -699,7 +699,7 @@ class TestColWidthsNeverSplitWords:
     )
 
     def test_narrow_column_widens_to_its_longest_word(self, tmp_repo):
-        from md_doc.mermaid import _text_w
+        from md_doc.diagram_theme import _text_w
 
         doc = _build_docx(tmp_repo, self._TABLE, {})
         widths = _col_widths(doc)

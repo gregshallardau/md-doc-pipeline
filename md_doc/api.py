@@ -13,8 +13,8 @@ Groups:
   the PDF builder prints).
 - **Theme and diagram colours** -- :func:`resolve_theme_css`,
   :func:`diagram_theme`, :func:`extract_theme_from_css`, :func:`theme_tokens`,
-  :func:`series_colours`, :func:`css_color_to_hex`, :func:`mix`,
-  :func:`luminance`, :func:`lighten`.
+  :func:`dark_surface`, :func:`series_colours`, :func:`css_color_to_hex`,
+  :func:`mix`, :func:`luminance`, :func:`lighten` and the palette constants.
 - **Text measurement** -- :func:`text_width`, :func:`register_fonts`,
   :func:`font_generation`, :func:`svg_natural_width` and the type scale.
 - **Assets** -- :func:`resolve_asset`, :func:`svg_to_png`.
@@ -89,6 +89,12 @@ DEFAULT_THEME: dict[str, str] = dict(_dt.DEFAULT_THEME)
 CATEGORICAL: tuple[str, ...] = tuple(_dt._CATEGORICAL)
 #: The same eight hues for a dark surface.
 CATEGORICAL_DARK: tuple[str, ...] = tuple(_dt._CATEGORICAL_DARK)
+#: Neutral connector colour (lines and arrows) when the theme gives none.
+EDGE_COLOUR: str = _dt._EDGE
+#: The folded "Other" slot once the eight categorical colours are used.
+OTHER_COLOUR: str = _dt._OTHER
+#: Status colour reserved for critical items (for example ``crit`` Gantt tasks).
+CRITICAL_COLOUR: str = _dt._CRITICAL
 
 diagram_theme = _dt.diagram_theme
 extract_theme_from_css = _dt.extract_theme_from_css
@@ -121,6 +127,15 @@ def theme_tokens(theme: dict[str, str] | None = None) -> dict[str, str]:
     :func:`text_width` measures with.
     """
     return _dt._tokens(theme)
+
+
+def dark_surface() -> str:
+    """The dark panel colour set by the last :func:`theme_tokens` call, or ``""``.
+
+    Empty for a light theme. A diagram drawn on a dark surface should bring its own
+    panel in that colour, so it reads on a light page too.
+    """
+    return _dt._ACTIVE_SURFACE.get()
 
 
 def series_colours(tokens: dict[str, str]) -> list[str]:
@@ -257,8 +272,10 @@ __all__ = [
     "API_VERSION",
     "CATEGORICAL",
     "CATEGORICAL_DARK",
+    "CRITICAL_COLOUR",
     "ConfigKey",
     "DEFAULT_THEME",
+    "EDGE_COLOUR",
     "FONT_SIZE",
     "FONT_SIZE_SMALL",
     "FONT_SIZE_TITLE",
@@ -268,10 +285,12 @@ __all__ = [
     "LintIssue",
     "LintMessage",
     "LintRule",
+    "OTHER_COLOUR",
     "Plugin",
     "RenderContext",
     "coerce_bool",
     "css_color_to_hex",
+    "dark_surface",
     "diagram_theme",
     "extract_theme_from_css",
     "find_repo_root",

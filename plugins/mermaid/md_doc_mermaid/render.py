@@ -45,69 +45,48 @@ import math
 import re
 from collections import defaultdict
 from collections.abc import Iterable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-# Theme, design tokens, text measurement and CSS theme extraction live in core
-# (md_doc.diagram_theme); they are shared with charts, tables and every builder.
-from .diagram_theme import (
-    _ACTIVE_CONFIG,
-    _ACTIVE_FONT as _ACTIVE_FONT,
-    _ACTIVE_SURFACE,
-    _BASELINE as _BASELINE,
-    _CATEGORICAL,
-    _CATEGORICAL_DARK as _CATEGORICAL_DARK,
-    _CHAR_W as _CHAR_W,
-    _CRITICAL,
-    _css_variables as _css_variables,
-    _DARK_SURFACE as _DARK_SURFACE,
-    _DECL_VAR_RE as _DECL_VAR_RE,
-    _distance as _distance,
-    _EDGE,
-    _FC_ADDED as _FC_ADDED,
-    _font_file as _font_file,
-    _FONT_FILE_CACHE as _FONT_FILE_CACHE,
-    _FONT_GENERATION as _FONT_GENERATION,
-    _FontMetrics as _FontMetrics,
-    _FS,
-    _FS_SM,
-    _FS_TITLE,
-    _GRID as _GRID,
-    _INK as _INK,
-    _INK_2 as _INK_2,
-    _lighten as _lighten,
-    _luminance,
-    _metrics as _metrics,
-    _METRICS_CACHE as _METRICS_CACHE,
-    _mix,
-    _MUTED as _MUTED,
-    _OTHER,
-    _OTHER_DARK as _OTHER_DARK,
-    _palette,
-    _REGISTERED_FONTS as _REGISTERED_FONTS,
-    _resolve_vars as _resolve_vars,
-    _rgb as _rgb,
-    _series_palette as _series_palette,
-    _text_w,
-    _tint,
-    _tokens,
-    _VAR_RE as _VAR_RE,
-    _weight_num as _weight_num,
-    css_color_to_hex,
-    DEFAULT_THEME,
-    diagram_theme as diagram_theme,
-    extract_theme_from_css as extract_theme_from_css,
-    font_generation as font_generation,
-    register_fonts as register_fonts,
-    svg_natural_width,
-)
+# Theme, design tokens and text measurement come from core, through the plugin API
+# (md_doc.api): the font registry and the active-theme state are shared with charts,
+# tables and every builder, so they must be the same objects, not copies.
+from md_doc import api
+
+_FS = api.FONT_SIZE
+_FS_SM = api.FONT_SIZE_SMALL
+_FS_TITLE = api.FONT_SIZE_TITLE
+_CATEGORICAL = list(api.CATEGORICAL)
+_EDGE = api.EDGE_COLOUR
+_OTHER = api.OTHER_COLOUR
+_CRITICAL = api.CRITICAL_COLOUR
+DEFAULT_THEME = api.DEFAULT_THEME
+css_color_to_hex = api.css_color_to_hex
+diagram_theme = api.diagram_theme
+svg_natural_width = api.svg_natural_width
+_mix = api.mix
+_luminance = api.luminance
+_tokens = api.theme_tokens
+_palette = api.series_colours
+_text_w = api.text_width
+
+
+def _tint(color: str, factor: float, t: dict[str, str]) -> str:
+    """A tint of ``color`` toward the diagram surface (white, or the dark surface)."""
+    return api.mix(color, t["surface"], factor)
+
+
+# The ``%%{init: ...}%%`` config of the diagram being drawn (set by render_to_svgs).
+_ACTIVE_CONFIG: ContextVar[dict] = ContextVar("mermaid_config", default={})  # noqa: B039
 
 # ---------------------------------------------------------------------------
 # Data model
 # ---------------------------------------------------------------------------
 
 
-logger = logging.getLogger(__name__)
+# The name the core CLI configures (--quiet, --debug, --strict), as before the move.
+logger = logging.getLogger("md_doc.mermaid")
 
 
 @dataclass
@@ -600,7 +579,7 @@ def _svg_root(width: float, height: float, body: str | list[str], font: str = ""
     font_attr = f' font-family="{_escape(font)}"' if font else ""
     for tr in re.findall(r'data-title-right="(\d+)"', body):
         width = max(width, float(tr) + 8)  # a long title is never clipped by the canvas
-    surface = _ACTIVE_SURFACE.get()
+    surface = api.dark_surface()
     surface_attr = f' data-surface="{surface}"' if surface else ""
     if surface and 'data-panel="1"' not in body:
         # A dark diagram brings its own panel, so it reads on a light page too

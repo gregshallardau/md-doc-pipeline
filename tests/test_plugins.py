@@ -77,11 +77,23 @@ def _doc(tmp_path: Path, body: str, meta: str = "") -> Path:
 # ---------------------------------------------------------------------------
 
 
-def test_builtins_route_mermaid_and_charts():
+def test_builtins_route_charts():
     reg = plugins.registry()
-    assert {"mermaid", "charts"} <= reg.builtin
-    assert reg.fence("mermaid")[0] == "mermaid"
+    assert reg.builtin == {"charts"}  # Mermaid is the plugins/mermaid plugin now
     assert {reg.fence(lang)[0] for lang in ("chart", "vega-lite", "vega")} == {"charts"}
+
+
+def test_mermaid_is_an_entry_point_plugin_when_installed():
+    from importlib.metadata import entry_points
+
+    eps = {ep.name: ep.value for ep in entry_points(group=GROUP)}
+    reg = plugins.registry()
+    if "mermaid" not in eps:  # the core-only install
+        assert reg.fence("mermaid") is None
+        assert "uv sync --group mermaid" in plugins.install_hint("mermaid")
+        return
+    assert eps["mermaid"] == "md_doc_mermaid:plugin"
+    assert reg.fence("mermaid")[0] == "mermaid" and not reg.is_builtin("mermaid")
 
 
 def test_entry_point_plugins_are_discovered_lazily(monkeypatch):
@@ -394,8 +406,9 @@ def test_doctor_lists_plugins(monkeypatch):
     assert result.exit_code == 0, result.output
     out = result.output
     assert "Plugins (md-doc plugin API 1)" in out
-    assert "✓ mermaid  built in — ```mermaid" in out
     assert "✓ box  v? — ```box" in out
     assert "✗ broken — RuntimeError: boom" in out
     assert "· charts — disabled by MD_DOC_PLUGINS_DISABLE" in out
+    # Only the fake plugins are installed here: Mermaid is reported as missing.
+    assert "· mermaid — not installed (uv sync --group mermaid)" in out
     assert "· swatches — not installed (uv sync --group swatches)" in out

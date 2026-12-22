@@ -79,7 +79,6 @@ from ._assets import (
     apply_theme_config_defaults,
     _EMU_PER_PX,
     _MERMAID_IMG_RE,
-    _render_mermaid_to_images,
     _resolve_asset,
     _svg_to_png,
 )
@@ -92,7 +91,6 @@ __all__ = [
     "build",
     "_EMU_PER_PX",
     "_MERMAID_IMG_RE",
-    "_render_mermaid_to_images",
     "_resolve_asset",
     "_svg_to_png",
 ]

@@ -208,6 +208,7 @@ def test_blockquote_renders_italic(repo):
 
 def test_mermaid_diagram_embeds_as_picture(repo):
     pytest.importorskip("cairosvg")
+    pytest.importorskip("md_doc_mermaid", reason="needs the mermaid plugin")
     body = '---\ntitle: T\n---\n\n## Chart\n\n```mermaid\npie\n"A" : 60\n"B" : 40\n```\n'
     prs = _build(repo, body, {})
     assert any(_pics(s) for s in prs.slides)
