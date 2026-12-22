@@ -934,6 +934,9 @@ pdf = [
     { name = "pdfminer-six" },
     { name = "pdfplumber" },
 ]
+pptx = [
+    { name = "python-pptx" },
+]
 
 [[package]]
 name = "markupsafe"
@@ -1081,8 +1084,9 @@ dependencies = [
     { name = "jinja2" },
     { name = "latex2mathml" },
     { name = "markdown" },
-    { name = "markitdown", extra = ["docx", "pdf"] },
+    { name = "markitdown", extra = ["docx", "pdf", "pptx"] },
     { name = "mathml2omml" },
+    { name = "platformdirs" },
     { name = "pymdown-extensions" },
     { name = "python-docx" },
     { name = "python-pptx" },
@@ -1100,22 +1104,30 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.5" },
     { name = "latex2mathml", specifier = ">=3.78" },
     { name = "markdown", specifier = ">=3.5" },
-    { name = "markitdown", extras = ["pdf", "docx"], specifier = ">=0.1.0" },
+    { name = "markitdown", extras = ["pdf", "docx", "pptx"], specifier = ">=0.1.0" },
+    { name = "markitdown", extras = ["xlsx"], marker = "extra == 'xlsx'", specifier = ">=0.1.0" },
     { name = "mathml2omml", specifier = ">=0.0.2" },
+    { name = "platformdirs", specifier = ">=3.0" },
     { name = "pymdown-extensions", specifier = ">=10.0" },
     { name = "python-docx", specifier = ">=1.1.2" },
     { name = "python-pptx", specifier = ">=1.0" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "vl-convert-python", marker = "extra == 'charts'", specifier = ">=1.9,<2" },
     { name = "weasyprint", specifier = ">=68.0,<71" },
     { name = "ziamath", specifier = ">=0.13" },
 ]
-provides-extras = ["azure", "s3", "mermaid"]
+provides-extras = ["azure", "s3", "mermaid", "xlsx", "charts"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "black" },
     { name = "cairosvg", specifier = ">=2.7" },
+    { name = "import-linter", specifier = ">=2.0" },
     { name = "mypy" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "pdfplumber", specifier = ">=0.11" },
+    { name = "pillow", specifier = ">=10.0" },
+    { name = "pypdfium2", specifier = ">=4.30" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -1126,12 +1138,18 @@ editor = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "md-doc-web-editor", editable = "." },
 ]
+mermaid = [{ name = "md-doc-mermaid", editable = "../plugins/mermaid" }]
 parity = [
     { name = "numpy", specifier = ">=2.0" },
     { name = "pdfplumber", specifier = ">=0.11" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pypdfium2", specifier = ">=4.30" },
 ]
+plugins = [
+    { name = "md-doc-mermaid", editable = "../plugins/mermaid" },
+    { name = "md-doc-swatches", editable = "../plugins/swatches" },
+]
+swatches = [{ name = "md-doc-swatches", editable = "../plugins/swatches" }]
 
 [[package]]
 name = "md-doc-web-editor"
@@ -1489,6 +1507,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/8e/ed/d504165ef79af6fafe25c76726cf30f544cc236002f7ed054f1d51adc4ff/pillow-13.0.0-pp312-pypy312_pp80-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:93ff9c9c3663ce23aaa5d0b6b6abac55359e2a0c06c7e30f3771829af816be63", size = 5464358, upload-time = "2026-10-16T22:18:02.779Z" },
     { url = "https://files.pythonhosted.org/packages/7b/fe/a10aba5503ca13e9e009b8bd0a1a4ce5584bdce246245fd6f3a83701369c/pillow-13.0.0-pp312-pypy312_pp80-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e65dd6e75de67b2362a4fa3e16aa627595f65054dc4ec73d64680c84d592fa61", size = 6043514, upload-time = "2026-10-16T22:18:04.538Z" },
     { url = "https://files.pythonhosted.org/packages/c0/37/66b12dc476041fe523bca29c9d58fbf1ea92a4eaf73acfb9e993948f1191/pillow-13.0.0-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:567f20f1c75897d7663830da6ea8af719e03d712b1d9ee7f813319f9ece42e5a", size = 7366030, upload-time = "2026-10-16T22:18:06.638Z" },
+]
+
+[[package]]
+name = "platformdirs"
+version = "4.16.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b8/8d/c3b0840a40572d99481fdec63432d5c628be59b9757f1c94252c6196a8b6/platformdirs-4.16.0.tar.gz", hash = "sha256:95b650a05a7ff99a7b1dc618e19ae3fd4711431d0bd42fef3ece7d4014b6a2ef", size = 90767, upload-time = "2026-12-18T00:04:30.806Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f3/6a/0fa5bfa0587d7d9285b6d07bfbd1b27bd73cfd934119bd58998e77550c4d/platformdirs-4.16.0-py3-none-any.whl", hash = "sha256:b1e850499b77dd0c1d949a34c72f54efa964c59e66eb94bcc9ea05ceeb33dc18", size = 95660, upload-time = "2026-12-18T00:04:29.487Z" },
 ]
 
 [[package]]
