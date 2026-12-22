@@ -104,8 +104,12 @@ def test_curly_and_straight_quotes_are_reported_but_never_applied(ws):
 def test_heading_level_is_an_opt_in(ws):
     g = _find(find_shared_sections(ws), "duty consultant")
     assert "Reporting an incident" not in _texts(g) and g.applicable
-    g = _find(find_shared_sections(ws, heading_levels=True), "duty consultant")
+    groups = find_shared_sections(ws, heading_levels=True)
+    g = _find(groups, "duty consultant")
     assert "Reporting an incident" in _texts(g) and not g.applicable
+    # The paragraph under it renders the same, so it is still offered on its own.
+    [part] = [x for x in groups if "duty consultant" in _texts(x) and x.applicable]
+    assert "Reporting an incident" not in _texts(part)
 
 
 def test_threshold_controls_near_duplicates(ws):

@@ -282,3 +282,24 @@ def test_export_keys_stay_in_frontmatter(tmp_path):
         _fm(tmp_path, f"{n}.md", "export_path: Cheat Sheets\nexport: true\n")
     assert set(_meta_groups(tmp_path)) == {"export"}
     assert _meta_groups(tmp_path, frontmatter=False) == {}
+
+
+def test_template_name_never_shadowed_by_a_document(tmp_path):
+    (tmp_path / ".git").mkdir()
+    for client in ("a", "b"):
+        _write(tmp_path / client, "about-blueshift.md", f"# Proposal\n\n{ABOUT}\nFor {client}.\n")
+    [g] = find_shared_sections(tmp_path)
+    assert g.include != "about-blueshift.md"  # it would include the document itself
+    _apply_all_keeping_output(tmp_path)
+    assert find_shared_sections(tmp_path) == []
+    assert "{% include" in (tmp_path / "a" / "about-blueshift.md").read_text()
+
+
+def test_chosen_name_that_would_include_a_document_is_refused(tmp_path):
+    (tmp_path / ".git").mkdir()
+    for client in ("a", "b"):
+        _write(tmp_path / client, "proposal.md", f"# Proposal\n\n{ABOUT}\nFor {client}.\n")
+    [g] = find_shared_sections(tmp_path)
+    g.rename("proposal")
+    with pytest.raises(FileExistsError, match="choose another name"):
+        apply_groups([g])

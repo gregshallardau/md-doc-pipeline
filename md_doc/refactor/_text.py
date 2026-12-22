@@ -342,3 +342,23 @@ def suggest_name(text: str) -> str:
         if w.lower() not in _STOP
     ]
     return slug(" ".join(words[:4]))[:40].strip("-") or "shared"
+
+
+def shadowing(include: str, doc: Path, target: Path) -> Path | None:
+    """A file that ``{% include include %}`` in ``doc`` finds before ``target``, if any.
+
+    Includes resolve from the document's folder first (see the renderer's search
+    order), so a fragment named like a document next to it would include that
+    document instead.
+    """
+    from ..config import _find_repo_root
+    from ..renderer import _build_search_dirs
+
+    doc = Path(doc).resolve()
+    for directory in _build_search_dirs(doc, _find_repo_root(doc.parent)):
+        candidate = (Path(directory) / include).resolve()
+        if candidate == target.resolve():
+            return None
+        if candidate.is_file():
+            return candidate
+    return None

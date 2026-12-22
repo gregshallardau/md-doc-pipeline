@@ -18,6 +18,7 @@ from ._text import (
     collapse,
     discover,
     read_doc,
+    shadowing,
     suggest_name,
 )
 
@@ -472,6 +473,10 @@ def find_shared_sections(
                 for unit in units:
                     search.take(unit)
         groups.append(group)
+        if not group.applicable and len(runs[0]) > 1:
+            # Report the whole run for review, and offer the parts of it whose
+            # output would not change as matches of their own.
+            groups += _applicable_parts(search, level, key, runs, templates_dir, taken)
 
     groups.sort(key=lambda g: g.chars * (len(g.occurrences) - 1), reverse=True)
     template_groups.sort(key=lambda g: g.chars * len(g.occurrences), reverse=True)
@@ -481,6 +486,41 @@ def find_shared_sections(
 
         meta_groups = frontmatter_groups(docs, root, min_docs)
     return template_groups + groups + meta_groups
+
+
+def _applicable_parts(
+    search: _Search,
+    level: str,
+    key: tuple[str, ...],
+    runs: list[list[Unit]],
+    templates_dir: Path | None,
+    taken: set[Path],
+) -> list[Group]:
+    """Applicable matches made of the positions of a run that render the same."""
+
+    def ok(p: int) -> bool:
+        probe = _build_group(
+            search, level, key[p : p + 1], [r[p : p + 1] for r in runs], None, set()
+        )
+        return probe is not None and probe.applicable
+
+    good = [ok(p) for p in range(len(runs[0]))]
+    out: list[Group] = []
+    a = 0
+    while a < len(good):
+        if not good[a]:
+            a += 1
+            continue
+        b = a
+        while b < len(good) and good[b]:
+            b += 1
+        sub_runs = [r[a:b] for r in runs]
+        if sum(u.chars for u in sub_runs[0]) >= search.min_chars:
+            sub = _build_group(search, level, key[a:b], sub_runs, templates_dir, taken)
+            if sub is not None and sub.applicable:
+                out.append(sub)
+        a = b
+    return out
 
 
 def _build_group(
@@ -554,7 +594,13 @@ def _build_group(
         else:
             stem = own if text.lstrip().startswith("#") else f"{base}-{n + 1}"
         name, k = stem, 2
-        while (directory / f"{name}.md").exists() or directory / f"{name}.md" in taken:
+        while (
+            (directory / f"{name}.md").exists()
+            or directory / f"{name}.md" in taken
+            or any(
+                shadowing(f"{name}.md", o.doc.path, directory / f"{name}.md") for o in occurrences
+            )
+        ):
             name, k = f"{stem}-{k}", k + 1
         taken.add(directory / f"{name}.md")
         body = text.rstrip("\n") + ("" if level == "sentence" else "\n")

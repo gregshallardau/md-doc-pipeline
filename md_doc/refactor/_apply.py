@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..renderer import _strip_frontmatter, render
 from ._detect import Group, Occurrence
-from ._text import collapse, read_text, write_text
+from ._text import collapse, read_text, shadowing, write_text
 
 Writer = Callable[[Path, str], None]
 
@@ -127,6 +127,13 @@ def plan(groups: list[Group]) -> Plan:
                     continue
                 if part.target.exists() or part.target in result.fragments:
                     raise FileExistsError(f"{part.target} already exists")
+                for occ in g.occurrences:
+                    other = shadowing(part.include, occ.doc.path, part.target)
+                    if other is not None:
+                        raise FileExistsError(
+                            f"{part.include} would include {other} from {occ.doc.path.name}; "
+                            "choose another name"
+                        )
                 result.fragments[part.target] = part.text
         for occ in g.occurrences:
             docs[occ.doc.path] = occ.doc.content
