@@ -85,11 +85,20 @@ class Figure:
       PowerPoint (used in the PDF only when there is no ``svg``/``html``).
     - ``html``: exact markup for the PDF, wrapper included. Word and PowerPoint
       ignore it, so give ``svg`` or ``png`` too for those formats.
+    - ``alt``: a short text alternative (the accessible name), e.g. ``"Pie chart:
+      Sales by region, 4 slices"``. Core puts it in the SVG's ``<title>``, the
+      tagged PDF's ``/Alt`` and the Word/PowerPoint picture's alt text. A
+      ``<!-- alt: … -->`` comment before the fence wins over it; without either,
+      core uses ``"<Language> diagram"``.
+    - ``long_desc``: an optional longer description (the SVG's ``<desc>``),
+      appended to the alt text in formats that have one text field.
     """
 
     svg: str | None = None
     png: tuple[bytes, int, int] | None = None
     html: str | None = None
+    alt: str | None = None
+    long_desc: str | None = None
 
 
 @dataclass(frozen=True)

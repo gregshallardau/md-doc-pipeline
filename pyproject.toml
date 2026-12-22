@@ -139,6 +139,7 @@ name = "Plugins import only md_doc.api"
 type = "forbidden"
 source_modules = ["md_doc_mermaid", "md_doc_swatches"]
 forbidden_modules = [
+    "md_doc.accessibility",
     "md_doc.builders",
     "md_doc.bullets",
     "md_doc.charts",

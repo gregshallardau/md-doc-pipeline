@@ -44,7 +44,23 @@ def render_best_orientation(source: str, theme: dict[str, str] | None, aspect: f
 
 
 def render_fence(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
-    """Figures for one ```` ```mermaid ```` block, or ``None`` to leave it as code."""
+    """Figures for one ```` ```mermaid ```` block, or ``None`` to leave it as code.
+
+    Each figure carries its text alternative (``accTitle`` / ``accDescr``, or a
+    generated description; see :mod:`md_doc_mermaid.a11y`).
+    """
+    figures = _render_figures(source, ctx)
+    if not figures:
+        return figures
+    from .a11y import describe
+
+    alt, long_desc = describe(source)
+    return [
+        Figure(svg=f.svg, png=f.png, html=f.html, alt=alt, long_desc=long_desc) for f in figures
+    ]
+
+
+def _render_figures(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
     if ctx.fmt == "pdf":
         try:
             svgs = mermaid.render_to_svgs(source, ctx.theme)

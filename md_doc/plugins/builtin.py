@@ -25,10 +25,13 @@ def _chart(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
     if not charts.available():
         charts._warn_missing_once()
         return None
+    alt, long_desc = charts.describe(source)
     try:
         if ctx.fmt == "pdf":
-            return [Figure(html=charts._wrap(charts.render_svg(source, ctx.theme, ctx.base_dir)))]
-        return [Figure(png=charts.render_png(source, ctx.theme, ctx.base_dir))]
+            svg = charts.render_svg(source, ctx.theme, ctx.base_dir)
+            return [Figure(html=charts._wrap(svg), alt=alt, long_desc=long_desc)]
+        png = charts.render_png(source, ctx.theme, ctx.base_dir)
+        return [Figure(png=png, alt=alt, long_desc=long_desc)]
     except charts.ChartError as exc:
         _chart_logger.warning("Chart: %s; leaving the source as a code block", exc)
         return None
