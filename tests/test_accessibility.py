@@ -206,6 +206,21 @@ def test_theme_contrast_problems() -> None:
     assert bar and bar[0].startswith("Page header bar text (#ffffff on #ffff00)")
 
 
+def test_example_themes_meet_contrast_minimums() -> None:
+    from md_doc.linter import lint_file
+
+    root = Path(__file__).resolve().parents[1]
+    docs = sorted((root / "examples").rglob("*.md"))
+    assert docs
+    problems = [
+        f"{doc.relative_to(root)}: {issue.message}"
+        for doc in docs
+        for issue in lint_file(doc, repo_root=root)
+        if issue.category == "accessibility" and "contrast" in issue.message
+    ]
+    assert problems == []
+
+
 def _lint(tmp_path: Path, frontmatter: str, body: str, css: str | None = None):
     from md_doc.linter import lint_file
 
