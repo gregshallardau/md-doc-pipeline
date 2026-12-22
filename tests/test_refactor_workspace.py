@@ -47,6 +47,14 @@ def test_clause_with_different_client_names(ws):
     g = _find(find_shared_sections(ws), "confidential information secret")
     assert _rel(ws, g.docs) == ["clients/contoso/contract.md", "clients/northwind/contract.md"]
     assert 0.9 <= g.score < 1
+    assert g.applicable
+    # client_name is in each client's _meta.yml: the fragment reads it, no value is passed.
+    assert "Blueshift and {{ client_name }} each agree" in g.text
+    assert "payable within {{ days }} days" in g.text
+    assert {(v.name, v.config) for v in g.variables} == {("client_name", True), ("days", False)}
+    values = {o.doc.path.parent.name: o.values for o in g.occurrences}
+    assert values["northwind"] == {"client_name": "Northwind Traders", "days": "30"}
+    assert values["contoso"]["days"] == "14"
 
 
 def test_paragraph_with_one_extra_sentence(ws):
@@ -118,3 +126,6 @@ def test_applying_every_match_keeps_the_rendered_output(ws):
     assert "We have already delivered two projects" in contoso
     assert contoso.count("{% include") == 3  # deliverables (2 parts) and the approach sentences
     assert "Contoso's legal team" in contoso
+    contract = (ws / "clients/northwind/contract.md").read_text()
+    assert '{% with days = "30" %}{% include "confidentiality.md" %}{% endwith %}' in contract
+    assert "Northwind Traders each agree" not in contract

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ class Part:
     include: str  # string used in {% include "..." %}
     text: str  # fragment content
     existing: bool = False  # ``target`` is a template that already exists
+    variables: list[str] = field(default_factory=list)  # {{ variables }} the fragment reads
 
 
 @dataclass
@@ -222,6 +224,7 @@ class _Search:
         self.sub_taken: set[tuple[int, int, int]] = set()
         self.cluster: dict[str, str] = {}  # block key -> cluster id (its representative key)
         self.rejected: set[tuple[str, tuple[str, ...]]] = set()
+        self.configs: dict[Path, dict[str, Any]] = {}
 
     # ── masks ────────────────────────────────────────────────────────────
 
@@ -513,12 +516,27 @@ def _build_group(
             weighted += w * _similar.ratio([t.canon for t in r.tokens], [t.canon for t in u.tokens])
         occ.score = round(weighted / max(1.0, sum(weights)), 3)
 
+    # Where the copies differ, the fragment gets a {{ variable }} per slot.
+    subs: dict[int, list[tuple[int, int, str]]] = {}  # part -> (start, end, variable)
+    variables: list[Variable] = []
+    if differs:
+        found = _variables(search, occurrences)
+        if found is None:
+            return None
+        subs, variables = found
+
     common = _common(occurrences)
     directory = templates_dir.resolve() if templates_dir else common / "templates"
     parts: list[Part] = []
     base = ""
     for n, units in enumerate(ref.units):
-        text = ref.doc.content[units[0].start : units[-1].end].replace("\r", "")
+        source = ref.doc.content
+        used: list[str] = []
+        for start, end, var in sorted(subs.get(n, []), reverse=True):
+            source = source[:start] + "{{ " + var + " }}" + source[end:]
+            used.append(var)
+        shift = sum(len("{{ " + v + " }}") - (e - s) for s, e, v in subs.get(n, []))
+        text = source[units[0].start : units[-1].end + shift].replace("\r", "")
         own = suggest_name(text)
         if n == 0:
             base = own
@@ -530,7 +548,9 @@ def _build_group(
             name, k = f"{stem}-{k}", k + 1
         taken.add(directory / f"{name}.md")
         body = text.rstrip("\n") + ("" if level == "sentence" else "\n")
-        parts.append(Part(name, directory / f"{name}.md", f"{name}.md", body))
+        parts.append(
+            Part(name, directory / f"{name}.md", f"{name}.md", body, variables=sorted(set(used)))
+        )
 
     group = Group(
         kind=level,
@@ -539,26 +559,129 @@ def _build_group(
         chars=int(sum(weights)),
         key=_digest(level, *key)[:16],
         score=min((o.score for o in occurrences), default=1.0),
+        variables=variables,
     )
-    if differs:
-        group.applicable = False
-        group.reason = "the copies differ"
-    else:
-        _check_output(group)
+    _check_output(group)
     return group
+
+
+_AMOUNT = re.compile(r"[$€£]?\d[\d,.]*%?")
+_DATE = re.compile(
+    r"\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)? [A-Z][a-z]+,? \d{4}|[A-Z][a-z]+ \d{1,2},? \d{4}"
+)
+_RESERVED = {"and", "or", "not", "in", "is", "if", "else", "true", "false", "none", "loop"}
+
+
+def _invent_name(values: list[str], after: str, avoid: set[str]) -> str:
+    if all(_AMOUNT.fullmatch(v) for v in values):
+        base = after.lower() if after.isalpha() and len(after) <= 12 else "amount"
+    elif all(_DATE.fullmatch(v) for v in values):
+        base = "date"
+    elif all(v.strip("\"'*_`")[:1].isupper() for v in values):
+        base = "name"
+    else:
+        base = "text"
+    name, n = base, 2
+    while name in avoid or name in _RESERVED:
+        name, n = f"{base}_{n}", n + 1
+    return name
+
+
+def _config_keys(search: _Search, path: Path) -> dict[str, Any]:
+    cache = search.configs
+    if path not in cache:
+        from ..config import load_config
+
+        try:
+            cache[path] = dict(load_config(path))
+        except Exception:  # noqa: BLE001 - an unreadable config only loses key matching
+            cache[path] = {}
+    return cache[path]
+
+
+def _variables(
+    search: _Search, occurrences: list[Occurrence]
+) -> tuple[dict[int, list[tuple[int, int, str]]], list[Variable]] | None:
+    """Slots of a near-duplicate match, each named after a config key or invented.
+
+    Fills ``values`` on every occurrence and returns, per part, the reference
+    copy's character spans to replace with ``{{ variable }}``.
+    """
+    ref = occurrences[0]
+    subs: dict[int, list[tuple[int, int, str]]] = {}
+    variables: list[Variable] = []
+    configs = [_config_keys(search, o.doc.path) for o in occurrences]
+    avoid = {k for c in configs for k in c}
+    for n, units in enumerate(ref.units):
+        for p, unit in enumerate(units):
+            others = [o.units[n][p] for o in occurrences[1:]]
+            if all(u.key == unit.key for u in others):
+                continue
+            slots = _similar.align(unit.tokens, [u.tokens for u in others])
+            if slots is None:
+                return None
+            for slot in slots:
+                spans = [(unit, slot.ref)] + [(u, r) for u, r in zip(others, slot.copies)]
+                values = [
+                    collapse(u.raw[u.tokens[a].start : u.tokens[b - 1].end]) for u, (a, b) in spans
+                ]
+                keys = [
+                    k
+                    for k in sorted(configs[0])
+                    if k.isidentifier()
+                    and all(
+                        isinstance(c.get(k), (str, int, float))
+                        and not isinstance(c.get(k), bool)
+                        and str(c.get(k)).strip() == v
+                        for c, v in zip(configs, values)
+                    )
+                ]
+                same = [
+                    v
+                    for v in variables
+                    if all(o.values.get(v.name) == val for o, val in zip(occurrences, values))
+                ]
+                if same:
+                    var = same[0]
+                elif keys:
+                    var = Variable(keys[0], config=True)
+                else:
+                    after = unit.tokens[slot.ref[1]].canon if slot.ref[1] < len(unit.tokens) else ""
+                    name = _invent_name(values, after, avoid | {v.name for v in variables})
+                    var = Variable(name)
+                if all(v.name != var.name for v in variables):
+                    variables.append(var)
+                for occ, value in zip(occurrences, values):
+                    if occ.values.get(var.name, value) != value:
+                        return None  # one config key, two different values in one copy
+                    occ.values[var.name] = value
+                a, b = slot.ref
+                subs.setdefault(n, []).append(
+                    (
+                        unit.start + unit.tokens[a].start,
+                        unit.start + unit.tokens[b - 1].end,
+                        var.name,
+                    )
+                )
+    return subs, variables
+
+
+def expected_text(group: Group, part: int, occ: Occurrence) -> str:
+    """The fragment of ``part`` with this copy's values filled in."""
+    text = group.parts[part].text
+    for name, value in occ.values.items():
+        text = text.replace("{{ " + name + " }}", value)
+    return text
 
 
 def _check_output(group: Group) -> None:
     """Mark the group as not applicable when a copy would render differently."""
-    for n, part in enumerate(group.parts):
-        expected = None
+    for n in range(len(group.parts)):
         for occ in group.occurrences:
             units = occ.units[n]
             text = occ.doc.content[units[0].start : units[-1].end]
             html = _snippet_html(occ, text, group.kind)
-            if expected is None:
-                expected = _snippet_html(occ, part.text, group.kind)
-            if html != expected:
+            if html != _snippet_html(occ, expected_text(group, n, occ), group.kind):
                 group.applicable = False
                 group.reason = f"the output of {occ.doc.path.name} would change"
                 return

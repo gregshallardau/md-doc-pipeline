@@ -211,3 +211,29 @@ def test_crlf_documents_keep_their_line_endings(tmp_path):
     assert b'{% include "about-blueshift.md" %}\r\n' in data and b"\n" not in data.replace(
         b"\r\n", b""
     )
+
+
+CLAUSE = (
+    "This agreement is signed by {who} on behalf of the client, who confirms that they have "
+    "read the scope, the payment terms and the termination clause above."
+)
+
+
+def test_values_are_passed_with_with_and_escaped(tmp_path):
+    (tmp_path / ".git").mkdir()
+    _write(tmp_path, "a.md", "# A\n\n" + CLAUSE.format(who='"Ann Lee"') + "\n")
+    _write(tmp_path, "b.md", "# B\n\n" + CLAUSE.format(who="Bob Smith") + "\n")
+    [g] = find_shared_sections(tmp_path)
+    assert g.applicable and [v.name for v in g.variables] == ["name"]
+    assert "signed by {{ name }} on behalf" in g.text
+    _apply_all_keeping_output(tmp_path)
+    assert '{% with name = "\\"Ann Lee\\"" %}' in (tmp_path / "a.md").read_text()
+
+
+def test_copies_that_differ_by_a_sentence_are_not_parameterised(tmp_path):
+    (tmp_path / ".git").mkdir()
+    base = CLAUSE.format(who="the director")
+    _write(tmp_path, "a.md", f"# A\n\n{base} Extra words here. More text follows.\n")
+    _write(tmp_path, "b.md", f"# B\n\nAll invoices are due in thirty days. {base}\n")
+    for g in find_shared_sections(tmp_path):
+        assert not g.variables

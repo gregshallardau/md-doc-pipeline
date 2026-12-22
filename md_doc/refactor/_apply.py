@@ -37,9 +37,25 @@ def rendered_html(path: Path, repo_root: Path | None = None) -> str:
     return collapse(html)
 
 
+def _literal(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def include_tag(group: Group, part: int, occ: Occurrence) -> str:
-    """The ``{% include %}`` (or ``{% with %}`` + include) that replaces one copy."""
-    return '{% include "' + group.parts[part].include + '" %}'
+    """The ``{% include %}`` that replaces one copy.
+
+    Values that no config key holds are passed with ``{% with %}`` around it.
+    """
+    tag = '{% include "' + group.parts[part].include + '" %}'
+    config = {v.name for v in group.variables if v.config}
+    passed = [
+        f"{name} = {_literal(occ.values[name])}"
+        for name in group.parts[part].variables
+        if name not in config and name in occ.values
+    ]
+    if not passed:
+        return tag
+    return "{% with " + ", ".join(passed) + " %}" + tag + "{% endwith %}"
 
 
 @dataclass

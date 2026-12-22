@@ -6930,6 +6930,17 @@ creating a new file.
 With `--apply`, each match is saved as a fragment in a `templates/` folder in the documents'
 closest shared parent folder (named after its first heading) and every copy is replaced by
 `{% include "name.md" %}`. Sentence fragments have no trailing newline and are included inline.
+A near-duplicate becomes one fragment with a `{{ variable }}` for each span where the copies
+differ. When every copy's value is exactly what an existing config key holds for that document
+(say `client_name` from each client's `_meta.yml`), the fragment reads that key. Otherwise the
+value is passed where the include is used:
+
+```markdown
+{% with days = "30" %}{% include "payment.md" %}{% endwith %}
+```
+
+Copies only count as near-duplicates when they differ in a few short spans (a name, a date, an
+amount), never a whole sentence or a list marker.
 Every affected document is rendered to HTML before and after; if any output differs, all files
 are restored. A match whose copies would render differently (curly against straight quotes,
 different heading levels or list numbering) is reported with the reason but never applied.
