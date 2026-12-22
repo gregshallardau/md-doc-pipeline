@@ -211,7 +211,11 @@ class TestAcroFormIntegration:
             "</form></body></html>"
         )
         meta = _collect_form_field_meta(html)
-        assert meta["who"] == {"required": True, "tooltip": "Full legal name"}
+        assert meta["who"] == {
+            "required": True,
+            "tooltip": "Full legal name",
+            "accessible_name": "Who",
+        }
         pdf = weasyprint.HTML(string=html).write_pdf(
             pdf_forms=True, uncompressed_pdf=True, finisher=_make_forms_finisher(meta)
         )
