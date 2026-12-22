@@ -53,6 +53,7 @@ When acting as the authoring agent:
 - [Themes](#themes)
 - [Word and PDF](#word-and-pdf)
 - [PDF features](#pdf-features)
+- [Accessibility](#accessibility)
 - [Configuration reference](#configuration)
 - [Command reference](#commands)
 - [Exporting](#exporting)
@@ -841,6 +842,10 @@ groups:
 
 <a id="markdown-component-options"></a>
 
+**Text alternative.** Every figure component takes `alt:` (its text for screen readers and the
+Word/PowerPoint alt text); without it the diagram's own title or kind is used, and `alt: ""`
+marks it decorative. See [Accessibility](#accessibility-text-alternatives).
+
 **Component options.** The options are YAML, so in a `{...}` mapping an unquoted comma starts a
 new key: `banner: {title: X, subtitle: Context, sources and guardrails}` silently drops "sources
 and guardrails" from the subtitle and adds it as a key of its own. Quote such values
@@ -1543,6 +1548,11 @@ Every other chart is its upstream example with only your data and column names f
 Fenced `mermaid` blocks render to inline SVG in PDF with no external service, coloured from your
 theme. In Word and PowerPoint they are embedded as images (this needs the `[mermaid]` extra,
 which installs `cairosvg`; without it the code block stays as text).
+
+Each diagram gets a text alternative for screen readers and Word/PowerPoint alt text: write
+Mermaid's `accTitle:` / `accDescr:`, or an `<!-- alt: … -->` comment before the fence; without
+either a description is generated ("Pie chart: Sales by region, 4 slices"). See
+[Accessibility](#accessibility-text-alternatives).
 
 Diagrams are drawn by the `mermaid` [plugin](#plugins) (`plugins/mermaid`), which a plain
 `uv sync` installs. In an install without it (`uv sync --no-default-groups`, or the released
@@ -5025,6 +5035,9 @@ known to differ.
   markup; input boxes, choice lines, signatures and captions scale with the theme's font sizes
   and use the same theme-tinted colours.
 - **Math and diagrams.** Equations are native Office Math in Word; diagrams are embedded images.
+- **Accessibility.** Pictures, diagrams and charts carry the same text alternative in both
+  formats (alt text in Word, `alt`/`/Alt` in the PDF); decorative ones are marked so; the
+  language and title are set in both. See [Accessibility](#accessibility).
 
 See the [theming guide](#themes) for what Word reads from a theme and the
 [Markdown reference](#markdown) for per-feature differences.
@@ -5141,6 +5154,10 @@ is skipped without it.
   breaks, print marks and bleed have no Word equivalent; Word flows the content normally (see
   [PDF features](#pdf-features)). Word does take the `description` and `keywords` metadata and
   the `{chapter}`, `{section}` and `{title}` header and footer tokens.
+- **Accessibility gaps.** A decorative image is *Mark as decorative* in Word but a figure with no
+  text in a tagged PDF; the Word cover title is formatted text while the PDF tags it `H1`; the
+  PDF's language defaults to `en` while Word keeps its own default until `lang` is set (see
+  [What is not covered](#accessibility-not-covered)).
 - **Fonts and emoji.** Unsupported emoji glyphs, and fonts that are not installed on the viewing
   machine, fall back differently per application. A family added with the
   [`fonts`](#pdf-features-fonts) key counts as available when the Word file is built: Word gets
@@ -5195,7 +5212,9 @@ pdf_identifier: true        # file identifier (PDF/A turns this on by itself)
 | `pdf/x-1a`, `pdf/x-3`, `pdf/x-4`, `pdf/x-5g` | Print production. |
 
 `pdf_tags: true` adds the tag structure that screen readers use without claiming a full
-standard. `pdf_version` pins the PDF version (for example `2.0`). A standard variant normally
+standard (see [Accessibility](#accessibility-tagged-pdf) for what is tagged and what each build
+does regardless). Every PDF with a `title` asks the viewer to show it in place of the file name
+(*DisplayDocTitle*). `pdf_version` pins the PDF version (for example `2.0`). A standard variant normally
 sets the version and identifier itself.
 
 <a id="pdf-features-attachments"></a>
@@ -5420,6 +5439,151 @@ to see the page count of every document.
 pipeline uses, so it has no key. Theme CSS may use anything WeasyPrint does accept, with no key
 needed: `@counter-style`, `@page :nth()` and `@page :blank` selectors, `float: footnote`,
 `position: running()`, `string-set`, `font-variant-*` and `display: grid`.
+
+
+<a id="accessibility"></a>
+
+## Accessibility
+
+Every build gives assistive technology what it needs without the author knowing the rules:
+real headings, header rows on tables, the document's language and title, and a text
+alternative for every picture, diagram and chart. What only the author can fix (a missing
+description, a skipped heading level, low-contrast theme colours) is reported by
+[`md-doc lint`](#accessibility-lint). The reference document
+`tests/fixtures/accessibility/reference.md` is built to PDF/UA-1 in CI and checked with
+veraPDF (see [How it is checked](#accessibility-checking)).
+
+<a id="accessibility-what-every-build-does"></a>
+
+### What every build does
+
+| | PDF | Word (`docx`, `dotx`) | PowerPoint |
+|---|---|---|---|
+| **Headings** | Heading outline (bookmarks) on by default; tagged as `H1`-`H6` in a [tagged PDF](#accessibility-tagged-pdf), the cover title as `H1`. | Real *Heading 1-6* styles, section-bar headings included. | Every slide has a title. A slide with no heading gets "*previous title* (continued)", placed just above the visible slide so it is read but not seen. |
+| **Pictures** | `![alt](file)` becomes the image's `alt`, the `/Alt` of its figure when tagged. | Alt text (*Description*). | Alt text. |
+| **Decorative pictures** | `![](file)` or `<img alt="">`: no text alternative. | *Mark as decorative*. | *Mark as decorative*. |
+| **Diagrams and charts** | SVG with `role="img"`, `<title>` and `<desc>`; a figure with `/Alt` when tagged. | Alt text on the picture. | Alt text on the picture. |
+| **Logos, bands, rules** | Logos get the alt text "Logo". Cover bars, stripes, backgrounds and rules are drawn as backgrounds and borders, which a tagged PDF marks as artifacts. | Logos: "Logo". Cover bands and page background: decorative. | (none) |
+| **Tables** | Header cells are `<th>` (`TH` with header references when tagged). | The header row is marked *Repeat as header row* (only when it has text: a [headerless table](#markdown-tables) has none). | Header row styled as such. |
+| **Language** | `lang` in `/Lang` (default `en`). | `lang`, when set, becomes the proofing language and `dc:language`. | (none) |
+| **Title** | `title` in the metadata, shown in the viewer's title bar (*DisplayDocTitle*). | *Title* property. | Title slide. |
+| **Form fields** | Each fillable field has an accessible name (`/TU`): its `title=`, else a checkbox's label text, else the field name in words (`contact_email` → "Contact email"). | `.dotx` form fields keep their names. | (none) |
+
+<a id="accessibility-text-alternatives"></a>
+
+### Text alternatives for diagrams and charts
+
+A diagram or chart gets its text from the first of these that is present:
+
+1. An `<!-- alt: … -->` comment on the line before the fence. An empty `<!-- alt: -->` marks
+   the figure decorative.
+2. The source's own accessibility text: Mermaid's `accTitle:` (short text) and `accDescr:` or
+   `accDescr { … }` (longer description); a chart spec's `title` and `description`; the `alt:`
+   option of a [`:::` figure](#markdown-component-options).
+3. A generated description of the figure's kind, title and size, such as
+   "Pie chart: Sales by region, 4 slices", "Flowchart: 6 steps" or "Bar chart: Revenue".
+   Generated text is English; write `accTitle` or an `alt` comment for another language.
+
+````markdown
+<!-- alt: Orders move from cart to delivery in four steps -->
+```mermaid
+flowchart LR
+  Cart --> Checkout --> Payment --> Delivery
+```
+
+```mermaid
+pie title Revenue by region
+  accTitle: Revenue by region
+  accDescr: North 45%, South 30%, West 25%
+  "North": 45
+  "South": 30
+  "West": 25
+```
+````
+
+The short text is the SVG's `<title>` and the picture's alt text; the long description is the
+SVG's `<desc>` and is appended to the alt text in Word, PowerPoint and the PDF's `/Alt`. A
+diagram split across pages adds "(part 2 of 3)" to each part.
+
+<a id="accessibility-tagged-pdf"></a>
+
+### Tagged PDF and PDF/UA
+
+A tagged PDF carries the structure (headings, paragraphs, lists, tables, figures with their
+text) that screen readers and reflow use. It is opt-in, because it changes every PDF:
+
+```yaml
+pdf_tags: true          # tagged PDF
+pdf_variant: pdf/ua-1   # or claim PDF/UA-1 conformance (implies pdf_tags)
+```
+
+Tagging costs little: on the golden fixtures and `examples/` the difference in PDF build time
+was within measurement noise (a few percent either way). In a tagged PDF every inline SVG (Mermaid, charts, `:::` figures)
+is a *Figure* with its text alternative; WeasyPrint on its own tags only `<img>` that way.
+Running headers and footers made with `header_*` / `footer_*` are page-margin content and are
+left out of the structure, as PDF/UA asks.
+
+<a id="accessibility-lint"></a>
+
+### Lint checks
+
+`md-doc lint` reports these as warnings, each with its line where it has one:
+
+- an image with no alt text (`![](file)` is read as decorative, so describe it if it carries
+  information; write `<img src="file" alt="">` for a purely decorative image), and an `<img>`
+  with no `alt` attribute at all;
+- a skipped heading level (`#` followed by `###`);
+- a link with no text (except `[](#heading)`, whose text the build fills in) or with text that
+  does not say where it goes ("click here", "here", "read more", "link", "more");
+- a table whose header row is empty (fine for a layout table such as a signature block);
+- no `lang` at any level of the cascade, or a `lang` that is not a language tag;
+- theme colours below the WCAG 2.2 AA contrast minimum: body text on the page background
+  (4.5:1), `h1`-`h4` (3:1, large text), the page header bar's text on its bar (4.5:1) and the
+  section bar's text on its bar (3:1), each read from the theme CSS and the config.
+
+```yaml
+accessibility: strict   # warn (default) | strict (report as errors) | off
+```
+
+`strict` makes them errors, so `md-doc lint` exits non-zero; a CI job can hold documents to it.
+In the browser editor, the **Accessibility** button in the Problems panel shows only these
+findings; select one to jump to its line.
+
+<a id="accessibility-checking"></a>
+
+### How it is checked
+
+- `tests/test_accessibility.py` builds the reference document to PDF/UA-1, Word and
+  PowerPoint and checks that every figure, picture and slide has its text, the language and
+  title are set, and table headers repeat. With veraPDF installed it also validates the PDF
+  against the PDF/UA-1 profile; set `VERAPDF` to the command (for example
+  `VERAPDF="java -cp '/opt/verapdf/lib/*' org.verapdf.apps.GreenfieldCliWrapper"`) or put
+  `verapdf` on `PATH`. CI's *Accessibility (veraPDF)* job installs veraPDF from Maven Central
+  and runs it.
+- `tests/test_golden.py` checks that every picture in the golden Word outputs has alt text or
+  is decorative and that headings never skip a level.
+- To check your own PDF: `verapdf -f ua1 document.pdf`, or Adobe Acrobat's accessibility
+  checker. For Word, *Review → Check Accessibility*.
+
+<a id="accessibility-not-covered"></a>
+
+### What is not covered
+
+- **Decorative images in a tagged PDF.** WeasyPrint cannot mark an image as an artifact, so
+  `![](file)` becomes a figure with no text, which PDF/UA validators reject. Describe the
+  image, or move a purely decorative one into the theme as a background.
+- **Fillable forms under PDF/UA.** WeasyPrint does not nest form widgets in *Form* structure
+  elements, so a `pdf_forms` document is not PDF/UA-conformant even though every field has an
+  accessible name.
+- **The page header bar** (`page_header_bar`) is fixed-position content, so a tagged PDF reads
+  its text and logo on every page instead of treating it as a running header.
+- **The Word cover title** is formatted text, not a heading (a heading would also appear in the
+  Word table of contents, which the PDF's does not list); the PDF tags it as `H1`.
+- **Reading order** follows the Markdown: the cover, then the body, `<!-- columns -->` column
+  by column, a review margin note after the paragraph it belongs to.
+- **Colour alone.** Chart and diagram palettes come from the theme; series are labelled in the
+  legend and on slices and bars where they fit, but md-doc does not add patterns. Check custom
+  palettes yourself.
 
 
 <a id="configuration"></a>
@@ -6405,7 +6569,8 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `section_bar_headings` | string | `h1,h2` | Which headings get bars. |
 | `description` | string | — | One-line summary written to the PDF Subject (and Word Subject) property. |
 | `keywords` | list | `tags` | PDF Keywords (and Word Keywords); a list or comma-separated string, falling back to `tags`. |
-| `lang` | string | `en` | Document language (BCP 47, e.g. `en-GB`, `de`) for hyphenation, screen readers and PDF metadata. |
+| `lang` | string | `en` (PDF) | Document language (BCP 47, e.g. `en-GB`, `de`) for hyphenation, screen readers and PDF metadata; when set, also Word's proofing language. `md-doc lint` warns when no level sets it ([Accessibility](#accessibility-lint)). |
+| `accessibility` | `warn` / `strict` / `off` | `warn` | How `md-doc lint` reports [accessibility checks](#accessibility-lint): warnings, errors, or not at all. |
 | `pdf_variant` | enum | — | PDF standard: `pdf/a-1b`…`pdf/a-4f` (archival), `pdf/ua-1`/`pdf/ua-2` (accessible), `pdf/x-1a`…`pdf/x-5g` (print). |
 | `pdf_version` | string | variant's | PDF version such as `1.7` or `2.0`. |
 | `pdf_identifier` | boolean or string | — | `true` writes an automatic file identifier; a string sets it. PDF/A variants always get one. |
@@ -6645,7 +6810,10 @@ typed; PDF form fields have valid types and unique names; CriticMarkup marks are
 `tiers`, `flow`, `rings`, `matrix`, `process`) are valid YAML with known keys (warning, naming
 the component, the key and its line; see [Component options](#markdown-component-options));
 `chart` data files stay inside the project (error; see
-[Charts](#markdown-charts-vega)).
+[Charts](#markdown-charts-vega)); accessibility: images without alt text, skipped heading
+levels, empty or vague link text, tables without a header row, a missing `lang` and low-contrast
+theme colours (warning, or error with `accessibility: strict`; see
+[Lint checks](#accessibility-lint)).
 Exits non-zero on errors; warnings do not affect the exit code.
 
 | Option | Description |
@@ -7629,6 +7797,10 @@ lint rule, so keep it light.
   text and a `RenderContext` (`fmt`, `theme`, `config`, `doc_path`, `repo_root`, `base_dir`,
   `resolve_asset(name)`) and returns a list of `Figure`s (`svg`, `png` as
   `(bytes, width_px, height_px)`, or PDF-only `html`), or `None` to leave the code block.
+  Give each figure its text alternative: `alt` (short, e.g. "Pie chart: Sales, 4 slices") and
+  optionally `long_desc`. The core writes them into the SVG's `<title>`/`<desc>`, the tagged
+  PDF and the Word/PowerPoint alt text; an author's `<!-- alt: … -->` comment wins, and a figure
+  with neither gets "*Language* diagram" (see [Accessibility](#accessibility-text-alternatives)).
   The core places them: an SVG inline in the PDF at its natural width, a PNG picture in Word
   and PowerPoint (SVGs are rasterised for you). A later plugin that registers the same
   language replaces the earlier renderer.

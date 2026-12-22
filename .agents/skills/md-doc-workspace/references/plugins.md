@@ -129,6 +129,10 @@ lint rule, so keep it light.
   text and a `RenderContext` (`fmt`, `theme`, `config`, `doc_path`, `repo_root`, `base_dir`,
   `resolve_asset(name)`) and returns a list of `Figure`s (`svg`, `png` as
   `(bytes, width_px, height_px)`, or PDF-only `html`), or `None` to leave the code block.
+  Give each figure its text alternative: `alt` (short, e.g. "Pie chart: Sales, 4 slices") and
+  optionally `long_desc`. The core writes them into the SVG's `<title>`/`<desc>`, the tagged
+  PDF and the Word/PowerPoint alt text; an author's `<!-- alt: … -->` comment wins, and a figure
+  with neither gets "*Language* diagram" (see [Accessibility](../../md-doc-authoring/references/accessibility.md#accessibility-text-alternatives)).
   The core places them: an SVG inline in the PDF at its natural width, a PNG picture in Word
   and PowerPoint (SVGs are rasterised for you). A later plugin that registers the same
   language replaces the earlier renderer.

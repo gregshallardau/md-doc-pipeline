@@ -174,6 +174,10 @@ groups:
 
 <a id="markdown-component-options"></a>
 
+**Text alternative.** Every figure component takes `alt:` (its text for screen readers and the
+Word/PowerPoint alt text); without it the diagram's own title or kind is used, and `alt: ""`
+marks it decorative. See [Accessibility](../../md-doc-authoring/references/accessibility.md#accessibility-text-alternatives).
+
 **Component options.** The options are YAML, so in a `{...}` mapping an unquoted comma starts a
 new key: `banner: {title: X, subtitle: Context, sources and guardrails}` silently drops "sources
 and guardrails" from the subtitle and adds it as a key of its own. Quote such values

@@ -53,6 +53,7 @@ from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
 from .. import stages
+from ..accessibility import LOGO_ALT, mark_decorative, set_picture_alt
 from ..config import coerce_bool
 from ..forms import collapse_select_markup
 from ..table_layout import (
@@ -2461,9 +2462,15 @@ class _DocxBuilder(HTMLParser):
         para.paragraph_format.line_spacing = 1.0
         run = para.add_run()
         try:
-            run.add_picture(stream, width=Emu(width))
+            picture = run.add_picture(stream, width=Emu(width))
         except Exception as exc:
             logger.warning("docx: failed to embed image %r: %s", src, exc)
+        else:
+            # Alt text from the Markdown ``![alt](…)`` / figure text; an empty
+            # alt is a decorative image. No alt attribute at all leaves the
+            # picture without one (``md-doc lint`` reports it).
+            if "alt" in attrs:
+                set_picture_alt(picture, attrs.get("alt") or "")
         self._paragraph = None
 
     def handle_data(self, data: str) -> None:
@@ -3307,6 +3314,28 @@ def _anchor_cover_picture(shape: Any, x_mm: float, y_mm: float, z_order: int = 1
     inline.getparent().replace(inline, anchor)
 
 
+def _set_document_language(doc: Any, lang: str) -> None:
+    """Set the default run language (``w:docDefaults/w:rPrDefault/w:rPr/w:lang``)."""
+    styles = doc.styles.element
+    defaults = styles.find(qn("w:docDefaults"))
+    if defaults is None:
+        defaults = OxmlElement("w:docDefaults")
+        styles.insert(0, defaults)
+    rpr_default = defaults.find(qn("w:rPrDefault"))
+    if rpr_default is None:
+        rpr_default = OxmlElement("w:rPrDefault")
+        defaults.insert(0, rpr_default)
+    rpr = rpr_default.find(qn("w:rPr"))
+    if rpr is None:
+        rpr = OxmlElement("w:rPr")
+        rpr_default.append(rpr)
+    el = rpr.find(qn("w:lang"))
+    if el is None:
+        el = OxmlElement("w:lang")
+        rpr.append(el)
+    el.set(qn("w:val"), lang)
+
+
 def _add_docx_cover_page(
     doc: Document,
     config: dict[str, Any],
@@ -3399,6 +3428,7 @@ def _add_docx_cover_page(
         picture = paragraph.add_run().add_picture(
             image, width=section.page_width, height=section.page_height
         )
+        mark_decorative(picture)
         _anchor_cover_picture(picture, 0, 0, z_order=1)
 
     has_top_bar = show_bar and bar_pos in ("top", "both")
@@ -3513,9 +3543,10 @@ def _add_docx_cover_page(
                 logo_w_emu = None
             max_w_emu = int(Mm(avail_mm))
             if logo_w_emu:
-                run.add_picture(str(logo_path), width=Emu(min(logo_w_emu, max_w_emu)))
+                logo_pic = run.add_picture(str(logo_path), width=Emu(min(logo_w_emu, max_w_emu)))
             else:
-                run.add_picture(str(logo_path))
+                logo_pic = run.add_picture(str(logo_path))
+            set_picture_alt(logo_pic, LOGO_ALT)
         except Exception as exc:
             logger.warning("docx cover logo embed failed: %s", exc)
 
@@ -3654,6 +3685,7 @@ def _add_docx_cover_page(
         paragraph = section.first_page_footer.paragraphs[0]
         paragraph.paragraph_format.line_spacing = Pt(1)
         shape = paragraph.add_run().add_picture(band, width=Mm(page_w_mm), height=Mm(bar_bot_h))
+        mark_decorative(shape)
         _anchor_cover_picture(shape, 0, page_h_mm - bar_bot_h, z_order=2)
         if bar_logo_path:
             try:
@@ -3661,6 +3693,7 @@ def _add_docx_cover_page(
                 logo = paragraph.add_run().add_picture(
                     str(bar_logo_path), width=Mm(logo_w), height=Mm(logo_h)
                 )
+                set_picture_alt(logo, LOGO_ALT)
                 _anchor_cover_picture(
                     logo,
                     page_w_mm - 30 - logo_w,
@@ -4568,7 +4601,7 @@ def _add_page_header_bar(
             para.add_run("  ")
         try:
             h = _logo_height_mm(path, logo_cap, logo_forced)
-            para.add_run().add_picture(str(path), height=Mm(h))
+            set_picture_alt(para.add_run().add_picture(str(path), height=Mm(h)), LOGO_ALT)
         except Exception as exc:
             logger.warning("docx header bar logo embed failed: %s", exc)
 
@@ -5028,7 +5061,7 @@ def _add_plain_header(
             # min(intrinsic, 8mm) by default; header_logo_height forces an
             # exact height — same rule as the PDF's margin-box logo.
             h = _logo_height_mm(logo_path, 8.0, _parse_mm_cfg(config.get("header_logo_height")))
-            run.add_picture(str(logo_path), height=Mm(h))
+            set_picture_alt(run.add_picture(str(logo_path), height=Mm(h)), LOGO_ALT)
         except Exception as exc:
             logger.warning("docx header logo embed failed: %s", exc)
 
@@ -5459,6 +5492,14 @@ def build(
         props.title = title
         if author:
             props.author = author
+    # Document language (Word's proofing language and dc:language), only when
+    # `lang` is set: the template's own default stays otherwise.
+    from ..pdf_features import configured_lang
+
+    lang = configured_lang(config)
+    if lang:
+        props.language = lang
+        _set_document_language(doc, lang)
     # Same document metadata the PDF carries (Subject / Keywords).
     description = str(config.get("description") or "").strip()
     if description:

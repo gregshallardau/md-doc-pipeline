@@ -333,11 +333,28 @@ def _caption_p(caption: str, kind_class: str) -> str:
     return f'<p class="{kind_class}"{anchor} style="text-align:center">{html.escape(caption)}</p>'
 
 
-def _figure_html(svg: str, caption: str, fmt: str) -> str:
+def _figure_html(svg: str, caption: str, fmt: str, alt: Any = None) -> str:
+    """The figure markup; *alt* (the ``alt`` option) is its text alternative.
+
+    Without ``alt`` the diagram's own label (its title or kind) is used; an
+    empty ``alt: ""`` marks it decorative.
+    """
+    from .accessibility import label_svg
+
     cap = _caption_p(caption, "figure-caption") if caption else ""
+    if alt is None:
+        own = re.search(r'<svg\b[^>]*\baria-label="([^"]*)"', svg)
+        text = html.unescape(own.group(1)) if own else (caption or "Diagram")
+    else:
+        text = " ".join(str(alt).split())
+    svg = label_svg(svg, text)
     if fmt == "docx":
         token = base64.urlsafe_b64encode(svg.encode("utf-8")).decode("ascii")
-        return f'<p style="text-align:center"><img src="mddocsvg:{token}" width="100%"></p>\n{cap}'
+        alt_attr = html.escape(text, quote=True)
+        return (
+            f'<p style="text-align:center"><img src="mddocsvg:{token}" alt="{alt_attr}" '
+            f'width="100%"></p>\n{cap}'
+        )
     return f'<figure class="mddoc-figure">{svg}</figure>\n{cap}'
 
 
@@ -456,7 +473,9 @@ def _expand(text: str, fmt: str, callout_style: str, callouts: dict[str, Callout
             block = _list_of_html(kind, captions, fmt)
         elif name in FIGURES:
             opts = _parse_options(body)
-            block = _figure_html(FIGURES[name](opts), str(opts.get("caption", "")), fmt)
+            block = _figure_html(
+                FIGURES[name](opts), str(opts.get("caption", "")), fmt, opts.get("alt")
+            )
         else:
             logger.warning("Unknown component '::: %s'; leaving it as written", name)
             out.extend(lines[i : min(end + 1, len(lines))])
@@ -515,18 +534,18 @@ def _component_schemas() -> dict[str, _Schema]:
     colours = {"keys": {"fill", "border", "accent"}}
     return {
         "rings": {
-            "keys": {*_RINGS_DEFAULTS, "caption"},
+            "keys": {*_RINGS_DEFAULTS, "caption", "alt"},
             "items": {"rings": {"keys": {"label", "fill", "text"}}},
             "maps": {"centre": {"keys": {"label", "fill", "text"}}},
         },
         "tiers": {
-            "keys": {*TIERS_DEFAULTS, "caption"},
+            "keys": {*TIERS_DEFAULTS, "caption", "alt"},
             "items": {
                 "tiers": {"keys": {"title", "subtitle", "description", "fill", "badge", "accent"}}
             },
         },
         "cards": {
-            "keys": {*CARDS_DEFAULTS, "caption"},
+            "keys": {*CARDS_DEFAULTS, "caption", "alt"},
             "items": {
                 "cards": {
                     "keys": {"title", "subtitle", "items", "colors"},
@@ -537,12 +556,12 @@ def _component_schemas() -> dict[str, _Schema]:
             "maps": {"banner": {"keys": {"title", "subtitle", "fill", "text"}}},
         },
         "matrix": {
-            "keys": {*MATRIX_DEFAULTS, "caption"},
+            "keys": {*MATRIX_DEFAULTS, "caption", "alt"},
             "values": {"levels": {"keys": {"fill", "text"}}},
         },
-        "process": {"keys": {*PROCESS_DEFAULTS, "caption"}},
+        "process": {"keys": {*PROCESS_DEFAULTS, "caption", "alt"}},
         "flow": {
-            "keys": {*FLOW_DEFAULTS, "caption", "groups"},
+            "keys": {*FLOW_DEFAULTS, "caption", "alt", "groups"},
             "items": {
                 "nodes": {
                     "keys": {"id", "label", "at", "shape", "span", "fill", "text", "stroke"}

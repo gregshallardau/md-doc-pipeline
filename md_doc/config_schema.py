@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 from typing import Any, Iterable
 
+from .accessibility import ACCESSIBILITY_MODES
 from .components import CALLOUT_STYLES
 from .config import is_boolish
 from .critic import MODES as REVIEW_MODES
@@ -109,6 +110,7 @@ ENUM_KEYS: dict[str, set[str]] = {
     "review_markup": set(REVIEW_MODES),
     "header_layout": set(BAR_LAYOUTS),
     "footer_layout": set(BAR_LAYOUTS),
+    "accessibility": set(ACCESSIBILITY_MODES),
 }
 
 # Every documented key. Unknown keys outside this set trigger a warning.
@@ -228,6 +230,7 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "keywords",
         # typography, numbering, navigation, page layout (PDF)
         "lang",
+        "accessibility",
         "fonts",
         "font_features",
         "numbered_headings_depth",
@@ -305,6 +308,8 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
                     f"got {type(value).__name__} {value!r}",
                 )
             )
+        elif key == "accessibility" and isinstance(value, bool):
+            pass  # YAML reads a bare `off` as false (see accessibility_mode)
         elif key in ENUM_KEYS:
             allowed = ENUM_KEYS[key]
             for item in _norm_list(value):

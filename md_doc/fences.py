@@ -29,14 +29,20 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from html import escape as html_escape
+
 from . import stages
+from .accessibility import alt_text, default_alt, label_svg
 from .plugins import Figure, RenderContext, install_hint, registry
 
 logger = logging.getLogger(__name__)
 
+# An optional ``<!-- alt: … -->`` comment right before the fence is its text
+# alternative (group ``alt``); it is consumed with the block.
 _BLOCK_RE = re.compile(
+    r"(?:<!--\s*alt\s*:(?P<alt>(?:(?!-->).)*)-->\s*)?"
     r'<pre><code\s+class="language-([\w.+-]+)">(.*?)</code></pre>',
-    re.DOTALL,
+    re.DOTALL | re.IGNORECASE,
 )
 
 # Fenced blocks in Markdown source (for lint): opening fence, language, body.
@@ -109,32 +115,58 @@ def _skip(html: str, config: Mapping[str, Any] | None) -> bool:
     if not stages.is_skipped("diagrams", config):
         return False
     fences = registry().fences
-    if any(m.group(1) in fences or install_hint(m.group(1)) for m in _BLOCK_RE.finditer(html)):
+    if any(m.group(2) in fences or install_hint(m.group(2)) for m in _BLOCK_RE.finditer(html)):
         stages.skipped("diagrams")
     return True
 
 
-def _figure_html(fig: Figure) -> str | None:
+def _figure_text(
+    fig: Figure, language: str, override: str | None, index: int, count: int
+) -> tuple[str, str | None]:
+    """``(alt, long_desc)`` for figure *index* of *count* from one fence.
+
+    The author's ``<!-- alt: … -->`` wins (empty means decorative), then the
+    renderer's own text, then a generic name for the language.
+    """
+    if override is not None:
+        alt, long_desc = " ".join(override.split()), None
+    else:
+        alt = fig.alt or default_alt(language)
+        long_desc = fig.long_desc
+    if alt and count > 1:
+        alt = f"{alt} (part {index + 1} of {count})"
+    return alt, long_desc
+
+
+def _figure_html(fig: Figure, alt: str = "", long_desc: str | None = None) -> str | None:
     if fig.html is not None:
+        if "<svg" in fig.html:
+            return label_svg(fig.html, alt, long_desc)
         return fig.html
     if fig.svg is not None:
         from .diagram_theme import svg_natural_width
 
         width = svg_natural_width(fig.svg)
         size = f"width:{width:.0f}px;max-width:100%;" if width else ""
-        return (
-            f'<div class="md-doc-figure" style="{size}margin:10pt auto 14pt auto;">{fig.svg}</div>'
-        )
+        svg = label_svg(fig.svg, alt, long_desc)
+        return f'<div class="md-doc-figure" style="{size}margin:10pt auto 14pt auto;">{svg}</div>'
     if fig.png is not None:
         import base64
 
         data, w, _h = fig.png
+        text = html_escape(alt_text(alt, long_desc), quote=True)
         return (
             f'<div class="md-doc-figure" style="width:{w}px;max-width:100%;'
             f'margin:10pt auto 14pt auto;"><img src="data:image/png;base64,'
-            f'{base64.b64encode(data).decode()}" style="width:100%"></div>'
+            f'{base64.b64encode(data).decode()}" alt="{text}" style="width:100%"></div>'
         )
     return None
+
+
+def _alt_override(m: re.Match[str]) -> str | None:
+    """The ``<!-- alt: … -->`` text captured before a fence, if there was one."""
+    raw = m.group("alt")
+    return None if raw is None else _unescape(raw.strip())
 
 
 def _figure_png(fig: Figure) -> Image | None:
@@ -173,13 +205,17 @@ def render_html(
     ctx = _context("pdf", theme, config, doc_path, repo_root)
 
     def _replace(m: re.Match[str]) -> str:
-        language = m.group(1)
+        language = m.group(2)
         if language not in registry().fences and not install_hint(language):
             return m.group(0)
-        figures = _render(language, _unescape(m.group(2)), ctx)
+        figures = _render(language, _unescape(m.group(3)), ctx)
         if not figures:
             return m.group(0)
-        parts = [_figure_html(fig) for fig in figures]
+        override = _alt_override(m)
+        parts = [
+            _figure_html(fig, *_figure_text(fig, language, override, i, len(figures)))
+            for i, fig in enumerate(figures)
+        ]
         if any(part is None for part in parts):
             return m.group(0)
         return "\n".join(p for p in parts if p is not None)
@@ -207,21 +243,28 @@ def render_images(
     ctx = _context(fmt, theme, config, doc_path, repo_root)
 
     def _replace(m: re.Match[str]) -> str:
-        language = m.group(1)
+        language = m.group(2)
         if language not in registry().fences and not install_hint(language):
             return m.group(0)
-        figures = _render(language, _unescape(m.group(2)), ctx)
+        figures = _render(language, _unescape(m.group(3)), ctx)
         if not figures:
             return m.group(0)
         pngs = [_figure_png(fig) for fig in figures]
         if any(png is None for png in pngs):
             return m.group(0)
+        override = _alt_override(m)
         out = []
-        for png in pngs:
+        for i, (fig, png) in enumerate(zip(figures, pngs)):
             assert png is not None
             images.append(png)
+            text = html_escape(
+                alt_text(*_figure_text(fig, language, override, i, len(figures))), quote=True
+            )
             # Natural size, as in the PDF; the builder caps it at the text width.
-            out.append(f'<p><img src="mermaid://{len(images) - 1}" width="{int(png[1])}"></p>')
+            out.append(
+                f'<p><img src="mermaid://{len(images) - 1}" alt="{text}" '
+                f'width="{int(png[1])}"></p>'
+            )
         return "\n".join(out)
 
     return _BLOCK_RE.sub(_replace, html)

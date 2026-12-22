@@ -54,3 +54,9 @@ brand primary first). Change them in the theme, not per diagram — see
 - Use `chart` for data and Mermaid/components for structure — not a Mermaid `pie` when a
   proper chart is wanted with real axes.
 - Build and look at every chart or diagram you add: a valid spec can still read badly.
+- Give every chart and diagram a text alternative for screen readers and Word/PowerPoint alt
+  text: a chart's `title` (and `description`), Mermaid's `accTitle:` / `accDescr:`, a
+  component's `alt:`, or an `<!-- alt: … -->` line right before the fence. Without one a short
+  English description is generated ("Pie chart: Sales by region, 4 slices"); write your own
+  when the point of the figure is not its type and title. See the authoring skill's
+  `accessibility.md`.

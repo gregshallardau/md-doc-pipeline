@@ -606,3 +606,16 @@ def test_unsaved_input_buffers_date_the_snapshot_today(tmp_path, monkeypatch):
     assert source_document_date(workspace, "doc.md", {"doc.md": saved + "\nMore.\n"}) == today
     edited_meta = {"project:_meta.yml": "client: Globex\n"}
     assert source_document_date(workspace, "doc.md", edited_meta) == today
+
+
+def test_lint_reports_accessibility_issues_with_category_and_line(project):
+    """The Problems panel's Accessibility view filters on ``category`` (#98)."""
+    (project / "pictures.md").write_text("# Pictures\n\n![](missing-alt.png)\n")
+    with TestClient(create_app(project)) as client:
+        issues = client.post("/api/lint", json={"path": "pictures.md"}).json()["issues"]
+    found = [
+        i for i in issues if i["path"] == "pictures.md" and i.get("category") == "accessibility"
+    ]
+    image = next(i for i in found if "missing-alt.png" in i["message"])
+    assert image["line"] == 3 and image["severity"] == "warning"
+    assert any("no `lang`" in i["message"] for i in found)

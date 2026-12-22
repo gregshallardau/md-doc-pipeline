@@ -29,6 +29,9 @@ known to differ.
   markup; input boxes, choice lines, signatures and captions scale with the theme's font sizes
   and use the same theme-tinted colours.
 - **Math and diagrams.** Equations are native Office Math in Word; diagrams are embedded images.
+- **Accessibility.** Pictures, diagrams and charts carry the same text alternative in both
+  formats (alt text in Word, `alt`/`/Alt` in the PDF); decorative ones are marked so; the
+  language and title are set in both. See [Accessibility](../../md-doc-authoring/references/accessibility.md#accessibility).
 
 See the [theming guide](themes.md#themes) for what Word reads from a theme and the
 [Markdown reference](../../md-doc-authoring/references/markdown.md#markdown) for per-feature differences.
@@ -145,6 +148,10 @@ is skipped without it.
   breaks, print marks and bleed have no Word equivalent; Word flows the content normally (see
   [PDF features](../../md-doc-authoring/references/pdf-features.md#pdf-features)). Word does take the `description` and `keywords` metadata and
   the `{chapter}`, `{section}` and `{title}` header and footer tokens.
+- **Accessibility gaps.** A decorative image is *Mark as decorative* in Word but a figure with no
+  text in a tagged PDF; the Word cover title is formatted text while the PDF tags it `H1`; the
+  PDF's language defaults to `en` while Word keeps its own default until `lang` is set (see
+  [What is not covered](../../md-doc-authoring/references/accessibility.md#accessibility-not-covered)).
 - **Fonts and emoji.** Unsupported emoji glyphs, and fonts that are not installed on the viewing
   machine, fall back differently per application. A family added with the
   [`fonts`](../../md-doc-authoring/references/pdf-features.md#pdf-features-fonts) key counts as available when the Word file is built: Word gets

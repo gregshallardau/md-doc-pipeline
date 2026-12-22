@@ -48,7 +48,9 @@ pdf_identifier: true        # file identifier (PDF/A turns this on by itself)
 | `pdf/x-1a`, `pdf/x-3`, `pdf/x-4`, `pdf/x-5g` | Print production. |
 
 `pdf_tags: true` adds the tag structure that screen readers use without claiming a full
-standard. `pdf_version` pins the PDF version (for example `2.0`). A standard variant normally
+standard (see [Accessibility](accessibility.md#accessibility-tagged-pdf) for what is tagged and what each build
+does regardless). Every PDF with a `title` asks the viewer to show it in place of the file name
+(*DisplayDocTitle*). `pdf_version` pins the PDF version (for example `2.0`). A standard variant normally
 sets the version and identifier itself.
 
 <a id="pdf-features-attachments"></a>

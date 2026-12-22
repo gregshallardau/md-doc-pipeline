@@ -34,6 +34,7 @@ logging.getLogger("fonttools").setLevel(logging.ERROR)
 
 import weasyprint  # noqa: E402
 
+from ..accessibility import LOGO_ALT  # noqa: E402
 from ..config import coerce_bool  # noqa: E402
 from .. import stages  # noqa: E402
 from ._cover import footer_band_geometry  # noqa: E402
@@ -55,6 +56,7 @@ from ..critic import (  # noqa: E402
 from ..pdf_features import (  # noqa: E402
     chain_finishers,
     change_bars_finisher,
+    display_title_finisher,
     color_profile_css,
     expand_directives,
     font_face_css,
@@ -789,7 +791,7 @@ def _build_cover(
             f"{stripe_inner}</div>"
         )
 
-    logo_html = f'<img class="cover-logo" src="{logo_uri}">' if logo_uri else ""
+    logo_html = f'<img class="cover-logo" src="{logo_uri}" alt="{LOGO_ALT}">' if logo_uri else ""
 
     divider_html = '<hr class="cover-divider">' if show_divider else ""
 
@@ -847,7 +849,11 @@ def _build_cover(
     {stripe_html}
 {content_block}"""
 
-    bar_logo_html = f'<img class="cover-bar-logo" src="{bar_logo_uri}">' if bar_logo_uri else ""
+    bar_logo_html = (
+        f'<img class="cover-bar-logo" src="{bar_logo_uri}" alt="{LOGO_ALT}">'
+        if bar_logo_uri
+        else ""
+    )
 
     has_bottom_bar = show_bar and bar_pos in ("bottom", "both")
     if has_bottom_bar and show_footer:
@@ -922,10 +928,16 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
         def __init__(self) -> None:
             super().__init__(convert_charrefs=True)
             self._select: str | None = None
+            self._label_depth = 0
+            self._label_for: str | None = None  # checkbox inside the open <label>
+            self._label_text: list[str] = []
 
         def handle_starttag(self, tag: str, attrs: list) -> None:
             a = dict(attrs)
             name = a.get("name")
+            if tag == "label":
+                self._label_depth += 1
+                self._label_for, self._label_text = None, []
             if tag in ("input", "textarea", "select") and name:
                 entry = meta.setdefault(name, {})
                 if "required" in a:
@@ -934,6 +946,17 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
                     entry["readonly"] = True
                 if a.get("title"):
                     entry["tooltip"] = a["title"]
+                elif a.get("aria-label"):
+                    entry["tooltip"] = a["aria-label"]
+                # Accessible name when there is no tooltip: the wrapping
+                # <label>'s text for a checkbox, else the field name in words.
+                entry.setdefault("accessible_name", _field_words(name))
+                if (
+                    self._label_depth
+                    and tag == "input"
+                    and (a.get("type") or "").lower() == "checkbox"
+                ):
+                    self._label_for = name
                 if tag == "select":
                     self._select = name
             elif tag == "option" and self._select and "selected" in a:
@@ -944,6 +967,8 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
                     meta.setdefault(self._select, {})["default"] = value
 
         def handle_data(self, data: str) -> None:
+            if self._label_for:
+                self._label_text.append(data)
             if getattr(self, "_pending_option", False) and self._select:
                 meta.setdefault(self._select, {})["default"] = data.strip()
                 self._pending_option = False
@@ -951,16 +976,29 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
         def handle_endtag(self, tag: str) -> None:
             if tag == "select":
                 self._select = None
+            if tag == "label" and self._label_depth:
+                self._label_depth -= 1
+                text = " ".join("".join(self._label_text).split())
+                if self._label_for and text:
+                    meta[self._label_for]["accessible_name"] = text
+                self._label_for, self._label_text = None, []
 
     _P().feed(html_body)
     return {k: v for k, v in meta.items() if v}
+
+
+def _field_words(name: str) -> str:
+    """A form field name as words: ``contact_email`` -> ``Contact email``."""
+    words = " ".join(re.sub(r"[_\-.]+", " ", name).split())
+    return words[:1].upper() + words[1:] if words else name
 
 
 def _make_forms_finisher(field_meta: dict[str, dict[str, Any]]):
     """Build a WeasyPrint ``finisher`` that patches AcroForm field dicts.
 
     Sets ``/Ff`` bit 1 (ReadOnly) and bit 2 (Required), ``/TU`` (tooltip,
-    shown by viewers on hover and read by screen readers) and ``/V`` for a
+    shown by viewers on hover and read by screen readers: the ``title``, else
+    the checkbox's label text, else the field name in words) and ``/V`` for a
     select's default option — none of which WeasyPrint 68.x writes itself.
     """
 
@@ -983,8 +1021,10 @@ def _make_forms_finisher(field_meta: dict[str, dict[str, Any]]):
                     flags |= 2  # bit 2 — Required
                 if flags:
                     obj["Ff"] = flags
-                if entry.get("tooltip"):
-                    obj["TU"] = pydyf.String(entry["tooltip"])
+                # /TU is the field's accessible name (and hover tooltip).
+                accessible = entry.get("tooltip") or entry.get("accessible_name")
+                if accessible:
+                    obj["TU"] = pydyf.String(accessible)
                 if entry.get("default") and obj.get("FT") == "/Ch":
                     obj["V"] = pydyf.String(entry["default"])
             except Exception:  # never let metadata patching break the build
@@ -1804,7 +1844,7 @@ def _build_page_header_bar_elements(
 
     if header_logo_uri:
         slots.get(header_logo_position, right_parts).append(
-            f'<img class="phb-logo" src="{header_logo_uri}">'
+            f'<img class="phb-logo" src="{header_logo_uri}" alt="{LOGO_ALT}">'
         )
 
     logos = bar_cfg.get("logos", [])
@@ -1816,7 +1856,9 @@ def _build_page_header_bar_elements(
             uri = str(logo_entry)
             pos = "center"
         if uri:
-            slots.get(pos, center_parts).append(f'<img class="phb-logo" src="{uri}">')
+            slots.get(pos, center_parts).append(
+                f'<img class="phb-logo" src="{uri}" alt="{LOGO_ALT}">'
+            )
 
     html = (
         '<div class="page-header-bar-fixed"><div class="phb-row">'
@@ -2256,6 +2298,7 @@ def build(
     if "critic-changed" in html:  # review_markup: simple — change bars in the margin
         finishers.append(change_bars_finisher(zoom or 1.0))
     finishers.append(layout_check_finisher(strict=coerce_bool(config.get("pdf_layout_check"))))
+    finishers.append(display_title_finisher())
     wp_kwargs["finisher"], last_stage = _staged_finisher(chain_finishers(*finishers), layout)
     try:
         _write_pdf(

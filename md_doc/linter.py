@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,8 @@ class LintIssue:
     path: Path
     message: str
     severity: str  # "error" or "warning"
+    line: int | None = None  # 1-based line in the file, when the issue has one
+    category: str | None = None  # "accessibility" for the accessibility checks
 
     def __str__(self) -> str:
         return f"[{self.severity.upper()}] {self.path.name}: {self.message}"
@@ -400,6 +403,67 @@ def _check_review_markup_outside_code(
     transform_outside_code(body, check)
 
 
+@lru_cache(maxsize=64)
+def _theme_css_text(path: str, _mtime_ns: int) -> str:
+    """A theme file with its ``@import``s, read once per file version per run."""
+    from .docx_theme import _load_css_with_imports
+
+    return _load_css_with_imports(Path(path))
+
+
+def _check_accessibility(
+    body: str,
+    body_start: int,
+    config: dict[str, Any],
+    doc_path: Path,
+    repo_root: Path,
+    issues: list[LintIssue],
+) -> None:
+    """Accessibility checks (docs/handbook.md#accessibility).
+
+    Warnings by default; ``accessibility: strict`` makes them errors and
+    ``accessibility: off`` skips them.
+    """
+    from .accessibility import (
+        accessibility_mode,
+        find_theme_css,
+        lang_problem,
+        markdown_problems,
+        theme_contrast_problems,
+    )
+
+    mode = accessibility_mode(config.get("accessibility"))
+    if mode == "off":
+        return
+    severity = "error" if mode == "strict" else "warning"
+
+    def add(message: str, line: int | None = None) -> None:
+        where = f"line {line}: " if line else ""
+        issues.append(
+            LintIssue(
+                path=doc_path,
+                message=f"{where}accessibility: {message}",
+                severity=severity,
+                line=line,
+                category="accessibility",
+            )
+        )
+
+    for line, message in markdown_problems(body, first_line=body_start):
+        add(message, line)
+    problem = lang_problem(config)
+    if problem:
+        add(problem)
+    css_path = find_theme_css(config, doc_path, repo_root)
+    if css_path is not None:
+        try:
+            css_text = _theme_css_text(str(css_path), css_path.stat().st_mtime_ns)
+        except OSError:
+            css_text = ""
+        for message in theme_contrast_problems(css_text, config):
+            add(f"{message} (theme {css_path.name})")
+
+
 def _check_pdf_assets(
     config: dict[str, Any], doc_path: Path, repo_root: Path, issues: list[LintIssue]
 ) -> None:
@@ -681,6 +745,11 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     # 3d. Adjacent tables without a blank line (silently merge into one)
     # ------------------------------------------------------------------
     _check_adjacent_tables(body, doc_path, issues)
+
+    # ------------------------------------------------------------------
+    # 3e. Accessibility (images, headings, links, tables, lang, contrast)
+    # ------------------------------------------------------------------
+    _check_accessibility(body, body_start, config, doc_path, repo_root, issues)
 
     # ------------------------------------------------------------------
     # 4. {% include %} resolution
