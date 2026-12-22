@@ -126,6 +126,47 @@ jobs:
       - name: Test plugin
         run: nvim --headless -u NONE -c "lua dofile('nvim-plugin/tests/run.lua')" +qa!
 
+  accessibility:
+    # The reference document (tests/fixtures/accessibility/reference.md) built as PDF/UA-1
+    # must pass veraPDF. Elsewhere the veraPDF test skips; this job installs veraPDF.
+    name: Accessibility (veraPDF)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Install system libraries (WeasyPrint + cairosvg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libpango-1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0 \
+            libgdk-pixbuf2.0-0 libcairo2 libffi-dev shared-mime-info
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install veraPDF CLI (Maven Central)
+        run: |
+          dir="$RUNNER_TEMP/verapdf"
+          mkdir -p "$dir"
+          cat > "$dir/pom.xml" <<'POM'
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>local</groupId><artifactId>verapdf-cli</artifactId><version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>org.verapdf.apps</groupId><artifactId>greenfield-apps</artifactId>
+                <version>1.28.2</version>
+              </dependency>
+            </dependencies>
+          </project>
+          POM
+          mvn -q -B -f "$dir/pom.xml" dependency:copy-dependencies -DoutputDirectory="$dir/lib"
+          echo "VERAPDF=java -cp '$dir/lib/*' org.verapdf.apps.GreenfieldCliWrapper" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: uv sync --python 3.12 --group dev --group plugins
+      - name: Accessibility tests with PDF/UA-1 validation
+        run: uv run --no-sync pytest tests/test_accessibility.py --no-cov --tb=short -rs
+
   editor-clients:
     name: Browser editor regressions
     runs-on: ubuntu-24.04
