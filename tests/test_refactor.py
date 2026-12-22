@@ -237,3 +237,48 @@ def test_copies_that_differ_by_a_sentence_are_not_parameterised(tmp_path):
     _write(tmp_path, "b.md", f"# B\n\nAll invoices are due in thirty days. {base}\n")
     for g in find_shared_sections(tmp_path):
         assert not g.variables
+
+
+def _fm(root, name, meta, body="Body text."):
+    return _write(root, name, f"---\n{meta}---\n\n# {name}\n\n{body}\n")
+
+
+def _meta_groups(root, **kw):
+    return {g.field_name: g for g in find_shared_sections(root, **kw) if g.kind == "frontmatter"}
+
+
+def test_frontmatter_key_missing_from_one_document_is_not_suggested(tmp_path):
+    (tmp_path / ".git").mkdir()
+    _fm(tmp_path, "a.md", "client: Acme\ntitle: A\n")
+    _fm(tmp_path, "b.md", "client: Acme\ntitle: B\n")
+    _fm(tmp_path, "c.md", "title: C\n")
+    assert _meta_groups(tmp_path) == {}
+
+
+def test_frontmatter_only_key_and_lists_move_cleanly(tmp_path):
+    (tmp_path / ".git").mkdir()
+    for n in "ab":
+        _fm(tmp_path, f"{n}.md", "outputs:\n- pdf\n- docx\n")
+    (tmp_path / "_meta.yml").write_text("outputs: [pdf]\nversion: 2\n")
+    [g] = _meta_groups(tmp_path).values()
+    assert g.text == "outputs:\n- pdf\n- docx\n"
+    _apply_all_keeping_output(tmp_path)
+    assert (tmp_path / "a.md").read_text().startswith("# a.md")
+    assert (tmp_path / "_meta.yml").read_text() == "version: 2\noutputs:\n- pdf\n- docx\n"
+
+
+def test_frontmatter_key_set_again_lower_down_is_not_applied(tmp_path):
+    (tmp_path / ".git").mkdir()
+    _fm(tmp_path, "a.md", "status: draft\n")
+    _fm(tmp_path, "sub/b.md", "status: draft\n")
+    (tmp_path / "sub" / "_meta.yml").write_text("status: final\n")
+    [g] = _meta_groups(tmp_path).values()
+    assert not g.applicable and "sub/_meta.yml" in g.reason
+
+
+def test_export_keys_stay_in_frontmatter(tmp_path):
+    (tmp_path / ".git").mkdir()
+    for n in "ab":
+        _fm(tmp_path, f"{n}.md", "export_path: Cheat Sheets\nexport: true\n")
+    assert set(_meta_groups(tmp_path)) == {"export"}
+    assert _meta_groups(tmp_path, frontmatter=False) == {}

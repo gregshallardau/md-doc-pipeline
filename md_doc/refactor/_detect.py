@@ -427,6 +427,7 @@ def find_shared_sections(
     within: Path | None = None,
     similarity: float = 0.9,
     heading_levels: bool = False,
+    frontmatter: bool = True,
 ) -> list[Group]:
     """Return the matches under ``root``: text that duplicates an existing template,
     then text repeated in at least ``min_docs`` documents.
@@ -436,6 +437,8 @@ def find_shared_sections(
     ``similarity`` (0-1) is the lowest score for near-duplicates (copies that
     differ in a few words); ``1`` matches only text that is identical once the
     Markdown is normalised. ``heading_levels`` matches headings of any level.
+    ``frontmatter`` adds frontmatter keys the documents of a folder share, to move
+    into that folder's ``_meta.yml``.
 
     Runs are chosen greedily by ``characters * (copies - 1)`` (the amount of
     duplicated text removed), so the biggest shared section is claimed first and
@@ -472,7 +475,12 @@ def find_shared_sections(
 
     groups.sort(key=lambda g: g.chars * (len(g.occurrences) - 1), reverse=True)
     template_groups.sort(key=lambda g: g.chars * len(g.occurrences), reverse=True)
-    return template_groups + groups
+    meta_groups: list[Group] = []
+    if frontmatter:
+        from ._frontmatter import frontmatter_groups
+
+        meta_groups = frontmatter_groups(docs, root, min_docs)
+    return template_groups + groups + meta_groups
 
 
 def _build_group(

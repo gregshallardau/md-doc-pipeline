@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from md_doc.config import load_config
 from md_doc.refactor import apply_groups, find_shared_sections, rendered_html
 
 FIXTURE = Path(__file__).parent / "fixtures" / "refactor_workspace"
@@ -112,14 +113,32 @@ def test_threshold_controls_near_duplicates(ws):
     assert not any("confidential information secret" in t for t in texts)
 
 
+def test_frontmatter_keys_shared_by_a_folder(ws):
+    groups = {g.field_name: g for g in find_shared_sections(ws) if g.kind == "frontmatter"}
+    assert set(groups) == {"author", "status"}
+    author = groups["author"]
+    assert author.target == ws / "_meta.yml" and len(author.docs) == 7 and not author.overrides
+    assert author.text == "author: Blueshift Consulting\n"
+    status = groups["status"]
+    assert status.target == ws / "clients" / "_meta.yml" and status.value == "draft"
+    assert _rel(ws, status.overrides) == ["clients/contoso/proposal.md"]
+    assert len(status.docs) == 4
+
+
 def test_applying_every_match_keeps_the_rendered_output(ws):
     docs = sorted(ws.rglob("*.md"))
     before = {p: rendered_html(p) for p in docs}
+    configs = {p: load_config(p) for p in docs}
     groups = [g for g in find_shared_sections(ws) if g.applicable]
     assert len(groups) >= 4
     apply_groups(groups)
     for p in docs:
         assert rendered_html(p) == before[p], p
+        assert load_config(p) == configs[p], p
+    assert (ws / "_meta.yml").read_text() == "author: Blueshift Consulting\n"
+    assert (ws / "clients/_meta.yml").read_text() == "status: draft\n"
+    assert "status: final" in (ws / "clients/contoso/proposal.md").read_text()
+    assert "author:" not in (ws / "policies/privacy.md").read_text()
     northwind = (ws / "clients/northwind/proposal.md").read_text()
     assert "encrypted repositories" not in northwind
     contoso = (ws / "clients/contoso/proposal.md").read_text()

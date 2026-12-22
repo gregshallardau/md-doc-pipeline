@@ -6941,6 +6941,14 @@ value is passed where the include is used:
 
 Copies only count as near-duplicates when they differ in a few short spans (a name, a date, an
 amount), never a whole sentence or a list marker.
+
+**Frontmatter.** A frontmatter key with the same value in every document under a folder is
+suggested for that folder's `_meta.yml` (the highest folder where it holds). When at least 75% of
+the documents agree and the others set their own value, it moves *with overrides*: those documents
+keep their key, which still wins over `_meta.yml`. A key that any document lacks is never
+suggested, and `export_path`, `export_filename` and `export_format` stay in frontmatter because
+`md-doc export` reads them there. Applying it also checks that the resolved config of every
+document under the folder is unchanged.
 Every affected document is rendered to HTML before and after; if any output differs, all files
 are restored. A match whose copies would render differently (curly against straight quotes,
 different heading levels or list numbering) is reported with the reason but never applied.
