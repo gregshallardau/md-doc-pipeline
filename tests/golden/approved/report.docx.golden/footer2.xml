@@ -16,7 +16,13 @@
           </wp:positionV>
           <wp:extent cx="7560310" cy="360000"/>
           <wp:wrapNone/>
-          <wp:docPr id="1" name="Picture 1"/>
+          <wp:docPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" id="1" name="Picture 1">
+            <a:extLst>
+              <a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}">
+                <adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/>
+              </a:ext>
+            </a:extLst>
+          </wp:docPr>
           <wp:cNvGraphicFramePr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
             <a:graphicFrameLocks noChangeAspect="1"/>
           </wp:cNvGraphicFramePr>

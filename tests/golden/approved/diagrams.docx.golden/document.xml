@@ -36,7 +36,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="4438650" cy="1333500"/>
-            <wp:docPr id="1" name="Picture 1"/>
+            <wp:docPr id="1" name="Picture 1" descr="Flowchart: 4 steps"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -88,7 +88,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="2552700" cy="1809750"/>
-            <wp:docPr id="2" name="Picture 2"/>
+            <wp:docPr id="2" name="Picture 2" descr="Sequence diagram: 2 participants, 2 messages"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -140,7 +140,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="5429250" cy="594791"/>
-            <wp:docPr id="3" name="Picture 3"/>
+            <wp:docPr id="3" name="Picture 3" descr="State diagram: 4 states"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -192,7 +192,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="5924550" cy="1652588"/>
-            <wp:docPr id="4" name="Picture 4"/>
+            <wp:docPr id="4" name="Picture 4" descr="Gantt chart: Launch plan, 3 tasks"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -245,7 +245,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="2943225" cy="2087360"/>
-            <wp:docPr id="5" name="Picture 5"/>
+            <wp:docPr id="5" name="Picture 5" descr="Pie chart: Revenue by region, 3 slices"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -285,7 +285,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="3486150" cy="1826305"/>
-            <wp:docPr id="6" name="Picture 6"/>
+            <wp:docPr id="6" name="Picture 6" descr="Donut chart: 3 slices"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -325,7 +325,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="4514850" cy="2643188"/>
-            <wp:docPr id="7" name="Picture 7"/>
+            <wp:docPr id="7" name="Picture 7" descr="Bar chart: Quarterly revenue, 4 categories"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
@@ -365,7 +365,7 @@
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <wp:extent cx="1866900" cy="1462088"/>
-            <wp:docPr id="8" name="Picture 8"/>
+            <wp:docPr id="8" name="Picture 8" descr="Gauge: Customer satisfaction"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
             </wp:cNvGraphicFramePr>
