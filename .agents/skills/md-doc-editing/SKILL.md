@@ -55,6 +55,9 @@ Full behaviour: [review-markup.md](references/review-markup.md).
 4. `md-doc refactor --undo <id>` (or `last`) reverses it; `--inline <file>` turns one include
    back into text in one document.
 
+`md-doc lint` also warns when a paragraph repeats, or is at least 90% similar to, a template
+the document can include: replace it with that `{% include %}` if the wording should match.
+
 ## Recipe: fix a failing build
 
 `md-doc lint <path>` names the file and line. Common causes: undefined variable (define it,

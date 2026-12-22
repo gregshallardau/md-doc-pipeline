@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from ._apply import Plan, apply_groups, include_tag, plan, rendered_html
 from ._detect import Group, Occurrence, Part, Variable, find_shared_sections
+from ._hint import TemplateHint, similar_templates
 from ._history import (
     Applied,
     UndoConflict,
@@ -48,6 +49,7 @@ __all__ = [
     "UndoConflict",
     "Occurrence",
     "Part",
+    "TemplateHint",
     "Variable",
     "_discover",
     "apply_groups",
@@ -58,6 +60,7 @@ __all__ = [
     "inline_include",
     "plan",
     "refactor_history",
+    "similar_templates",
     "rendered_html",
     "undo_refactor",
 ]

@@ -303,3 +303,26 @@ def test_chosen_name_that_would_include_a_document_is_refused(tmp_path):
     g.rename("proposal")
     with pytest.raises(FileExistsError, match="choose another name"):
         apply_groups([g])
+
+
+def test_lint_hints_at_paragraphs_close_to_a_template(tmp_path):
+    from md_doc.linter import lint_file
+
+    (tmp_path / ".git").mkdir()
+    _write(tmp_path / "templates", "about.md", ABOUT)
+    near = ABOUT.replace("faster", "quicker")
+    doc = _write(tmp_path / "a", "doc.md", f"---\ntitle: A\n---\n\n# Doc\n\n{near}\nOther text.\n")
+    same = _write(tmp_path / "b", "doc.md", f"# Doc\n\n{ABOUT}")
+    [hint] = [i for i in lint_file(doc) if "templates/about.md" in i.message]
+    assert hint.severity == "warning"
+    para = doc.read_text().splitlines().index(near.splitlines()[2]) + 1
+    assert hint.message.startswith(f"line {para}: this paragraph is 9")
+    assert "% similar to templates/about.md" in hint.message
+    [hint] = [i for i in lint_file(same) if "templates/about.md" in i.message]
+    assert "repeats templates/about.md" in hint.message
+    # Nothing to report once the document includes the template, or if it is unrelated.
+    same.write_text('# Doc\n\n{% include "about.md" %}\n')
+    assert not [i for i in lint_file(same) if "templates/" in i.message]
+    # A template out of reach (in another branch of the tree) is not suggested.
+    _write(tmp_path / "c" / "templates", "only-c.md", ABOUT.replace("Blueshift", "Northwind"))
+    assert all("only-c" not in i.message for i in lint_file(doc))

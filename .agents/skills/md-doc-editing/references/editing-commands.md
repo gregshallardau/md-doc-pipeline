@@ -134,7 +134,10 @@ the component, the key and its line; see [Component options](../../md-doc-charts
 [Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega)); accessibility: images without alt text, skipped heading
 levels, empty or vague link text, tables without a header row, a missing `lang` and low-contrast
 theme colours (warning, or error with `accessibility: strict`; see
-[Lint checks](../../md-doc-authoring/references/accessibility.md#accessibility-lint)).
+[Lint checks](../../md-doc-authoring/references/accessibility.md#accessibility-lint)); a paragraph, list or quote of 80 characters or more that
+repeats, or is at least 90% similar to, a paragraph of a template the document can include (a
+`templates/` folder on its include path) is named with its line and the template (warning:
+include the template instead, or see [refactor](#commands-refactor)).
 Exits non-zero on errors; warnings do not affect the exit code.
 
 | Option | Description |
@@ -218,6 +221,10 @@ unless you add `--force`. `--inline FILE` replaces an include in one document wi
 text, so that document can diverge on purpose; values passed with `{% with %}` are written in,
 variables read from config stay `{{ variables }}`, and the output must not change. It can be
 undone the same way. Recorded refactors are kept for 30 days.
+
+`md-doc lint` points at copies the scan would find one by one: a paragraph that repeats or is at
+least 90% similar to a paragraph of a template the document can already include is reported as a
+warning, for example `line 12: this paragraph is 93% similar to templates/about.md`.
 
 **Frontmatter.** A frontmatter key with the same value in every document under a folder is
 suggested for that folder's `_meta.yml` (the highest folder where it holds). When at least 75% of

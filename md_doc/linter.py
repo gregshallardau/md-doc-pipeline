@@ -576,6 +576,30 @@ def _run_plugin_rules(
             )
 
 
+def _check_template_copies(doc_path: Path, repo_root: Path, issues: list[LintIssue]) -> None:
+    """Hint at paragraphs that repeat a template: include it instead (see ``md-doc refactor``)."""
+    from .refactor import similar_templates
+
+    for hint in similar_templates(doc_path, repo_root):
+        try:
+            name = hint.template.relative_to(repo_root).as_posix()
+        except ValueError:
+            name = hint.template.as_posix()
+        alike = (
+            f"repeats {name}"
+            if hint.score >= 1
+            else f"is {int(hint.score * 100)}% similar to {name}"
+        )
+        issues.append(
+            LintIssue(
+                path=doc_path,
+                message=f"line {hint.line}: this paragraph {alike}; include the template "
+                "instead, or run md-doc refactor",
+                severity="warning",
+            )
+        )
+
+
 def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     """
     Lint a single Markdown document and return all found issues.
@@ -769,6 +793,11 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
                     severity="error",
                 )
             )
+
+    # ------------------------------------------------------------------
+    # 4b. Text that (nearly) repeats a template the document can include
+    # ------------------------------------------------------------------
+    _check_template_copies(doc_path, repo_root, issues)
 
     # ------------------------------------------------------------------
     # 5. [[field]] references
