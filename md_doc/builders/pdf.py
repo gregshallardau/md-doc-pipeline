@@ -625,10 +625,16 @@ def _keep_heading_with_next(html_body: str, *, split_tables: bool = False) -> st
     result: list[str] = []
 
     i = 0
+    carried = ""  # a heading directly followed by another travels with it
     while i < len(parts):
         if heading_re.fullmatch(parts[i]):
-            heading = parts[i]
+            heading = carried + parts[i]
+            carried = ""
             tail = parts[i + 1] if i + 1 < len(parts) else ""
+            if not tail.strip() and i + 2 < len(parts) and heading_re.fullmatch(parts[i + 2]):
+                carried = heading + tail
+                i += 2
+                continue
             grouped: list[re.Match[str]] = []
             previous_end = 0
             for match in _BLOCK_RE.finditer(tail):
@@ -637,6 +643,11 @@ def _keep_heading_with_next(html_body: str, *, split_tables: bool = False) -> st
                 grouped.append(match)
                 previous_end = match.end()
                 if len(grouped) == 2:
+                    break
+                # A split diagram is several parts that together fill more than a page:
+                # the heading stays with the first part only, or the whole group could
+                # never fit one page and would jump ahead, leaving a blank page behind.
+                if 'class="mermaid-diagram"' in match.group(0):
                     break
             while grouped and not _balanced_html("".join(m.group(0) for m in grouped)):
                 grouped.pop()

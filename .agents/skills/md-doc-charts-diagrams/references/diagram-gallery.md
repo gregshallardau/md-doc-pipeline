@@ -1377,6 +1377,76 @@ agentflow-beta TB
   ok --x|no| draft
 ```
 
+##### BPMN
+
+`bpmn`. Business processes drawn with the BPMN 2.0 symbols of ISO/IEC 19510: events (a thin
+ring starts, a double ring is intermediate, a thick ring ends), tasks (rounded boxes with a
+type marker), gateways (diamonds marked X, +, O or a pentagon), data objects and stores, pools
+and lanes. A `-->` line is a sequence flow, `-.->` a message flow (open circle at the sender,
+open arrowhead), `-.-` an association.
+
+Every element is typed with `@{ shape: ... }`; `trigger:` adds an event symbol (message,
+timer, error, signal, escalation, terminate). `pool` and `lane` open a frame that `end`
+closes, nested like flowchart groups.
+
+The renderer also checks the diagram against the standard and logs a warning for each
+departure: no start or end event; a start event with an incoming flow or an end event with an
+outgoing one; an element with no incoming or outgoing flow; a gateway that neither splits nor
+joins; an exclusive or inclusive split with an unlabelled outgoing flow; a sequence flow that
+crosses pools or a message flow inside one pool; a data element used in a sequence flow.
+
+````markdown
+```mermaid
+bpmn LR
+  pool Requester
+    start@{ shape: start-event, label: "Need identified" }
+    raise@{ shape: user-task, label: "Raise request" }
+  end
+  pool Purchasing
+    review@{ shape: user-task, label: "Review request" }
+    ok@{ shape: xor-gateway, label: "Approved?" }
+    order@{ shape: service-task, label: "Raise order" }
+    erp@{ shape: data-store, label: "ERP" }
+    placed@{ shape: end-event, label: "Order placed" }
+    notify@{ shape: intermediate-event, trigger: message, label: "Tell requester" }
+    rejected@{ shape: end-event, trigger: terminate, label: "Rejected" }
+  end
+  start --> raise
+  raise -.-> review
+  review --> ok
+  ok -->|yes| order
+  ok -->|no| notify
+  notify --> rejected
+  order --> placed
+  order -.- erp
+```
+````
+
+```mermaid
+bpmn LR
+  pool Requester
+    start@{ shape: start-event, label: "Need identified" }
+    raise@{ shape: user-task, label: "Raise request" }
+  end
+  pool Purchasing
+    review@{ shape: user-task, label: "Review request" }
+    ok@{ shape: xor-gateway, label: "Approved?" }
+    order@{ shape: service-task, label: "Raise order" }
+    erp@{ shape: data-store, label: "ERP" }
+    placed@{ shape: end-event, label: "Order placed" }
+    notify@{ shape: intermediate-event, trigger: message, label: "Tell requester" }
+    rejected@{ shape: end-event, trigger: terminate, label: "Rejected" }
+  end
+  start --> raise
+  raise -.-> review
+  review --> ok
+  ok -->|yes| order
+  ok -->|no| notify
+  notify --> rejected
+  order --> placed
+  order -.- erp
+```
+
 ##### Tree view
 
 `treeView-beta`. Folder trees with notes and highlights.

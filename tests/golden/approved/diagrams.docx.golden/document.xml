@@ -35,7 +35,7 @@
       <w:r>
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
-            <wp:extent cx="4210050" cy="1390650"/>
+            <wp:extent cx="4438650" cy="1333500"/>
             <wp:docPr id="1" name="Picture 1"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
@@ -56,7 +56,7 @@
                   <pic:spPr>
                     <a:xfrm>
                       <a:off x="0" y="0"/>
-                      <a:ext cx="4210050" cy="1390650"/>
+                      <a:ext cx="4438650" cy="1333500"/>
                     </a:xfrm>
                     <a:prstGeom prst="rect"/>
                   </pic:spPr>
@@ -139,7 +139,7 @@
       <w:r>
         <w:drawing>
           <wp:inline xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
-            <wp:extent cx="5429250" cy="570999"/>
+            <wp:extent cx="5429250" cy="594791"/>
             <wp:docPr id="3" name="Picture 3"/>
             <wp:cNvGraphicFramePr>
               <a:graphicFrameLocks noChangeAspect="1"/>
@@ -160,7 +160,7 @@
                   <pic:spPr>
                     <a:xfrm>
                       <a:off x="0" y="0"/>
-                      <a:ext cx="5429250" cy="570999"/>
+                      <a:ext cx="5429250" cy="594791"/>
                     </a:xfrm>
                     <a:prstGeom prst="rect"/>
                   </pic:spPr>

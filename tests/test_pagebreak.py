@@ -348,3 +348,18 @@ Portrait again
     assert pages[1].width > pages[1].height
     assert pages[2].width > pages[2].height
     assert pages[3].width < pages[3].height
+
+
+def test_heading_is_kept_with_the_first_part_of_a_split_diagram_only():
+    # Both parts of a split diagram together are taller than a page; grouping them under the
+    # heading made the group too big to fit anywhere and left a blank page in front of it.
+    html = (
+        "<h2>Flow</h2>\n"
+        '<div class="mermaid-diagram"><svg>one</svg></div>\n'
+        '<div class="mermaid-diagram"><svg>two</svg></div>\n'
+    )
+    from md_doc.builders.pdf import _keep_heading_with_next
+
+    result = _keep_heading_with_next(html)
+    keep = result.split('<div class="keep-with-next">')[1].split("</div>\n")[0]
+    assert "one" in keep and "two" not in keep

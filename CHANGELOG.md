@@ -16,6 +16,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can be undone from their toasts. The editor state database moves to schema 2 (trash items gain
   a `kind`); an older md-doc refuses to open it once a newer one has upgraded it.
 
+- Mermaid flowcharts: fans of three or more lines leaving or entering one node share one trunk (drawn like any
+  other line) that branches later; the trunk lines up with a branch so merges don't hook, and unrelated lines
+  sharing a channel stay 14px apart (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
+- Mermaid flowcharts: edges meet node sides straight when both ends have room, a loop-back with no open side
+  leaves upward, and a label repeated on several edges into one target is shown once.
+- **`bpmn` diagrams.** A new diagram type that draws BPMN 2.0 (ISO/IEC 19510): typed events, tasks, gateways,
+  data objects, pools and lanes, sequence/message/association flows, and a check that logs each departure from
+  the standard.
 - **Editor state moves out of workspaces into a per-user SQLite database.** The browser editor's
   revision history, trash, hidden shared-content matches and UI preferences now live in
   `editor-state.sqlite3` in the user data folder (WAL mode; revisions stored once, compressed,
@@ -26,7 +34,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `.editor-ignored-matches.json` are imported and verified the first time the editor opens a workspace, and the verified,
   unchanged originals are then cleaned up automatically (the CLI `migrate` still needs
   `--delete-old`); for one release anything left is still read as a fallback.
-
 - **Plugin architecture, phase 1** (#101). A versioned plugin API, `md_doc.api`
   (`API_VERSION = 1`): rendering to HTML, theme and diagram colours, text measurement, asset
   resolution, config access and lint. A registry, `md_doc.plugins`, finds plugins through the
@@ -182,6 +189,92 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
+  and the version that fills the slide better is used.
+
+- Mermaid flowcharts: a long edge label with no clear spot beside its line wraps onto two lines
+  instead of sitting on a neighbouring line.
+
+- Mermaid flowcharts: a drifting one-to-one chain snaps onto one line as a whole, pushing row neighbours (and lane markers) aside only as far as needed.
+
+- Mermaid flowcharts: lane markers beside a row can give way when a node needs to straighten its link, and the room check no longer fails on a float rounding at exactly-tight spacing.
+
+- Mermaid flowcharts: a short first run followed by a small sidestep (a loop leaving the top of a node) is straightened too.
+
+- Mermaid flowcharts: the alignment pass can also move a node while its row neighbours give way only as far as they must, so a tight row no longer blocks a straightening move.
+
+- Mermaid flowcharts: a line running down a lane just beside its node leaves close to the middle of the node side, so it no longer hairpins back from a far slot.
+
+- PDF: a heading directly followed by another heading (`##` then `###`) now travels with it and the content below, so the upper one is no longer stranded at the foot of a page.
+
+- Mermaid quadrant charts: long quadrant and axis names wrap instead of overlapping, and crowded point labels move out with a leader line instead of printing over each other.
+
+- Mermaid flowcharts: plain `---` links between members of one group pull the members into a column, so a stack of channels no longer staircases.
+
+- Mermaid flowcharts: tidying a route never slides a line into a node (a Web→BFF line ran through the iOS box in the layered example).
+
+- Mermaid charts: a title wider than the chart widens the canvas instead of being clipped.
+
+- Mermaid flowcharts: a decision only leaves by its corner when every branch toward that side can; otherwise the branches fan from the bottom in nested channels, so they never cross each other. Wide edge labels also try spots further off their line.
+
+- Mermaid flowcharts: a group frame too narrow to hold its title beside a line widens (and its parents with it) instead of hiding the line behind a title pill.
+
+- Mermaid flowcharts: a straight chain is straightened as one unit (no more small drifts down a long chain); `A(((label)))` double circles are supported; boxes with several labelled parallel edges grow so each label has its own line.
+
+- Mermaid flowcharts: circle/stadium nodes given a light `classDef`/`style` fill no longer keep the white terminal label colour (unreadable); the label now contrasts with the custom fill. Near-parallel edge runs are pushed apart.
+- Mermaid flowcharts: a line may cross another group's frame at a cost instead of being forced round the whole diagram (Curated zone → Consumption no longer wraps the right-hand side); decisions' branches leave by the diamond's corners and middle, and arrive in their own slots.
+- Mermaid flowcharts: the branch whose target sits straight across a node leaves its middle (a decision's "Yes" drops dead straight, the others fan either side); a long edge's lane no longer steps a few pixels from rank to rank; small sidesteps and stray jogs in routes are straightened; group titles that no line can avoid sit on a pill.
+- Mermaid flowcharts: loop-back edges leave one side of a node and enter the other side up the margin; lane nodes of long/back edges no longer pull real nodes out of line, so a simple chain with a loop stays in one column; the router passes through narrow gaps between nodes and is about twice as fast on dense charts.
+- Mermaid flowcharts: edges sharing a node side get evenly spaced slots (centre-out comb); fan-ins and fan-outs run in nested channels so they never cross; group titles move clear of lines; pixel-sized jogs are snapped flat; group layouts are relaxed and hill-climbed so nodes line up with their neighbours.
+
+- Mermaid flowcharts with subgraphs get a final polish: groups and their members are slid and swapped, keeping a change only when an estimate of the drawn lines improves (crossings first, then lines through unrelated nodes, bends, length). Rows of different lengths line up with the nodes they connect to and most lines run straight.
+
+- Mermaid flowcharts with subgraphs: a group whose members have no order of their own slides along its row so each member sits directly under (or over) the node it connects to — a row of four under a row of five leaves gaps where needed, and the lines between them run straight.
+
+- Mermaid flowcharts: an edge that is alone at both ends meets each node at the point where the two overlap, so it runs dead straight instead of jogging; detours prefer the middle of a side (or that straight-through point) and use a flank only when it avoids a clash.
+
+- Mermaid flowcharts with subgraphs: a detoured edge can meet a node at either flank of a side as well as its middle, so several edges into one node each arrive on their own line instead of sharing one corridor and wrapping round the node.
+
+- Mermaid flowcharts with subgraphs: group members are arranged jointly to minimise crossings (every order is tried for groups of up to six), free nodes line up with the middle of their neighbours so runs are straight instead of dog-legged, and detours are rerouted once all lines are known, keeping the path with fewer crossings, then fewer bends. Crossing another line now costs far more than a longer, cleaner path.
+
+- Mermaid flowcharts with subgraphs: members of a group are ordered by where their neighbours in earlier groups sit, so lines between groups stop crossing over (e.g. two sources feeding two targets in the opposite order).
+
+- Mermaid flowcharts: edges that detour around subgraph frames no longer leave or enter a node by its side (or the far face) when a top/bottom exit is available, and a group's title no longer blocks the way into its first node.
+
+- Mermaid flowcharts with subgraphs build several times faster (the detour router now searches toward its goal and caches obstacle checks); a dense 40-node diagram dropped from ~18s to ~3s.
+
+- Mermaid flowcharts: edges leave diamonds, circles and hexagons across a wider stretch of the outline, and nodes are placed by merging crowded neighbours into one block centred on what they want — a parent now sits over its branches instead of being pushed to one side.
+
+- Mermaid flowcharts: an edge from a node to itself (`B -->|retry| B`) is now drawn as a small loop beside the node, with its label; it used to vanish.
+- **Tall sequence, Gantt, timeline and other diagrams are no longer cut off.** A diagram that cannot be
+  split between ranks is scaled to fit one page when that keeps it readable (down to 55%), in the PDF
+  and in the pictures embedded in Word and PowerPoint. A sequence diagram too tall even for that is cut
+  between messages — never inside an `alt`/`loop` block or while a lifeline is activated — with every
+  participant repeated on each part and `autonumber` carrying on. Only a diagram that can be neither
+  split nor shrunk readably (a very tall class diagram) is still warned about.
+- **Split Mermaid diagrams no longer leave a blank page.** A diagram too tall for one page is cut
+  into parts sized to leave room for the heading and margins beside them (not a full page each), the
+  cuts are balanced so the last part is not a sliver, and a heading is kept with the first part only —
+  grouping every part under the heading made a block too big for any page, which jumped ahead and left
+  an empty page behind.
+- **Mermaid hexagon nodes survive templating.** `id{{label}}` was read as a Jinja expression, so
+  `MQ{{Message queue}}` aborted the build with a syntax error and `h{{Hex}}` drew as a plain box. Inside
+  `mermaid` fences a `{{ … }}` written straight after a node id is now the hexagon shape; a standalone
+  `{{ variable }}` is still a variable, in both the build and `md-doc lint`.
+- **Mermaid subgraphs no longer swallow strangers.** Every diagram with a `subgraph` is now laid
+  out block by block (each group arranged on its own, then the groups arranged as units), not just
+  those with a group `direction` or an edge to a group. Frames can no longer overlap, hold nodes
+  that are not theirs or leave their own members outside. Edges that run along the same corridor
+  are fanned a few pixels apart, and a gap between ranks widens with the number of edges crossing
+  it so each gets a lane.
+- **Mermaid flowchart edges and labels.** Edges meeting a decision diamond, circle, hexagon or
+  other non-rectangular node now each get their own entry point on its outline instead of all
+  converging on one vertex; staggered lanes are spaced further apart (8px, shrinking to fit);
+  a node with many edges grows along that side so every edge gets its own lane; and every edge
+  label is placed by scoring spots on and beside its own line against all nodes, all other lines
+  and all other labels, so a label no longer sits on a neighbour's trunk or runs off the edge of
+  the drawing.
+
 - **The default document date is when the content last changed, not today.** Without a `date`,
   PDF and Word (cover, running date, PDF metadata) now use the latest change across the
   document's body, the templates it includes and the config keys it reads: an uncommitted
