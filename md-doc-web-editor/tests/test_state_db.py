@@ -69,6 +69,32 @@ def test_ui_state_api_round_trip(project):
         assert client.get("/api/ui-state").json()["values"] == {}
 
 
+def test_ui_state_keeps_the_newest_write_from_each_browser(project):
+    """A browser's writes can arrive out of order; an older one must not win (#134)."""
+    with TestClient(create_app(project)) as client:
+
+        def put(values, who, seq):
+            body = {"values": values, "client": who, "seq": seq}
+            return client.put("/api/ui-state", json=body).json()
+
+        assert put({"layout": "reset", "delay": 1}, "a", 20) == {"ok": True, "stale": []}
+        # Sent earlier, landed later: its layout is stale, its new key still applies.
+        assert put({"layout": "stacked", "theme": "dark"}, "a", 10)["stale"] == ["layout"]
+        # The same write again (a resend from the journal) is accepted.
+        assert put({"layout": "reset"}, "a", 20)["stale"] == []
+        # Another browser's write is ordered by arrival, as before.
+        assert put({"layout": "other"}, "b", 5)["stale"] == []
+        # Writes without a client keep the old last-write-wins behaviour.
+        assert client.put("/api/ui-state", json={"values": {"delay": 2}}).json()["stale"] == []
+        assert client.get("/api/ui-state").json() == {
+            "values": {"layout": "other", "delay": 2, "theme": "dark"}
+        }
+        # The browser learns which of its writes landed, to clear its journal.
+        state = client.get("/api/ui-state", params={"client": "a"}).json()
+        assert state["seqs"] == {"layout": 20, "delay": 20, "theme": 10}
+        assert client.get("/api/ui-state", params={"client": "new"}).json()["seqs"] == {}
+
+
 def test_history_api_follows_renames_and_rejects_bad_hashes(project):
     with TestClient(create_app(project / "docs")) as client:
         save(client, "a.md", "# a\n\nv2\n")

@@ -211,6 +211,14 @@ def trash(workspace: Path, source: Path) -> str:
 
 class UiStateRequest(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
+    # Who sent the write and when, in that browser's own increasing order (#134). A
+    # browser's writes can arrive out of order; the server keeps the newest per key.
+    client: str = Field(default="", max_length=100)
+    seq: int = 0
+
+
+# The most clients whose write sequences are remembered (oldest forgotten first).
+_UI_CLIENTS = 200
 
 
 def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path]) -> None:
@@ -230,9 +238,19 @@ def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path
 
     # ── UI state: the seam for client-side loadUiState / saveUiState ─────────
 
+    # client -> key -> the newest sequence applied (or superseded) for that key. Kept in
+    # memory: it only has to order writes that are in flight at the same time.
+    ui_seqs: dict[str, dict[str, int]] = {}
+    ui_lock = threading.Lock()
+
     @app.get("/api/ui-state")
-    def get_ui_state():
-        return {"values": get_db().ui_state(workspace)}
+    def get_ui_state(client: str = ""):
+        with ui_lock:
+            values = get_db().ui_state(workspace)
+            if not client:
+                return {"values": values}
+            # Lets the browser tell which of its journaled writes have landed.
+            return {"values": values, "seqs": dict(ui_seqs.get(client, {}))}
 
     @app.put("/api/ui-state")
     def put_ui_state(req: UiStateRequest):
@@ -242,8 +260,19 @@ def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path
 
         if len(json.dumps(req.values)) > 2 * 1024 * 1024:
             raise HTTPException(413, "UI state is too large")
-        get_db().set_ui_state(workspace, req.values)
-        return {"ok": True}
+        with ui_lock:
+            values = req.values
+            if req.client:
+                seen = ui_seqs.pop(req.client, {})
+                ui_seqs[req.client] = seen
+                while len(ui_seqs) > _UI_CLIENTS:
+                    ui_seqs.pop(next(iter(ui_seqs)))
+                # A write that arrives after a newer one from the same browser is stale.
+                values = {k: v for k, v in values.items() if req.seq >= seen.get(k, req.seq)}
+                for k in values:
+                    seen[k] = req.seq
+            get_db().set_ui_state(workspace, values)
+        return {"ok": True, "stale": sorted(set(req.values) - set(values))}
 
     # ── History ─────────────────────────────────────────────────────────────
 

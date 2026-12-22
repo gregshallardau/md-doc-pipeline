@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const net = require("node:net");
+const http = require("node:http");
 const { spawn, spawnSync } = require("node:child_process");
 const root = path.resolve(__dirname, "../..");
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1444,6 +1445,101 @@ async function sashAt(page, orientation, position, across) {
       !(await page.locator("#workbench").evaluate((n) => n.classList.contains("layout-horizontal"))),
       "The reset layout is what reloads",
     );
+    // A layout change made just before a reload must survive however its writes are
+    // delivered (#134). A proxy holds chosen PUT /api/ui-state requests, so the reloaded
+    // page's read overtakes the unload write, or an older write lands after the newer one.
+    // (Playwright request interception would cancel the keepalive write instead.)
+    {
+      let hold = () => 0,
+        held = 0;
+      const writes = [];
+      const proxy = http.createServer((req, res) => {
+        const chunks = [];
+        req.on("data", (chunk) => chunks.push(chunk));
+        req.on("end", async () => {
+          const body = Buffer.concat(chunks);
+          let wait = 0;
+          if (req.method === "PUT" && req.url.startsWith("/api/ui-state")) {
+            const values = JSON.parse(body).values;
+            if ("layout" in values) writes.push(values.layout);
+            wait = hold(values);
+          }
+          if (wait) {
+            held++;
+            await delay(wait);
+          }
+          const upstream = http.request(
+            { host: "127.0.0.1", port, method: req.method, path: req.url, headers: req.headers },
+            (response) => {
+              res.writeHead(response.statusCode, response.headers);
+              response.pipe(res);
+              response.on("end", () => wait && held--);
+            },
+          );
+          upstream.on("error", () => res.destroy());
+          upstream.end(body);
+        });
+      });
+      await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+      const racing = await browser.newContext({
+        viewport: { width: 1480, height: 980 },
+        serviceWorkers: "block",
+      });
+      try {
+        const race = await racing.newPage();
+        race.on("pageerror", (error) => errors.push(error.stack || error.message));
+        const url = new URL(page.url());
+        await race.goto(`http://127.0.0.1:${proxy.address().port}${url.pathname}${url.search}`);
+        await race.locator('[data-path="doc.md"]').waitFor();
+        const stacked = () =>
+          race.locator("#workbench").evaluate((n) => n.classList.contains("layout-horizontal"));
+        const choose = async (label) => {
+          await race.getByRole("button", { name: "Change layout", exact: true }).click();
+          await race.getByRole("button", { name: label, exact: false }).click();
+          await race.waitForFunction(
+            (on) => document.querySelector("#workbench").classList.contains("layout-horizontal") === on,
+            label === "Stacked",
+          );
+        };
+        // Wait until the page has sent everything it was going to and every write landed.
+        const quiet = async () => {
+          for (let i = 0, count = -1; i < 20 && (count !== writes.length || held); i++) {
+            count = writes.length;
+            await delay(1000);
+          }
+        };
+        const reload = async () => {
+          await race.reload();
+          await race.locator('[data-path="doc.md"]').waitFor();
+          return !(await stacked());
+        };
+        await quiet();
+        await choose("Stacked");
+        await quiet();
+        // 1. Every write from here is held: the reloaded page reads before the reset lands.
+        hold = () => 1000;
+        await choose("Reset layout");
+        check(await reload(), "A reset layout reloads although its write has not landed yet");
+        await quiet();
+        hold = () => 0;
+        check(await reload(), "The layout read before the unload write landed is not saved back");
+        await quiet();
+        // 2. The Stacked write is held in flight; the reset sent on unload overtakes it.
+        const before = writes.length;
+        hold = () => (writes.length === before + 1 ? 1500 : 0);
+        await choose("Stacked");
+        for (let i = 0; i < 40 && !held; i++) await delay(50);
+        check(held === 1, "The Stacked layout write is held in flight");
+        await choose("Reset layout");
+        check(await reload(), "The reset layout reloads while an older write is in flight");
+        await quiet();
+        hold = () => 0;
+        check(await reload(), "An older layout write that lands late does not win");
+      } finally {
+        await racing.close();
+        proxy.close();
+      }
+    }
     // A layout an older editor kept in localStorage moves to the database on first read.
     // Leave the editor for a same-origin page first, so it cannot save the layout again.
     const editorUrl = page.url();

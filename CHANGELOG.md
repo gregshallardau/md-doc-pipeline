@@ -209,6 +209,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- Editor: a layout or preference changed just before a reload or close is what the next load
+  shows (#134). The reloaded page's read could overtake the write sent on unload, and that write
+  could overtake an older one still in flight, so the old layout came back. Unconfirmed UI-state
+  writes are now journaled in local storage, laid over the server's values and resent on the next
+  load, and each write carries a per-browser sequence number so the server drops one that arrives
+  after a newer write.
 - PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
   and the version that fills the slide better is used.
 

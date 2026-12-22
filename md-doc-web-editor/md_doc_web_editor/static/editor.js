@@ -127,8 +127,9 @@
   let monacoReady;
   // Separate journals prevent another editor tab from erasing recovery text.
   // Keep the last edited text even after Save, Discard or Use disk version.
-  const recoveryJournalName = "recovery:" +
-    (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const randomId = () =>
+    globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const recoveryJournalName = "recovery:" + randomId();
   const recoveryJournal = {};
   const current = () => state.buffers.get(state.active);
   const dirty = (buffer) => buffer.content !== buffer.saved;
@@ -143,14 +144,77 @@
   // loadUiState/saveUiState keep localStorage's synchronous shape: values are
   // preloaded once (preloadUiState) and writes are batched. Unsaved drafts and
   // recovery journals stay in this browser's localStorage.
-  const uiState = { values: null, pending: {}, sending: false, timer: null, unloading: false };
+  const uiState = {
+    values: null,
+    pending: {},
+    pendingSeq: 0,
+    sending: false,
+    timer: null,
+    unloading: false,
+  };
   const browserOnly = (name) => name === "drafts" || name.startsWith("recovery:");
-  async function preloadUiState() {
+  // A change made just before a reload or close must be what the next load shows (#134).
+  // The last write goes out as the page unloads, so the next page's read can overtake it,
+  // and it can overtake a write still in flight. Every write therefore carries this
+  // browser's id and an increasing sequence number (the server ignores a write older than
+  // one it already applied), and each value stays in a localStorage journal until the
+  // server confirms it. The next load lays unconfirmed values over the server's and sends
+  // them again.
+  const uiClient = (() => {
     try {
-      uiState.values = (await api("/api/ui-state")).values || {};
+      let id = localStorage.getItem("md-doc-studio:client");
+      if (!id) localStorage.setItem("md-doc-studio:client", (id = randomId()));
+      return id;
+    } catch {
+      return randomId();
+    }
+  })();
+  function nextUiSeq() {
+    // Above every number this browser used before, in any tab, even if the clock steps back.
+    let last = 0;
+    try {
+      last = Number(localStorage.getItem("md-doc-studio:ui-seq")) || 0;
+    } catch {}
+    const seq = Math.max(Date.now(), last + 1, uiState.pendingSeq + 1);
+    try {
+      localStorage.setItem("md-doc-studio:ui-seq", String(seq));
+    } catch {}
+    return seq;
+  }
+  function readUiJournal() {
+    try {
+      return JSON.parse(localStorage.getItem(key("ui-journal"))) || {};
+    } catch {
+      return {};
+    }
+  }
+  function writeUiJournal(journal) {
+    try {
+      if (Object.keys(journal).length)
+        localStorage.setItem(key("ui-journal"), JSON.stringify(journal));
+      else localStorage.removeItem(key("ui-journal"));
+    } catch {}
+  }
+  async function preloadUiState() {
+    let seqs;
+    try {
+      const loaded = await api("/api/ui-state?client=" + encodeURIComponent(uiClient));
+      uiState.values = loaded.values || {};
+      seqs = loaded.seqs || {};
     } catch {
       uiState.values = null; // the server is unavailable: keep using localStorage
+      return;
     }
+    const journal = readUiJournal();
+    for (const [name, entry] of Object.entries(journal)) {
+      if ((seqs[name] ?? -1) >= entry.seq) delete journal[name];
+      else uiState.values[name] = uiState.pending[name] = entry.value;
+    }
+    if (!Object.keys(uiState.pending).length) return writeUiJournal(journal);
+    uiState.pendingSeq = nextUiSeq();
+    for (const name of Object.keys(uiState.pending)) journal[name].seq = uiState.pendingSeq;
+    writeUiJournal(journal);
+    flushUiState();
   }
   // Where this browser kept a value before UI state moved to the server. The dockable
   // panels (#91) first stored their layout under "md-doc-studio:ui:layout:<workspace path>".
@@ -178,6 +242,10 @@
     if (JSON.stringify(uiState.values[name]) === JSON.stringify(value)) return;
     uiState.values[name] = value;
     uiState.pending[name] = value;
+    uiState.pendingSeq = nextUiSeq();
+    const journal = readUiJournal();
+    journal[name] = { value, seq: uiState.pendingSeq };
+    writeUiJournal(journal);
     clearTimeout(uiState.timer);
     // A write made while the page unloads goes out at once; a timer would never fire.
     if (uiState.unloading) flushUiState(true);
@@ -186,15 +254,17 @@
   function flushUiState(unloading = false) {
     clearTimeout(uiState.timer);
     uiState.timer = null;
-    // One write at a time, so an older value cannot land after a newer one.
+    // One write at a time while the page lives. The unload write cannot wait: the server
+    // orders it by its sequence number instead.
     if (uiState.sending && !unloading) {
       uiState.timer = setTimeout(flushUiState, 100);
       return;
     }
     const values = uiState.pending;
+    const seq = uiState.pendingSeq;
     uiState.pending = {};
     if (!Object.keys(values).length) return;
-    const body = JSON.stringify({ values });
+    const body = JSON.stringify({ values, client: uiClient, seq });
     uiState.sending = true;
     fetch(workspaceUrl("/api/ui-state"), {
       method: "PUT",
@@ -203,8 +273,17 @@
       headers: { "Content-Type": "application/json", "X-Editor-Token": state.session || "" },
       body,
     })
+      .then(() => {
+        // The server answered (even with an error, which a retry would repeat): drop these
+        // values from the journal unless they have been changed again since.
+        const journal = readUiJournal();
+        for (const name of Object.keys(values))
+          if (journal[name] && journal[name].seq <= seq) delete journal[name];
+        writeUiJournal(journal);
+      })
+      // Not sent: the journal keeps the values and the next load sends them again.
       .catch(() => {
-        // Navigation cancels a large (non-keepalive) write; nothing more can be done then.
+        // Navigation cancels a large (non-keepalive) write; the journal covers that.
         if (uiState.unloading) return;
         for (const [name, value] of Object.entries(values)) writeLocal(name, value);
       })
