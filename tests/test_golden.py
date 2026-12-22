@@ -29,6 +29,7 @@ depends on the fonts installed on the machine. See docs/handbook.md#word-and-pdf
 from __future__ import annotations
 
 import difflib
+import importlib.util
 import io
 import json
 import logging
@@ -79,6 +80,16 @@ OUTPUTS = [
 ]
 #: Outputs that need an optional extra; skipped (not failed) when it is missing.
 NEEDS_CHARTS = {"charts.pdf", "charts.docx"}
+#: Outputs that need the mermaid plugin (plugins/mermaid); skipped in a core-only install.
+NEEDS_MERMAID = {"diagrams.pdf", "diagrams.docx"}
+MERMAID = importlib.util.find_spec("md_doc_mermaid") is not None
+
+
+def _available(name: str) -> bool:
+    if name in NEEDS_CHARTS and not charts.available():
+        return False
+    return MERMAID or name not in NEEDS_MERMAID
+
 
 # Tolerances. Text, fonts, colours and page count must match exactly; positions are
 # rounded to 0.5pt and may move by up to POSITION_TOLERANCE (a fraction of a line) so
@@ -117,13 +128,13 @@ def _clear_font_caches() -> None:
     Cleared around the golden build so it neither reuses answers from the machine's fonts
     nor leaves its pinned answers behind for later tests.
     """
-    from md_doc import docx_theme, mermaid, table_layout
+    from md_doc import diagram_theme, docx_theme, table_layout
 
     docx_theme._resolve_font_stack.cache_clear()
     table_layout._layout.cache_clear()
     table_layout._code_pitch.cache_clear()
     table_layout._row_heights.cache_clear()
-    mermaid._FONT_FILE_CACHE.clear()
+    diagram_theme._FONT_FILE_CACHE.clear()
 
 
 def _pinned_fonts(font_dir: Path, root: Path) -> Path:
@@ -181,6 +192,8 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
         shutil.copy(font_dirs[-1] / f"LiberationSans-{face}.ttf", src / "fonts")
     if not charts.available():
         (src / "charts.md").unlink()
+    if not MERMAID:
+        (src / "diagrams.md").unlink()
 
     logger = logging.getLogger("md_doc")
     saved = logger.level, list(logger.handlers), logger.propagate
@@ -575,6 +588,8 @@ def _write_approved(directory: Path, files: dict[str, bytes]) -> None:
 def _output(built: Path, name: str) -> Path:
     if name in NEEDS_CHARTS and not charts.available():
         pytest.skip("Vega-Lite charts need the charts extra (vl-convert-python)")
+    if name in NEEDS_MERMAID and not MERMAID:
+        pytest.skip("Mermaid diagrams need the mermaid plugin (uv sync --group mermaid)")
     path = built / name
     assert path.is_file(), f"{name} was not built"
     return path
@@ -590,7 +605,7 @@ def test_outputs_match_the_manifest(built: Path) -> None:
         for p in built.rglob("*")
         if p.is_file() and not p.name.startswith(".")
     )
-    expected = sorted(n for n in OUTPUTS if charts.available() or n not in NEEDS_CHARTS)
+    expected = sorted(n for n in OUTPUTS if _available(n))
     assert produced == expected
     approved = {
         p.parent.relative_to(APPROVED).as_posix().removesuffix(".golden")

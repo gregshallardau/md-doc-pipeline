@@ -1,6 +1,6 @@
 """BPMN 2.0 (ISO/IEC 19510) diagrams."""
 
-from md_doc import mermaid as m
+from md_doc_mermaid import render as m
 
 _GOOD = """bpmn LR
   pool A

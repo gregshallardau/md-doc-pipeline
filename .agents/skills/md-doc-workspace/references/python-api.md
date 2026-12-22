@@ -69,8 +69,10 @@ except SyncError as exc:
 
 ### Render a Mermaid diagram to SVG
 
+The renderer is the `mermaid` plugin's `md_doc_mermaid.render` module (installed by `uv sync`):
+
 ```python
-from md_doc.mermaid import render_to_svg, render_to_svgs
+from md_doc_mermaid.render import render_to_svg, render_to_svgs
 
 svg = render_to_svg("flowchart LR\n  A --> B")
 
@@ -78,6 +80,12 @@ svg = render_to_svg("flowchart LR\n  A --> B")
 # page_px and column_px are the text area's height and width in CSS pixels.
 parts = render_to_svgs(source, {"page_px": "945", "column_px": "640"})
 ```
+
+`from md_doc.mermaid import ...` still works for one minor release and emits a
+`DeprecationWarning`. The theme and text-measurement names (`diagram_theme`,
+`extract_theme_from_css`, `register_fonts`, ...) resolve from core even without the plugin;
+use `md_doc.api` for them. The renderer names raise `ImportError` naming
+`uv sync --group mermaid` when the plugin is not installed.
 
 <a id="python-api-the-plugin-api"></a>
 

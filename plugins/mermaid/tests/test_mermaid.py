@@ -6,7 +6,21 @@ import re
 
 import pytest
 
-from md_doc import mermaid as m
+from md_doc import api
+
+from md_doc_mermaid import render as m
+
+
+def _match(pattern: str, text: str) -> re.Match[str]:
+    found = re.search(pattern, text)
+    assert found, pattern
+    return found
+
+
+def _point(text: str) -> tuple[float, float]:
+    x, y = text.split(",")
+    return float(x), float(y)
+
 
 _SAMPLES = {
     "flowchart": "flowchart LR\n  A --> B\n  B --> C",
@@ -193,21 +207,8 @@ def test_sequence_arrows_do_not_become_participant_names():
 
 def test_gauge_wrapper_rasterizes_for_word():
     pytest.importorskip("cairosvg")
-    from md_doc.builders._assets import _svg_to_png
-
-    result = _svg_to_png(m.render_to_svg("gauge\nvalue 42\nmax 100"))
+    result = api.svg_to_png(m.render_to_svg("gauge\nvalue 42\nmax 100"))
     assert result is not None and result[0].startswith(b"\x89PNG")
-
-
-def test_office_diagram_uses_natural_size_like_pdf():
-    from md_doc.builders._assets import _render_mermaid_to_images
-
-    for src in ("flowchart LR\n A --&gt; B", "gauge\n value 42"):
-        html, images = _render_mermaid_to_images(
-            f'<pre><code class="language-mermaid">{src}</code></pre>', None
-        )
-        natural = m.svg_natural_width(m.render_to_svg(src.replace("&gt;", ">")))
-        assert images and f'width="{int(natural)}"' in html
 
 
 def test_pdf_wrapper_keeps_natural_size_and_shrinks_to_fit():
@@ -653,32 +654,10 @@ def test_wide_left_to_right_charts_fit_the_column():
     assert (m.svg_natural_width(off) or 0) > 628  # authors can keep the original layout
 
 
-def test_text_is_measured_with_the_real_font():
-    m._ACTIVE_FONT.set("DejaVu Sans")
-    path = m._font_file("DejaVu Sans", 400)
-    if path is None:
-        pytest.skip("fontconfig/DejaVu not available")
-    real = m._text_w("Reject and notify customer")
-    m._ACTIVE_FONT.set("Liberation Sans, Arial")
-    narrower = m._text_w("Reject and notify customer")
-    assert real > narrower  # DejaVu is wider; boxes are sized from the face actually used
-
-
-def test_registered_fonts_are_used_for_measurement(tmp_path):
-    ziamath = pytest.importorskip("ziamath")
-    from pathlib import Path
-
-    font = Path(ziamath.__file__).parent / "fonts" / "STIXTwoMath-Regular.ttf"
-    if not font.is_file():
-        pytest.skip("test font missing")
-    m.register_fonts([("Diagram Test Face", font, "400")])
-    assert m._font_file("Diagram Test Face, sans-serif", 400) == font
-
-
 def test_dark_mode_from_init_and_from_a_dark_theme():
     dark = m.render_to_svg("%%{init: {'theme':'dark'}}%%\npie\n \"A\" : 1\n \"B\" : 2")
-    assert 'data-surface="#0d1117"' in dark and m._CATEGORICAL_DARK[0] in dark
-    theme = m.extract_theme_from_css("body { background: #111418; color: #e6e6e6; }")
+    assert 'data-surface="#0d1117"' in dark and api.CATEGORICAL_DARK[0] in dark
+    theme = api.extract_theme_from_css("body { background: #111418; color: #e6e6e6; }")
     assert theme["mode"] == "dark" and theme["surface"] == "#111418"
     flow = m.render_to_svg("flowchart TD\n A[One] --> B[Two]", theme)
     assert 'data-surface="#111418"' in flow and "#e6e6e6" in flow
@@ -687,9 +666,7 @@ def test_dark_mode_from_init_and_from_a_dark_theme():
 
 
 def test_dark_diagrams_rasterise_on_their_surface():
-    from md_doc.builders._assets import _svg_to_png
-
-    png = _svg_to_png(m.render_to_svg("%%{init: {'theme':'dark'}}%%\nflowchart LR\n A --> B"))
+    png = api.svg_to_png(m.render_to_svg("%%{init: {'theme':'dark'}}%%\nflowchart LR\n A --> B"))
     if png is None:
         pytest.skip("cairosvg not installed")
     from io import BytesIO
@@ -886,27 +863,6 @@ def test_zenuml_translates_to_a_sequence():
 def test_every_new_type_renders(source):
     svg = m.render_to_svg(source)
     assert svg.startswith("<svg") and m.svg_natural_width(svg)
-
-
-def test_fonts_registered_after_a_raster_still_apply():
-    ziamath = pytest.importorskip("ziamath")
-    from pathlib import Path
-
-    from md_doc.builders._assets import _svg_to_png
-
-    font = Path(ziamath.__file__).parent / "fonts" / "STIXTwoMath-Regular.ttf"
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 300 40">'
-        '<text x="4" y="28" font-family="Late Face Test" font-size="22">Late</text></svg>'
-    )
-    before = _svg_to_png(svg)
-    if before is None or not font.is_file():
-        pytest.skip("cairosvg or test font missing")
-    generation = m.font_generation()
-    copy = Path(str(font))  # a path not yet registered under this family
-    m._FC_ADDED.discard(copy)
-    m.register_fonts([("Late Face Test", copy, "400")])
-    assert m.font_generation() > generation
 
 
 @pytest.mark.parametrize(
@@ -1236,13 +1192,14 @@ def test_subgraph_frames_never_overlap(seed: int):
     m.render_svg(fc)
     by_id = {sg.id: sg for sg in fc.subgraphs}
     parent = {c: sg.id for sg in fc.subgraphs for c in sg.children}
-    for a in fc.subgraphs:
-        for b in fc.subgraphs:
-            if a.id < b.id and parent.get(a.id) == parent.get(b.id):
-                assert not _overlap(a, b), (a.id, b.id, "\n".join(lines))
+    for sa in fc.subgraphs:
+        for sb in fc.subgraphs:
+            if sa.id < sb.id and parent.get(sa.id) == parent.get(sb.id):
+                assert not _overlap(sa, sb), (sa.id, sb.id, "\n".join(lines))
     for child, up in parent.items():
-        c, p = by_id[child], by_id[up]
-        assert p.x <= c.x and c.x + c.w <= p.x + p.w and p.y <= c.y and c.y + c.h <= p.y + p.h
+        inner, outer = by_id[child], by_id[up]
+        assert outer.x <= inner.x and inner.x + inner.w <= outer.x + outer.w
+        assert outer.y <= inner.y and inner.y + inner.h <= outer.y + outer.h
 
 
 # ---------------------------------------------------------------------------
@@ -1454,8 +1411,8 @@ def _part_windows(parts: list[str]) -> list[tuple[float, float]]:
     """(top, bottom) of each part, in layout coordinates."""
     out = []
     for svg in parts:
-        top = float(re.search(r'translate\([-\d.]+,(-?[\d.]+)\)">', svg).group(1))
-        height = float(re.search(r'viewBox="0 0 [\d.]+ ([\d.]+)"', svg).group(1))
+        top = float(_match(r'translate\([-\d.]+,(-?[\d.]+)\)">', svg).group(1))
+        height = float(_match(r'viewBox="0 0 [\d.]+ ([\d.]+)"', svg).group(1))
         out.append((-top, -top + height))
     return out
 
@@ -1528,15 +1485,14 @@ def test_wrapped_rows_split_between_rows():
         assert sum(w[0] <= node.y and node.y + node.h <= w[1] for w in windows) == 1
 
 
-def test_pdf_html_and_word_images_get_one_block_per_part():
-    from md_doc.builders._assets import _render_mermaid_to_images
+def test_pdf_html_and_word_figures_get_one_block_per_part():
+    from md_doc_mermaid.fence import render_fence
 
     html = f'<pre><code class="language-mermaid">{_TALL}</code></pre>'
     out = m.process_html(html, _PAGE)
     assert out.count('class="mermaid-diagram"') >= 3
-    rewritten, images = _render_mermaid_to_images(html, _PAGE)
-    if images:  # cairosvg installed
-        assert len(images) >= 3 and rewritten.count("mermaid://") == len(images)
+    figures = render_fence(_TALL, api.RenderContext(fmt="docx", theme=_PAGE))
+    assert figures is not None and len(figures) >= 3 and all(f.svg for f in figures)
 
 
 def test_unsplittable_diagram_still_warns(mermaid_logs: pytest.LogCaptureFixture):
@@ -1768,7 +1724,7 @@ def test_tall_sequence_diagram_splits_between_messages():
 
 
 def _svg_h(svg: str) -> float:
-    return float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', svg).group(1))
+    return float(_match(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', svg).group(1))
 
 
 def test_sequence_autonumber_continues_across_parts():
@@ -1952,12 +1908,9 @@ def test_fan_in_runs_nest_without_crossing() -> None:
         for p in re.findall(r'<path d="([^"]+)"', svg)
         if p.startswith("M ") and not p.endswith("Z")
     ]
-    pts = [
-        [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)]
-        for p in paths
-    ]
+    pts = [[_point(c) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)] for p in paths]
     crossings = sum(
-        m._segments_cross(a0, a1, b0, b1)
+        int(m._segments_cross(a0, a1, b0, b1))
         for i, p in enumerate(pts)
         for q in pts[i + 1 :]
         for a0, a1 in zip(p, p[1:])
@@ -2092,15 +2045,14 @@ def test_split_label_balances_two_lines():
 def test_pptx_fence_tries_left_to_right_for_a_wide_slide():
     """PowerPoint pictures go through the fence dispatcher; a tall top-down flowchart is
     redrawn left-to-right when that fills the 2:1 slide frame better."""
-    from md_doc.plugins import RenderContext
-    from md_doc.plugins.builtin import _mermaid
+    from md_doc_mermaid.fence import render_fence
 
     src = "flowchart TD\n" + "\n".join(f" N{i} --> N{i + 1}" for i in range(8))
 
     def ratio(fmt: str) -> float:
-        figs = _mermaid(src, RenderContext(fmt=fmt, theme=None, config={}))
+        figs = render_fence(src, api.RenderContext(fmt=fmt, theme=None, config={}))
         assert figs and figs[0].svg
-        w, h = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', figs[0].svg).groups()
+        w, h = _match(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', figs[0].svg).groups()
         return float(w) / float(h)
 
     assert ratio("docx") < 1 < ratio("pptx")

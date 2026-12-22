@@ -1,6 +1,6 @@
 """Straight-through edge slots (projection ports)."""
 
-from md_doc import mermaid as m
+from md_doc_mermaid import render as m
 
 
 def test_meet_splits_the_offset_between_both_ends():

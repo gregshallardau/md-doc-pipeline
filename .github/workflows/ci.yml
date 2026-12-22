@@ -83,6 +83,9 @@ jobs:
           found = sorted(ep.name for ep in entry_points(group="md_doc.plugins"))
           assert not found, f"plugins installed in the core-only job: {found}"
           PY
+      # Mermaid fences stay code blocks here (tests/test_mermaid_plugin.py checks the
+      # fallback, the lint warning and the deprecated md_doc.mermaid path); tests that
+      # need a drawn diagram skip.
       - name: Test — core suite
         run: uv run --no-sync pytest tests/ --tb=short
 
@@ -93,7 +96,7 @@ jobs:
       fail-fast: false
       matrix:
         # One job per Python plugin (the workspace members in pyproject.toml).
-        plugin: [swatches]
+        plugin: [mermaid, swatches]
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7

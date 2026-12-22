@@ -183,6 +183,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `md-doc lint` reports unclosed `columns` / `grid` blocks and config files (fonts, attachments,
   ICC profiles) that cannot be found.
 
+### Changed
+- **Mermaid is now a plugin** (#101). The renderer, BPMN included, moved from `md_doc/mermaid.py`
+  to `plugins/mermaid` (`md_doc_mermaid`), registered through the `md_doc.plugins` entry point and
+  reaching the theme and text measurement only through `md_doc.api` (which gained
+  `dark_surface`, `EDGE_COLOUR`, `OTHER_COLOUR` and `CRITICAL_COLOUR`). A plain `uv sync` still
+  installs it (it is in the default `plugins` group; `uv sync --group mermaid` adds it to a custom
+  install), and diagrams render exactly as before in PDF, Word and PowerPoint. Without it (core
+  only, or the released core wheel) a `mermaid` block stays a code block, the build warns once
+  and `md-doc lint` names `uv sync --group mermaid`. `md-doc doctor` lists it as a plugin rather
+  than a built-in. Its tests run in their own CI job.
+
+### Deprecated
+- **`md_doc.mermaid`.** The old import path still works for one minor release and emits a
+  `DeprecationWarning`: theme and text-measurement names (`diagram_theme`,
+  `extract_theme_from_css`, `register_fonts`, `_text_w`, ...) resolve from core (use
+  `md_doc.api`), the renderer names (`render_to_svg`, `render_to_svgs`, `process_html`, ...)
+  from the plugin (use `md_doc_mermaid.render`), with an `ImportError` naming the install command
+  when the plugin is missing. The private `md_doc.builders._assets._render_mermaid_to_images`
+  helper is gone; builders use the fence dispatcher (`md_doc.fences`).
+
 ### Removed
 - **Built-in `::: must` / `should` / `may` callouts.** They were specific to one kind of
   document. To keep them, declare them in your `_meta.yml`:

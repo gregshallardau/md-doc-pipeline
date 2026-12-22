@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from md_doc.builders.pdf import _apply_table_col_widths
-from md_doc.mermaid import _text_w
+from md_doc.diagram_theme import _text_w
 from md_doc.table_layout import clamp_to_longest_words
 
 ROWS = [

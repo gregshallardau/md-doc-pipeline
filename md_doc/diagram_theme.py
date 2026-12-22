@@ -98,7 +98,6 @@ _DARK_SURFACE = "#0d1117"
 
 _ACTIVE_FONT: ContextVar[str] = ContextVar("mermaid_font", default="")
 _ACTIVE_SURFACE: ContextVar[str] = ContextVar("mermaid_surface", default="")
-_ACTIVE_CONFIG: ContextVar[dict] = ContextVar("mermaid_config", default={})  # noqa: B039
 _REGISTERED_FONTS: dict[str, dict[int, Path]] = {}  # family (lower) -> weight -> file
 _FONT_FILE_CACHE: dict[tuple[str, int], Path | None] = {}
 _METRICS_CACHE: dict[Path, "_FontMetrics | None"] = {}
