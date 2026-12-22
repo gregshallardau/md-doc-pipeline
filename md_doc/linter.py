@@ -29,7 +29,12 @@ from jinja2 import Environment, TemplateSyntaxError, meta
 from .config import _find_repo_root, load_config, load_merge_fields
 from .config_schema import validate_config
 from .discovery import walk_files
-from .renderer import _build_search_dirs, _MarkdownLoader, _strip_frontmatter
+from .renderer import (
+    _build_search_dirs,
+    _MarkdownLoader,
+    _strip_frontmatter,
+    protect_mermaid_hexagons,
+)
 
 _FIELD_RE = re.compile(r"\[\[(\w+)\]\]")
 _PIPE_LINE_RE = re.compile(r"^\s*\|")
@@ -596,7 +601,7 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     )
 
     try:
-        ast = env.parse(body)
+        ast = env.parse(protect_mermaid_hexagons(body))
     except TemplateSyntaxError as exc:
         issues.append(
             LintIssue(
@@ -806,7 +811,7 @@ def lint_template_file(tmpl_path: Path, repo_root: Path | None = None) -> list[L
     )
 
     try:
-        ast = env.parse(raw)
+        ast = env.parse(protect_mermaid_hexagons(raw))
     except TemplateSyntaxError as exc:
         issues.append(
             LintIssue(

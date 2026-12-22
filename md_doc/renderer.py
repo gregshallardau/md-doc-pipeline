@@ -113,6 +113,35 @@ def mark_blank_lines(text: str) -> str:
     return "\n".join(out)
 
 
+_HEXAGON_RE = re.compile(r"(?<=[\w\])\"'])\{\{([^{}\n]*)\}\}")
+
+
+def protect_mermaid_hexagons(text: str) -> str:
+    """Keep Mermaid's hexagon node ``id{{label}}`` out of Jinja's hands.
+
+    ``{{label}}`` is a Jinja expression too, so ``MQ{{Message queue}}`` aborted the
+    build with a syntax error and ``h{{Hexagon}}`` was replaced by nothing. Inside
+    ``mermaid`` fences, a ``{{ ... }}`` written straight after a node id (no space)
+    is the shape, and is rewritten to a Jinja string that prints itself. A standalone
+    ``{{ variable }}`` is still a variable.
+    """
+    out: list[str] = []
+    fence: str | None = None
+    in_mermaid = False
+    for line in text.split("\n"):
+        m = _FENCE_RE.match(line)
+        if fence is not None:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence, in_mermaid = None, False
+            elif in_mermaid and "{{" in line:
+                line = _HEXAGON_RE.sub(lambda h: "{{ '{{' }}" + h.group(1) + "{{ '}}' }}", line)
+        elif m:
+            fence = m.group(1)
+            in_mermaid = line.strip()[len(fence) :].strip().lower().startswith("mermaid")
+        out.append(line)
+    return "\n".join(out)
+
+
 _MACRO_LIBRARY_RE = re.compile(r"(?:^|[-_])macros\.md$")
 
 
@@ -363,7 +392,7 @@ def render(
 
     if mark_blanks:
         body = mark_blank_lines(body)
-    tmpl = env.from_string(body)
+    tmpl = env.from_string(protect_mermaid_hexagons(body))
     rendered_body = _separate_merged_tables(tmpl.render(**context))
     with _TRACES_LOCK:
         _TRACES[doc_path] = trace
@@ -446,5 +475,5 @@ def render_string(
         autoescape=False,
     )
     env.globals.update(context)  # imported macros see the same variables
-    tmpl = env.from_string(source)
+    tmpl = env.from_string(protect_mermaid_hexagons(source))
     return tmpl.render(**context)

@@ -92,6 +92,85 @@ def test_subgraph_edge_members_assigned():
     assert set(fc.subgraphs[0].node_ids) == {"A", "B"}
 
 
+# Subgraph membership follows Mermaid's flowDb.addSubGraph / makeUniq: when a block's
+# ``end`` is reached, every node its statements mention joins it, wherever the node first
+# appeared, unless a group that closed earlier already owns the node.
+_REVIEW = (
+    "flowchart LR\n A[Draft] --> B{Approved?}\n B -->|yes| C([Publish])\n"
+    " B -.->|no| D[(Archive)]\n subgraph Review\n B\n end"
+)
+
+
+def test_node_mentioned_before_its_subgraph_joins_it():
+    fc = m.parse(_REVIEW)
+    assert fc.subgraphs[0].node_ids == ["B"]
+
+
+def test_edge_inside_subgraph_pulls_in_both_ends():
+    fc = m.parse("flowchart LR\n A --> B\n B --> C\n subgraph G\n B --> C\n end")
+    assert fc.subgraphs[0].node_ids == ["B", "C"]
+    assert [(e.src, e.dst) for e in fc.edges] == [("A", "B"), ("B", "C"), ("B", "C")]
+
+
+def test_node_in_two_subgraphs_stays_in_the_first_to_close():
+    # Mermaid drops a node from a later group when an earlier-closed one already lists it
+    fc = m.parse("flowchart LR\n A --> B\n subgraph One\n A\n end\n subgraph Two\n A\n B\n end")
+    by_id = {sg.id: sg.node_ids for sg in fc.subgraphs}
+    assert by_id == {"One": ["A"], "Two": ["B"]}
+
+
+def test_nested_subgraph_keeps_a_node_the_outer_block_also_lists():
+    fc = m.parse(
+        "flowchart TB\n X --> Y\n subgraph Outer\n X\n subgraph Inner\n X\n Y\n end\n Z\n end"
+    )
+    by_id = {sg.id: sg for sg in fc.subgraphs}
+    assert by_id["Inner"].node_ids == ["X", "Y"]
+    assert by_id["Outer"].node_ids == ["Z"]
+    assert by_id["Outer"].children == ["Inner"]
+    m.layout(fc)
+    outer, inner = by_id["Outer"], by_id["Inner"]
+    assert outer.x <= inner.x and inner.x + inner.w <= outer.x + outer.w
+    assert outer.y <= inner.y and inner.y + inner.h <= outer.y + outer.h
+
+
+def test_genuinely_empty_subgraph_still_gets_a_frame():
+    fc = m.parse("flowchart LR\n A --> B\n subgraph Empty\n end")
+    m.layout(fc)
+    sg = fc.subgraphs[0]
+    assert sg.node_ids == [] and sg.w > 0 and sg.h > 0
+    for n in fc.nodes.values():  # drawn beside the nodes, not over them
+        assert sg.x + sg.w <= n.x or n.x + n.w <= sg.x or sg.y + sg.h <= n.y or n.y + n.h <= sg.y
+
+
+def test_subgraph_frame_encloses_a_node_mentioned_earlier_in_the_svg():
+    svg = m.render_svg(m.parse(_REVIEW))
+    frames = re.findall(
+        r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="8"[^>]*/>\s*'
+        r"<text[^>]*>Review</text>",
+        svg,
+    )
+    assert len(frames) == 1  # one frame, and it is the one titled Review
+    fx, fy, fw, fh = map(float, frames[0])
+    diamond = re.search(r'<polygon points="([^"]+)"[^>]*/>\s*<text[^>]*>Approved\?</text>', svg)
+    assert diamond
+    pts = [tuple(map(float, p.split(","))) for p in diamond.group(1).split()]
+    for x, y in pts:
+        assert fx < x < fx + fw and fy < y < fy + fh
+    # the branches leaving the decision start on its outline, not in mid-air
+    cx = sum(x for x, _ in pts) / 4
+    cy = sum(y for _, y in pts) / 4
+    hw = max(x for x, _ in pts) - cx
+    hh = max(y for _, y in pts) - cy
+    starts = [
+        (float(a), float(b))
+        for a, b in re.findall(r'<path d="M ([\d.]+),([\d.]+) ', svg)
+        if float(a) > cx
+    ]
+    assert len(starts) == 2
+    for x, y in starts:
+        assert abs(abs(x - cx) / hw + abs(y - cy) / hh - 1) < 0.02
+
+
 def test_escape_helper():
     assert m._escape("a < b & c > d") == "a &lt; b &amp; c &gt; d"
 
@@ -273,7 +352,9 @@ def test_dense_chart_ordering_reduces_crossings():
 
 
 def test_edges_leaving_one_node_use_separate_ports():
-    svg = m.render_to_svg("flowchart TD\n A --> B\n A --> C\n A --> D\n A --> E")
+    svg = m.render_to_svg(
+        "%%{ mddoc: { bundle_edges: false } }%%\nflowchart TD\n A --> B\n A --> C\n A --> D\n A --> E"
+    )
     starts = {
         line.split('d="M ')[1].split(" L")[0]
         for line in svg.splitlines()
@@ -283,7 +364,9 @@ def test_edges_leaving_one_node_use_separate_ports():
 
 
 def test_branch_turns_are_staggered():
-    svg = m.render_to_svg("flowchart TD\n A --> B\n A --> C\n A --> D\n A --> E")
+    svg = m.render_to_svg(
+        "%%{ mddoc: { bundle_edges: false } }%%\nflowchart TD\n A --> B\n A --> C\n A --> D\n A --> E"
+    )
     turns = {
         line.split(" L ")[1].split(",")[1]
         for line in svg.splitlines()
@@ -1457,7 +1540,567 @@ def test_pdf_html_and_word_images_get_one_block_per_part():
 
 
 def test_unsplittable_diagram_still_warns(mermaid_logs: pytest.LogCaptureFixture):
-    huge = "flowchart TD\n  a[" + "<br>".join(f"line {i}" for i in range(80)) + "]"
+    huge = "flowchart TD\n  a[" + "<br>".join(f"line {i}" for i in range(220)) + "]"
     parts = m.render_to_svgs(huge, _PAGE)
     assert len(parts) == 1
     assert "tall but a page holds" in mermaid_logs.text
+
+
+# ---------------------------------------------------------------------------
+# Edge routing and labels
+# ---------------------------------------------------------------------------
+
+
+def _edge_paths(svg: str) -> list[list[tuple[float, float]]]:
+    """Corner points of every edge path in the SVG (quadratic corner arcs reduced to corners)."""
+    out = []
+    for d in re.findall(r'<path d="(M [^"]+)"[^>]*stroke-linejoin="round"', svg):
+        pts = [
+            (float(a), float(b))
+            for a, b in re.findall(r"(?:M|L|Q [\d.\-]+,[\d.\-]+) ?(-?[\d.]+),(-?[\d.]+)", d)
+        ]
+        if pts:
+            out.append(pts)
+    return out
+
+
+def test_edges_into_a_decision_each_get_their_own_entry_point():
+    svg = m.render_to_svg(
+        "flowchart TD\n"
+        "  A --> D{Pick}\n  B --> D\n  C --> D\n  E --> D\n"
+        "  D --> X\n  D --> Y\n  D --> Z\n"
+    )
+    ends = [pts[-1] for pts in _edge_paths(svg) if pts]
+    arrivals = {round(p[0]) for p in ends[:4]}
+    assert len(arrivals) == 4, "four incoming edges should not share one point on the diamond"
+
+
+def test_diamond_edges_end_on_the_outline_not_the_bounding_box():
+    fc = m.parse("flowchart TD\n  A --> D{Pick}\n  B --> D\n  C --> D")
+    m.layout(fc)
+    ports = m._assign_ports(fc)
+    d = fc.nodes["D"]
+    for i in range(3):
+        port = ports[(i, "in")]
+        inset = m._port_inset(d, port.offset, False)
+        if abs(port.offset) > 1:
+            assert inset > 0, "an off-centre edge must run on to meet the diamond's slanted side"
+
+
+def test_node_with_many_edges_grows_a_lane_for_each():
+    targets = "\n".join(f"  A --> T{i}" for i in range(8))
+    fc = m.parse("flowchart LR\n" + targets)
+    m.layout(fc)
+    assert fc.nodes["A"].h >= m._FAN_LANE * 8 / 0.8 - 1
+
+
+def test_edge_label_stays_inside_the_drawing():
+    svg = m.render_to_svg(
+        "flowchart TD\n  A -->|a very long label that sits far out to the side of its edge| B\n"
+        "  A --> C\n  B --> D\n  C --> D\n"
+    )
+    x0, _y0, width, _h = (float(v) for v in re.search(r'viewBox="([^"]+)"', svg).group(1).split())
+    shift = float(re.search(r'<g transform="translate\((-?[\d.]+)', svg).group(1))
+    pills = re.findall(r'<rect x="(-?[\d.]+)" y="[\d.\-]+" width="([\d.]+)" height="15"', svg)
+    assert pills
+    for x, w in pills:
+        left = float(x) + shift
+        assert left >= x0 - 0.5 and left + float(w) <= x0 + width + 0.5
+
+
+def test_labels_do_not_sit_on_another_edge():
+    svg = m.render_to_svg(
+        "flowchart TD\n  S{Pick} -->|one| A\n  S -->|two| B\n  S -->|three| C\n"
+        "  S -->|four| D\n  A --> E\n  B --> E\n  C --> E\n  D --> E\n"
+    )
+    labels = [
+        (float(x), float(y), float(w))
+        for x, y, w in re.findall(
+            r'<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="15"', svg
+        )
+    ]
+    assert len(labels) == 4
+    boxes = [(x, y, x + w, y + 15) for x, y, w in labels]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1 :]:
+            assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
+
+
+# ---------------------------------------------------------------------------
+# Subgraph block layout and shared corridors
+# ---------------------------------------------------------------------------
+
+_LAYERS = """flowchart TD
+    subgraph One[Layer one]
+        a1 --> a2
+    end
+    subgraph Two[Layer two]
+        b1 --> b2
+        b2 --> b3
+    end
+    subgraph Three[Layer three]
+        c1 --> c2
+    end
+    a1 --> b1
+    a2 --> b3
+    b2 --> c1
+    b3 --> c2
+    a2 --> c2
+    x[Outside] --> a1
+"""
+
+
+def test_plain_subgraphs_get_block_layout_with_separate_frames():
+    fc = m.parse(_LAYERS)
+    m.layout(fc)
+    assert fc.clusters is not None, "any subgraph should be laid out as a block"
+    frames = [sg for sg in fc.subgraphs if sg.w > 0]
+    assert len(frames) == 3
+    for i, a in enumerate(frames):
+        for b in frames[i + 1 :]:
+            apart = a.x + a.w <= b.x or b.x + b.w <= a.x or a.y + a.h <= b.y or b.y + b.h <= a.y
+            assert apart, f"frames {a.id} and {b.id} overlap"
+
+
+def test_every_member_sits_inside_its_own_frame_and_no_stranger_does():
+    fc = m.parse(_LAYERS)
+    m.layout(fc)
+    for sg in fc.subgraphs:
+        members = set(m._subgraph_members(fc, sg))
+        for nid, n in fc.nodes.items():
+            inside = (
+                sg.x <= n.x
+                and n.x + n.w <= sg.x + sg.w
+                and sg.y <= n.y
+                and n.y + n.h <= sg.y + sg.h
+            )
+            assert inside == (nid in members), f"{nid} vs frame {sg.id}"
+
+
+def test_edges_sharing_a_corridor_are_fanned_apart():
+    routes = {
+        1: [(0.0, 0.0), (0.0, 20.0), (100.0, 20.0), (100.0, 200.0), (150.0, 200.0), (150.0, 220.0)],
+        2: [
+            (10.0, 0.0),
+            (10.0, 20.0),
+            (100.0, 20.0),
+            (100.0, 190.0),
+            (160.0, 190.0),
+            (160.0, 220.0),
+        ],
+    }
+    m._nudge_overlaps(routes, [1, 2])
+    x1, x2 = routes[1][2][0], routes[2][2][0]
+    assert abs(x1 - x2) >= 5, "the two vertical runs at x=100 should no longer coincide"
+    # the corners moved with their run, so every segment stays axis-aligned
+    for pts in routes.values():
+        for a, b in zip(pts, pts[1:]):
+            assert abs(a[0] - b[0]) < 0.01 or abs(a[1] - b[1]) < 0.01
+    # the first and last runs stay pinned to their ports
+    assert routes[1][0] == (0.0, 0.0) and routes[1][-1] == (150.0, 220.0)
+
+
+def test_rank_gap_grows_with_the_edges_crossing_it():
+    few = m.parse("flowchart TD\n  A --> B\n  A --> C")
+    many = m.parse("flowchart TD\n" + "\n".join(f"  A{i} --> B{i}" for i in range(12)))
+    m.layout(few)
+    m.layout(many)
+    gap_few = few.nodes["B"].y - (few.nodes["A"].y + few.nodes["A"].h)
+    gap_many = many.nodes["B0"].y - (many.nodes["A0"].y + many.nodes["A0"].h)
+    assert gap_many > gap_few
+
+
+def test_split_diagram_parts_leave_room_for_the_heading_and_margins():
+    steps = "\n".join(f"  s{i}[Step {i}] --> s{i + 1}[Step {i + 1}]" for i in range(1, 12))
+    theme = {"page_px": "945", "column_px": "700"}
+    parts = m.render_to_svgs("flowchart TD\n" + steps, theme)
+    assert len(parts) >= 2
+    for part in parts:
+        height = float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', part).group(1))
+        assert height <= 945 - m._PART_RESERVE + 1
+
+
+def test_split_diagram_parts_are_balanced_not_greedy():
+    steps = "\n".join(f"  s{i}[Step {i}] --> s{i + 1}[Step {i + 1}]" for i in range(1, 14))
+    parts = m.render_to_svgs("flowchart TD\n" + steps, {"page_px": "945", "column_px": "700"})
+    heights = [
+        float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', p).group(1)) for p in parts
+    ]
+    assert min(heights) >= 0.4 * max(heights), f"a sliver of a part: {heights}"
+
+
+def test_tall_unsplittable_diagram_shrinks_to_fit_the_page():
+    rows = "\n".join(f"    Task {i} :t{i}, 2026-01-{(i % 27) + 1:02d}, 3d" for i in range(1, 36))
+    source = "gantt\n    dateFormat YYYY-MM-DD\n    section A\n" + rows
+    theme = {"page_px": "945", "column_px": "700"}
+    plain = m.render_to_svg(source, theme)
+    fitted = m.render_to_svgs(source, theme)
+    assert len(fitted) == 1
+    assert _svg_h(plain) > 945 - m._PART_RESERVE
+    assert _svg_h(fitted[0]) <= 945 - m._PART_RESERVE + 1
+    assert "scale(" in fitted[0]
+
+
+def test_diagram_too_tall_to_shrink_readably_is_left_alone():
+    classes = "\n".join(f"    C{i} <|-- C{i + 1}" for i in range(1, 40))
+    svg = m.render_to_svgs("classDiagram\n" + classes, {"page_px": "945", "column_px": "700"})
+    assert len(svg) == 1 and "scale(" not in svg[0]
+
+
+_SEQ_THEME = {"page_px": "945", "column_px": "700"}
+
+
+def _tall_sequence(extra: str = "") -> str:
+    body = "\n".join(f"    A->>B: request {i}\n    B-->>A: reply {i}" for i in range(1, 40))
+    return (
+        "sequenceDiagram\n    autonumber\n    participant A as Client\n    participant B as Server\n"
+        + body
+        + extra
+    )
+
+
+def test_tall_sequence_diagram_splits_between_messages():
+    parts = m.render_to_svgs(_tall_sequence(), _SEQ_THEME)
+    assert len(parts) >= 2
+    for part in parts:
+        assert "Client" in part and "Server" in part, "every part repeats the participant header"
+        assert _svg_h(part) <= 945 - m._PART_RESERVE + 1
+
+
+def _svg_h(svg: str) -> float:
+    return float(re.search(r'viewBox="[\d.\-]+ [\d.\-]+ [\d.]+ ([\d.]+)"', svg).group(1))
+
+
+def test_sequence_autonumber_continues_across_parts():
+    sd = m.parse_sequence(_tall_sequence())
+    parts = m.split_sequence(sd, _SEQ_THEME, 945 - m._PART_RESERVE)
+    assert len(parts) >= 2
+    assert parts[0].number_start == 0
+    assert parts[1].number_start == len(parts[0].messages)
+    assert sum(len(p.messages) for p in parts) == len(sd.messages)
+
+
+def test_sequence_is_never_cut_inside_a_block():
+    body = "\n".join(f"    A->>B: m{i}" for i in range(1, 12))
+    block = (
+        "    alt first\n"
+        + "\n".join(f"        A->>B: inside {i}" for i in range(1, 40))
+        + "\n    else other\n        B-->>A: no\n    end\n"
+    )
+    sd = m.parse_sequence("sequenceDiagram\n" + body + "\n" + block + body)
+    for cut in m._sequence_cuts(sd):
+        depth = 0
+        for ev in sd.events[:cut]:
+            if isinstance(ev, m.SeqBlock):
+                depth += 1 if ev.kind == "alt" else -1 if ev.kind == "end" else 0
+        assert depth == 0, f"cut at {cut} falls inside the alt block"
+
+
+def test_self_loop_is_drawn_with_its_label() -> None:
+    svg = m.render_to_svg("flowchart TD\nA[Start] --> B{Check}\nB -->|retry| B\n", m.DEFAULT_THEME)
+    assert "retry" in svg
+    # arrowhead path for A->B plus the loop: two edge paths with markers
+    assert svg.count('marker-end="url(#arr)"') == 2
+
+
+def test_parent_is_centred_over_a_branch_pushed_aside() -> None:
+    """A subtree that crowds its neighbour must not leave its parent off to one side."""
+    src = """flowchart TD
+    R{Root} -->|a| A{A}
+    R -->|b| B{B}
+    A --> A1[A1]
+    A --> A2[A2]
+    B --> B1[B1]
+    B --> C{C}
+    C --> C1[C1]
+    C --> C2[C2]
+    C --> C3[C3]
+    """
+    fc = m.parse(src)
+    m.layout(fc)
+
+    def mid(n: str) -> float:
+        return fc.nodes[n].x + fc.nodes[n].w / 2
+
+    kids = [mid("A"), mid("B")]
+    assert abs(mid("R") - sum(kids) / 2) < 30
+
+
+def test_detour_does_not_leave_a_node_by_its_side_in_a_down_chart() -> None:
+    src = """flowchart TD
+    subgraph Top
+      A[One]
+      B[Two]
+      C[Support tickets]
+    end
+    subgraph Mid
+      D[Batch]
+      E[Event]
+    end
+    A --> D
+    B --> E
+    C --> D
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    # every edge path starts at the bottom of its node: no path begins on a node's side
+    fc = m.parse(src)
+    m.layout(fc)
+    c = fc.nodes["C"]
+    starts = [
+        tuple(map(float, mt.groups())) for mt in re.finditer(r'<path d="M ([\d.]+),([\d.]+)', svg)
+    ]
+    assert starts  # drew edges
+    assert not any(
+        abs(x - c.x) < 1 or abs(x - (c.x + c.w)) < 1 for x, y in starts if c.y < y < c.y + c.h
+    )
+
+
+def test_group_members_follow_the_order_of_their_neighbours_in_earlier_groups() -> None:
+    """Two sources feeding two targets in the other order must not cross over."""
+    src = """flowchart TD
+    subgraph S[S]
+      A[Web]
+      B[Tickets]
+    end
+    subgraph T[T]
+      X[Batch]
+      Y[Events]
+    end
+    A --> Y
+    B --> X
+    """
+    fc = m.parse(src)
+    m.layout(fc)
+    ax, bx = fc.nodes["A"].x, fc.nodes["B"].x
+    xx, yx = fc.nodes["X"].x, fc.nodes["Y"].x
+    assert (ax < bx) == (yx < xx)  # A feeds Y, B feeds X: same left-to-right order
+
+
+def test_route_quality_counts_crossings_before_bends() -> None:
+    other = {1: [(0.0, 50.0), (100.0, 50.0)]}
+    crossing = [(50.0, 0.0), (50.0, 100.0)]
+    clear = [(150.0, 0.0), (150.0, 100.0)]
+    assert m._route_quality(crossing, other)[0] == 1
+    assert m._route_quality(clear, other)[0] == 0
+    assert m._route_quality(clear, other) < m._route_quality(crossing, other)
+
+
+def test_lone_edge_between_overlapping_nodes_is_a_straight_line() -> None:
+    svg = m.render_to_svg("flowchart TD\nA[Wide node here] --> B[Other node]\n", m.DEFAULT_THEME)
+    paths = re.findall(r'<path d="([^"]+)"', svg)
+    edge = next(p for p in paths if p.startswith("M "))
+    assert " Q " not in edge  # no bends, hence no corner curves
+
+
+def test_layout_cost_prefers_straight_uncrossed_lines() -> None:
+    def cost(pos_b: float, pos_d: float) -> float:
+        fc = m.Flowchart(direction="TD")
+        for nid, x, y in (("A", 0, 0), ("B", pos_b, 100), ("C", 200, 0), ("D", pos_d, 100)):
+            fc.nodes[nid] = m.Node(nid, nid, "rect", x, y, 80, 40)
+        fc.edges = [m.Edge("A", "B"), m.Edge("C", "D")]
+        return m._layout_cost(fc, False)
+
+    straight = cost(0, 200)
+    crossed = cost(200, 0)
+    jogged = cost(40, 240)
+    assert straight < jogged < crossed
+
+
+def test_group_rows_of_different_length_line_up_with_their_sources() -> None:
+    src = """flowchart TD
+    subgraph S[S]
+      A[One]
+      B[Two]
+      C[Three]
+      D[Four]
+      E[Five]
+    end
+    subgraph T[T]
+      W[Under three]
+      X[Under five]
+    end
+    C --> W
+    E --> X
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    paths = re.findall(r'<path d="([^"]+)"', svg)
+    edges = [p for p in paths if p.startswith("M ") and not p.endswith("Z")]
+    assert len(edges) == 2
+    assert not any(" Q " in p for p in edges)  # both lines run straight: no bends
+
+
+def test_fan_in_runs_nest_without_crossing() -> None:
+    src = """flowchart TD
+    subgraph U[Up]
+      A[A]
+      B[B]
+      C[C]
+      D[D]
+    end
+    subgraph L[Low]
+      T[Target]
+      O[Other]
+    end
+    A --> T
+    B --> T
+    C --> T
+    D --> T
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    paths = [
+        p
+        for p in re.findall(r'<path d="([^"]+)"', svg)
+        if p.startswith("M ") and not p.endswith("Z")
+    ]
+    pts = [
+        [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)]
+        for p in paths
+    ]
+    crossings = sum(
+        m._segments_cross(a0, a1, b0, b1)
+        for i, p in enumerate(pts)
+        for q in pts[i + 1 :]
+        for a0, a1 in zip(p, p[1:])
+        for b0, b1 in zip(q, q[1:])
+    )
+    assert crossings == 0
+
+
+def test_tidy_route_snaps_pixel_jogs_flat() -> None:
+    pts = [(10.0, 0.0), (10.02, 50.0), (10.1, 50.0), (10.1, 90.0)]
+    assert m._tidy_route(pts) == [(10.0, 0.0), (10.0, 90.0)]
+    z = [(0.0, 0.0), (0.0, 40.0), (60.0, 40.0), (60.0, 90.0)]
+    assert m._tidy_route(z) == z
+
+
+def test_loop_back_leaves_and_enters_by_the_sides() -> None:
+    svg = m.render_to_svg(
+        "flowchart TD\n  A[Start] --> B[Middle]\n  B --> C[Check]\n  C -->|again| A\n",
+        m.DEFAULT_THEME,
+    )
+    edges = [
+        p
+        for p in re.findall(r'<path d="([^"]+)"', svg)
+        if p.startswith("M ") and not p.endswith("Z")
+    ]
+    loop = max(
+        edges,
+        key=lambda p: max(float(c.split(",")[0]) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)),
+    )
+    nums = [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", loop)]
+    # the first run leaves sideways (horizontal), not out of the bottom of the node
+    assert abs(nums[0][1] - nums[1][1]) < 0.5 and abs(nums[0][0] - nums[1][0]) > 5
+
+
+def test_slot_offsets_give_the_aligned_edge_the_middle() -> None:
+    items = [(0, "out", 100.0), (1, "out", 160.0), (2, "out", 260.0)]
+    offsets = m._slot_offsets(items, centre=160.0, extent=100.0, spread=0.8)
+    assert offsets[(1, "out")] == 0.0
+    assert offsets[(0, "out")] < 0.0 < offsets[(2, "out")]
+    lone = m._slot_offsets([(0, "out", 50.0)], centre=160.0, extent=100.0, spread=0.8)
+    assert lone == {(0, "out"): 0.0}
+
+
+def test_tidy_route_straightens_a_small_step_between_ports() -> None:
+    assert m._tidy_route([(0.0, 0.0), (0.0, 20.0), (3.0, 20.0), (3.0, 40.0)]) == [
+        (0.0, 0.0),
+        (0.0, 40.0),
+    ]
+
+
+def test_decision_branches_leave_by_the_corners_and_the_middle() -> None:
+    src = """flowchart TD
+    D{Carrier} -->|Express| A[Express courier]
+    D -->|Standard| B[National post]
+    D -->|Freight| C[Freight forwarder]
+    """
+    svg = m.render_to_svg(src, m.DEFAULT_THEME)
+    edges = [
+        [tuple(map(float, c.split(","))) for c in re.findall(r"-?[\d.]+,-?[\d.]+", p)]
+        for p in re.findall(r'<path d="([^"]+)"', svg)
+        if p.startswith("M ") and not p.endswith("Z")
+    ]
+    assert len(edges) == 3
+    # each branch turns at most once: a corner exit runs sideways first, the middle one is straight
+    bends = sorted(len({round(x) for x, _y in e}) for e in edges)
+    assert bends[0] == 1  # the middle branch is a straight vertical line
+
+
+def test_double_circle_node_parses_and_draws_two_rings():
+    svg = m.render_to_svg("flowchart LR\n a[A] --> m(((Done))) --> n>Flag]\n", m.DEFAULT_THEME)
+    assert "Done" in svg
+    assert svg.count("<circle") >= 2
+
+
+def test_chain_straightens_as_one_unit(monkeypatch):
+    seen = {}
+    orig = m._draw_flowchart
+
+    def spy(fc, t):
+        seen.update({k: n.x + n.w / 2 for k, n in fc.nodes.items()})
+        return orig(fc, t)
+
+    monkeypatch.setattr(m, "_draw_flowchart", spy)
+    src = (
+        "flowchart TD\n a[Rectangle] --> b(Rounded) --> c([Stadium]) --> d[[Subroutine]]\n"
+        " d --> e[(Database)] --> f((Circle)) --> g{Diamond} --> h{{Hexagon}}\n"
+        " h --> i[/Parallelogram/] --> j[\\Alt parallelogram\\] --> k[/Trapezoid\\]\n"
+        " n>Flag]\n"
+    )
+    m.render_to_svg(src, m.DEFAULT_THEME)
+    xs = [x for k, x in seen.items() if k != "n"]
+    assert max(xs) - min(xs) <= 2
+
+
+def test_no_flowchart_line_runs_through_a_node():
+    import re
+
+    text = open("examples/chart-stress-test/flowcharts-realistic.md").read()
+    src = re.findall(r"```mermaid\n(.*?)```", text, re.S)[12]  # R13: stacked channel column
+    fc = m.parse(src)
+    th = m._tokens(dict(m.DEFAULT_THEME))
+    m.layout(fc, th)
+    drawing = m._draw_flowchart(fc, th)
+    boxes = [(n.x + 3, n.y + 3, n.x + n.w - 3, n.y + n.h - 3) for n in fc.nodes.values() if n.w > 0]
+    for pts in drawing.lines:
+        assert not m._polyline_hits(pts, boxes)
+
+
+_FAN = "flowchart TD\n  S --> A\n  S --> B\n  S --> C\n  S --> D\n  S --> E\n"
+
+
+def test_fan_out_leaves_as_one_trunk_drawn_like_any_other_line():
+    on = m.render_to_svg(_FAN, m.DEFAULT_THEME)
+    cfg = m._config_theme(m._diagram_config("%%{ mddoc: { bundle_edges: false } }%%\n" + _FAN))
+    off = m.render_to_svg(_FAN, {**m.DEFAULT_THEME, **cfg})
+    assert on != off  # bundled
+    assert 'stroke-width="3.5"' not in on  # but never heavier than the other lines
+
+
+def test_bundle_edges_can_be_switched_off():
+    cfg = m._config_theme(m._diagram_config("%%{ mddoc: { bundle_edges: false } }%%\n" + _FAN))
+    assert cfg["bundle_edges"] == "0"
+    svg = m.render_to_svg(_FAN, {**m.DEFAULT_THEME, **cfg})
+    assert 'stroke-width="3.5"' not in svg
+
+
+def test_split_label_balances_two_lines():
+    assert m._split_label("no response in 5 days") == ["no response", "in 5 days"]
+    assert m._split_label("short") is None
+
+
+def test_pptx_fence_tries_left_to_right_for_a_wide_slide():
+    """PowerPoint pictures go through the fence dispatcher; a tall top-down flowchart is
+    redrawn left-to-right when that fills the 2:1 slide frame better."""
+    from md_doc.plugins import RenderContext
+    from md_doc.plugins.builtin import _mermaid
+
+    src = "flowchart TD\n" + "\n".join(f" N{i} --> N{i + 1}" for i in range(8))
+
+    def ratio(fmt: str) -> float:
+        figs = _mermaid(src, RenderContext(fmt=fmt, theme=None, config={}))
+        assert figs and figs[0].svg
+        w, h = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', figs[0].svg).groups()
+        return float(w) / float(h)
+
+    assert ratio("docx") < 1 < ratio("pptx")

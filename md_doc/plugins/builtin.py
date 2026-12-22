@@ -17,6 +17,9 @@ from . import Figure, Plugin, RenderContext
 logger = logging.getLogger("md_doc.mermaid")
 _chart_logger = logging.getLogger("md_doc.charts")
 
+# Width / height of the body frame a pptx picture is fitted into.
+_SLIDE_FRAME_ASPECT = 2.0
+
 
 def _mermaid(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
     from .. import mermaid
@@ -30,7 +33,14 @@ def _mermaid(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
         return [Figure(html=mermaid._wrap_diagram(svg)) for svg in svgs]
     try:
         # A diagram too tall for a page comes back in parts, one picture each
-        svgs = mermaid.render_to_svgs(source, ctx.theme)
+        if ctx.fmt == "pptx":
+            # A slide is about twice as wide as tall: a top-down flowchart that
+            # would be tiny there is also tried left-to-right, and the larger wins.
+            from ..builders._assets import _render_best_orientation
+
+            svgs = _render_best_orientation(source, ctx.theme, _SLIDE_FRAME_ASPECT)
+        else:
+            svgs = mermaid.render_to_svgs(source, ctx.theme)
     except Exception as exc:
         logger.warning("Mermaid render failed: %s", exc)
         return None

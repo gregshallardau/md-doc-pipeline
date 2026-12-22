@@ -1558,6 +1558,7 @@ which installs `cairosvg`; without it the code block stays as text).
 | Use case (UML) | `usecase-beta` |
 | Swimlanes | `swimlane-beta` |
 | Agent flow | `agentflow-beta` |
+| BPMN 2.0 (ISO/IEC 19510) | `bpmn` |
 | Tree view | `treeView-beta` |
 | Ishikawa (fishbone) | `ishikawa-beta` |
 | Venn | `venn-beta` |
@@ -1601,6 +1602,7 @@ drawing is supported:
 | `classDef name fill:#d4edda,stroke:#28a745,color:#14532d`, `A:::name`, `class A,B name`, `style A fill:#fff` | per-node overrides (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `color`) |
 | `linkStyle 0,2 stroke:#dc3545,stroke-width:2px`, `linkStyle default ...` | per-edge overrides, numbered in the order edges appear |
 | `subgraph id [Title]`, `subgraph "Title"`, nested `subgraph` | framed groups |
+| a node listed inside a `subgraph` block (alone or in an edge such as `A --> B`) | joins that group, even if it appeared earlier in the diagram; a node already in a group that closed first (an inner group, or an earlier one listing it too) stays there, as in Mermaid. A group with no nodes is still drawn as an empty frame |
 | `direction TB` (or `LR`, `RL`, `BT`) inside a `subgraph` | that group flows its own way, whatever the parent's direction |
 | `style GroupId fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a`, `class GroupId name` | colour a group's frame (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `fill-opacity`; `color` sets the title, which otherwise picks dark or white to read on the fill) |
 | `A@{ shape: doc, label: "Spec" }` | Mermaid 11 shape names and aliases (`rect`, `rounded`, `stadium`, `diam`, `hex`, `cyl`, `doc`, `circle`, `lean-r`, `subproc`, ...) |
@@ -1634,6 +1636,11 @@ read as a set:
   `%%{ mddoc: { keep_direction: true } }%%`; the diagram then stays as written and shrinks to
   the column instead. Turn fitting off altogether with
   `%%{init: {"flowchart": {"autoFit": false}}}%%`. Word and PowerPoint use the same sizes.
+- *Bundled fans.* When three or more lines leave (or arrive at) one side of a node along a
+  channel, they travel together as one trunk (drawn like any other line) on the node's centre
+  line and split later. A trunk never runs along another edge's line, and unrelated lines that
+  share a channel are kept at least 14px apart so two never read as one. Switch bundling off with
+  `%%{ mddoc: { bundle_edges: false } }%%`.
 - *Tall diagrams.* A flowchart, state, use case or agent flow diagram taller than the page's
   text area is split across pages, in PDF and in Word: it is cut between ranks (or between
   wrapped rows), never through a node, with extra space opened at each cut. Every line that
@@ -1694,6 +1701,7 @@ read as a set:
 | Use case | `actor Name`, `Id("Use case")` ellipses, `Id[Label]` boxes, `systemBoundary Name ... end`, `A --> B`, `A ..> : include B` / `: extend B` (drawn as «include» / «extend»), `A --\|> B` generalisation, `direction LR \| TB` |
 | Swimlanes | `swimlane-beta LR \| TB`; each top-level `subgraph` is a lane, steps sit in their lane in flow order; full flowchart node and edge syntax |
 | Agent flow | `agentflow-beta TB \| LR`, `flow id["Agent"] ... end` groups, `global ... end`, typed shapes `@{ shape: task \| tool \| input \| decision \| refdoc \| action }`, `id@{ view: collapsed }` folds a flow into one node, `--x` failure edges in red |
+| BPMN | `bpmn LR \| TB`; elements `id@{ shape: start-event \| intermediate-event \| end-event \| task \| user-task \| service-task \| script-task \| manual-task \| send-task \| receive-task \| business-rule-task \| subprocess \| xor-gateway \| and-gateway \| or-gateway \| event-gateway \| data-object \| data-store, label: "Text", trigger: message \| timer \| error \| signal \| escalation \| terminate }`; `pool Name ... end` and `lane Name ... end`; `-->` sequence flow, `-.->` message flow, `-.-` association |
 | Tree view | indented lines or pasted `tree` output (`├──`, `└──`); names ending `/` are folders, `## note` adds a description, `:::highlight` marks a row, `icon(...)`; config `treeView.showIcons` |
 | Ishikawa | first line is the effect; indented categories alternate above and below the spine, with causes and sub-causes nested under them |
 | Venn | `title`, `set Id["Label"]:size`, `union A,B["Label"]:size` (two or more sets), indented `text Id["Label"]` items, `style Id fill:...,color:...,stroke:...,fill-opacity:...`, `classDef name ...` with `set Id:::name`, `union A,B:::name` or `class A,B name` (a `style` on the same set still wins) |
@@ -3108,6 +3116,76 @@ agentflow-beta TB
   tone --> check
   ok -->|yes| publish
   ok --x|no| draft
+```
+
+##### BPMN
+
+`bpmn`. Business processes drawn with the BPMN 2.0 symbols of ISO/IEC 19510: events (a thin
+ring starts, a double ring is intermediate, a thick ring ends), tasks (rounded boxes with a
+type marker), gateways (diamonds marked X, +, O or a pentagon), data objects and stores, pools
+and lanes. A `-->` line is a sequence flow, `-.->` a message flow (open circle at the sender,
+open arrowhead), `-.-` an association.
+
+Every element is typed with `@{ shape: ... }`; `trigger:` adds an event symbol (message,
+timer, error, signal, escalation, terminate). `pool` and `lane` open a frame that `end`
+closes, nested like flowchart groups.
+
+The renderer also checks the diagram against the standard and logs a warning for each
+departure: no start or end event; a start event with an incoming flow or an end event with an
+outgoing one; an element with no incoming or outgoing flow; a gateway that neither splits nor
+joins; an exclusive or inclusive split with an unlabelled outgoing flow; a sequence flow that
+crosses pools or a message flow inside one pool; a data element used in a sequence flow.
+
+````markdown
+```mermaid
+bpmn LR
+  pool Requester
+    start@{ shape: start-event, label: "Need identified" }
+    raise@{ shape: user-task, label: "Raise request" }
+  end
+  pool Purchasing
+    review@{ shape: user-task, label: "Review request" }
+    ok@{ shape: xor-gateway, label: "Approved?" }
+    order@{ shape: service-task, label: "Raise order" }
+    erp@{ shape: data-store, label: "ERP" }
+    placed@{ shape: end-event, label: "Order placed" }
+    notify@{ shape: intermediate-event, trigger: message, label: "Tell requester" }
+    rejected@{ shape: end-event, trigger: terminate, label: "Rejected" }
+  end
+  start --> raise
+  raise -.-> review
+  review --> ok
+  ok -->|yes| order
+  ok -->|no| notify
+  notify --> rejected
+  order --> placed
+  order -.- erp
+```
+````
+
+```mermaid
+bpmn LR
+  pool Requester
+    start@{ shape: start-event, label: "Need identified" }
+    raise@{ shape: user-task, label: "Raise request" }
+  end
+  pool Purchasing
+    review@{ shape: user-task, label: "Review request" }
+    ok@{ shape: xor-gateway, label: "Approved?" }
+    order@{ shape: service-task, label: "Raise order" }
+    erp@{ shape: data-store, label: "ERP" }
+    placed@{ shape: end-event, label: "Order placed" }
+    notify@{ shape: intermediate-event, trigger: message, label: "Tell requester" }
+    rejected@{ shape: end-event, trigger: terminate, label: "Rejected" }
+  end
+  start --> raise
+  raise -.-> review
+  review --> ok
+  ok -->|yes| order
+  ok -->|no| notify
+  notify --> rejected
+  order --> placed
+  order -.- erp
 ```
 
 ##### Tree view
