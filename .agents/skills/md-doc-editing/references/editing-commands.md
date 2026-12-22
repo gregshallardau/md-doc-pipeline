@@ -163,19 +163,34 @@ source name and a `.md` extension. `--force` overwrites without prompting. See t
 md-doc refactor [DIRECTORY] [options]
 ```
 
-Finds sections that appear word for word in several documents under `DIRECTORY` (a company
-profile, an "about us" blurb, legal wording) and moves them into a shared template. Text is
-compared block by block (paragraph, list, table, fenced code) after collapsing whitespace, and the
-longest shared run of blocks is claimed first. Files starting with `_` and `templates/` folders are
-skipped as sources, but their fragments are compared with the documents: text that duplicates an
-existing template (even in a single document) is reported as matching it, and `--apply` replaces
-it with an include of that template without creating a new file. Without `--apply` it only reports.
+Finds text repeated across the documents under `DIRECTORY` (a company profile, an "about us"
+blurb, legal wording) and moves it into shared templates. Without `--apply` it only reports.
 
-With `--apply`, each section is saved as a fragment in a `templates/` folder next to the
-documents' closest shared parent folder (named after its first heading) and every copy is replaced
-by `{% include "name.md" %}`. Every affected document is rendered before and after; if any output
-differs, all files are restored. Only identical text matches, so make the varying part a
-`{{ variable }}` first. See [`{% include %}`](../../md-doc-authoring/references/authoring.md#authoring--include----template-fragments).
+**What counts as a match.** Documents are compared as normalised Markdown, so copies that are
+written differently but render the same still match: `-`, `*` and `+` bullets, list numbers,
+`**` and `__`, curly and straight quotes, and soft line wraps inside a paragraph. A match can be:
+
+- a run of whole blocks (paragraphs, headings, lists, tables, fenced code), the longest shared run
+  first;
+- a run that is shared apart from one paragraph inserted in some copies. It is applied as two
+  fragments, the parts before and after the inserted paragraph, which stays where it is;
+- part of a block: consecutive list items, table rows (under any header), or sentences at the
+  start or end of a paragraph (a copy with one extra sentence still shares the rest);
+- a near-duplicate: copies that differ in a few words, such as a client name or an amount. Each
+  match has a score (1 is identical once normalised).
+
+Files starting with `_` and `templates/` folders are skipped as sources, but their fragments are
+compared with the documents: text that duplicates an existing template (even in a single document)
+is reported as matching it, and `--apply` replaces it with an include of that template without
+creating a new file.
+
+With `--apply`, each match is saved as a fragment in a `templates/` folder in the documents'
+closest shared parent folder (named after its first heading) and every copy is replaced by
+`{% include "name.md" %}`. Sentence fragments have no trailing newline and are included inline.
+Every affected document is rendered to HTML before and after; if any output differs, all files
+are restored. A match whose copies would render differently (curly against straight quotes,
+different heading levels or list numbering) is reported with the reason but never applied.
+See [`{% include %}`](../../md-doc-authoring/references/authoring.md#authoring--include----template-fragments).
 The web editor has the same tool in its **Shared content** panel. There you can also pick a higher `templates/` folder for the template, and hide matches you don't want to be shown again.
 
 | Option | Description |

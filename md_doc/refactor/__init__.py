@@ -1,0 +1,39 @@
+"""
+Detect Markdown passages repeated across documents and move them to templates.
+
+:func:`find_shared_sections` scans a folder for text that appears in several
+documents and reports each *match* (a :class:`Group`):
+
+- whole blocks (paragraphs, lists, tables, fenced code ...), compared as
+  normalised Markdown tokens, so ``-``/``*``/``+`` bullets, ``**``/``__``,
+  curly/straight quotes and soft line wraps do not hide a match;
+- runs of blocks that are shared apart from one inserted paragraph (applied as
+  two fragments, the inserted paragraph left in place);
+- list items, table rows, and sentences at the start or end of a paragraph;
+- near-duplicates that differ in a few words (a score below 1, see
+  ``similarity``);
+- text that duplicates a fragment already in a ``templates/`` folder.
+
+:func:`apply_groups` writes each match to a ``templates/`` fragment and replaces
+every copy with an ``{% include %}``, then renders the affected documents to HTML
+to prove the output did not change, rolling back if it did. A match whose copies
+would render differently is reported (``applicable`` is ``False``) and never
+applied.
+"""
+
+from __future__ import annotations
+
+from ._apply import apply_groups, rendered_html
+from ._detect import Group, Occurrence, Part, Variable, find_shared_sections
+from ._text import discover as _discover
+
+__all__ = [
+    "Group",
+    "Occurrence",
+    "Part",
+    "Variable",
+    "_discover",
+    "apply_groups",
+    "find_shared_sections",
+    "rendered_html",
+]

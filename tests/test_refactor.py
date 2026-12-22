@@ -4,7 +4,7 @@ import pytest
 from click.testing import CliRunner
 
 from md_doc.cli import main
-from md_doc.refactor import find_shared_sections
+from md_doc.refactor import apply_groups, find_shared_sections, rendered_html
 from md_doc.renderer import render
 
 ABOUT = (
@@ -13,6 +13,12 @@ ABOUT = (
     "templates, themes and automated builds across every format.\n\n"
     "- Founded in 2015\n- Offices in Sydney and Melbourne\n"
 )
+
+
+@pytest.fixture(autouse=True)
+def _state(tmp_path, monkeypatch):
+    """Keep refactor history out of the real per-user database."""
+    monkeypatch.setenv("MD_DOC_DATA_DIR", str(tmp_path / "state"))
 
 
 @pytest.fixture()
@@ -123,3 +129,85 @@ def test_template_not_reachable_from_unrelated_folder(tmp_path):
     (tmp_path / "b").mkdir()
     (tmp_path / "b" / "doc.md").write_text(f"# B\n\n{ABOUT}")
     assert find_shared_sections(tmp_path) == []
+
+
+ITEMS = [
+    "Discovery workshop with every document owner",
+    "A branded theme for PDF and Word output",
+    "Automated builds for every document in the workspace",
+]
+
+
+def _write(root, name, text):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _apply_all_keeping_output(root):
+    docs = sorted(root.rglob("*.md"))
+    before = {p: rendered_html(p) for p in docs}
+    groups = [g for g in find_shared_sections(root) if g.applicable]
+    apply_groups(groups)
+    for p in docs:
+        assert rendered_html(p) == before[p], p
+    return groups
+
+
+def test_list_that_differs_in_one_item_shares_the_rest(tmp_path):
+    (tmp_path / ".git").mkdir()
+    for i, extra in enumerate(["Weekly status calls", "A training day"]):
+        items = "\n".join(f"- {t}" for t in [*ITEMS, extra])
+        _write(tmp_path, f"d{i}.md", f"# D{i}\n\n{items}\n")
+    [g] = find_shared_sections(tmp_path)
+    assert g.kind == "item" and len(g.docs) == 2
+    assert "Weekly" not in g.text and "training" not in g.text
+    _apply_all_keeping_output(tmp_path)
+    assert "- Weekly status calls" in (tmp_path / "d0.md").read_text()
+
+
+def test_table_rows_shared_under_different_headers(tmp_path):
+    (tmp_path / ".git").mkdir()
+    rows = "| Discovery | Two weeks of interviews |\n| Build | Templates and the theme |\n"
+    rows += "| Handover | Training and documentation |\n"
+    _write(tmp_path, "a.md", "# A\n\n| Phase | Scope |\n| --- | --- |\n" + rows)
+    _write(tmp_path, "b.md", "# B\n\n| Stage | What |\n|---|---|\n" + rows + "| Extra | x |\n")
+    [g] = find_shared_sections(tmp_path, min_chars=60)
+    assert g.kind == "row" and g.text.count("\n") == 3
+    _apply_all_keeping_output(tmp_path)
+
+
+def test_sentences_at_the_end_of_a_paragraph(tmp_path):
+    (tmp_path / ".git").mkdir()
+    shared = "Blueshift keeps every client file in an encrypted repository. Access ends with the engagement."
+    _write(tmp_path, "a.md", f"# A\n\nAcme asked us about storage. {shared}\n")
+    _write(tmp_path, "b.md", f"# B\n\nGlobex wanted a summary. {shared}\n\nEnd.\n")
+    [g] = find_shared_sections(tmp_path, min_chars=60)
+    assert g.kind == "sentence" and {o.inline for o in g.occurrences} == {"end"}
+    assert not g.text.endswith("\n")
+    _apply_all_keeping_output(tmp_path)
+    assert (
+        (tmp_path / "a.md").read_text().startswith("# A\n\nAcme asked us about storage. {% include")
+    )
+
+
+def test_safety_net_rolls_back_when_the_html_would_change(repo):
+    [g] = find_shared_sections(repo)
+    g.parts[0].text = g.text.replace("Founded in 2015", "Founded in 2016")
+    originals = {p: p.read_text() for p in repo.glob("doc*.md")}
+    with pytest.raises(RuntimeError, match="would change"):
+        apply_groups([g])
+    assert {p: p.read_text() for p in repo.glob("doc*.md")} == originals
+    assert not (repo / "templates" / "about-blueshift.md").exists()
+
+
+def test_crlf_documents_keep_their_line_endings(tmp_path):
+    (tmp_path / ".git").mkdir()
+    for i in range(2):
+        (tmp_path / f"d{i}.md").write_bytes(f"# D{i}\n\n{ABOUT}".replace("\n", "\r\n").encode())
+    _apply_all_keeping_output(tmp_path)
+    data = (tmp_path / "d0.md").read_bytes()
+    assert b'{% include "about-blueshift.md" %}\r\n' in data and b"\n" not in data.replace(
+        b"\r\n", b""
+    )

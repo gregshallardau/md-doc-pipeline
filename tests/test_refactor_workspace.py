@@ -1,0 +1,120 @@
+"""`md-doc refactor` against the fixture workspace (issue #99).
+
+``tests/fixtures/refactor_workspace`` holds synthetic proposals, contracts and
+policies for three fictional clients in sibling folders. Every shared passage in
+it is one way the first version of the tool missed a duplicate; each must now be
+found, and applying every match must leave every document's rendered HTML
+unchanged. Negative cases (paragraphs that only share a phrase) must not match.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from md_doc.refactor import apply_groups, find_shared_sections, rendered_html
+
+FIXTURE = Path(__file__).parent / "fixtures" / "refactor_workspace"
+
+
+@pytest.fixture()
+def ws(tmp_path, monkeypatch):
+    monkeypatch.setenv("MD_DOC_DATA_DIR", str(tmp_path / "state"))
+    root = tmp_path / "ws"
+    shutil.copytree(FIXTURE, root)
+    (root / "README.txt").unlink()
+    (root / ".git").mkdir()
+    return root
+
+
+def _texts(group) -> str:
+    return "\n".join(part.text for part in getattr(group, "parts", [group]))
+
+
+def _find(groups, needle):
+    found = [g for g in groups if needle in _texts(g)]
+    assert found, f"no match contains {needle!r}"
+    return found[0]
+
+
+def _rel(ws, paths):
+    return sorted(Path(p).relative_to(ws).as_posix() for p in paths)
+
+
+def test_clause_with_different_client_names(ws):
+    g = _find(find_shared_sections(ws), "confidential information secret")
+    assert _rel(ws, g.docs) == ["clients/contoso/contract.md", "clients/northwind/contract.md"]
+    assert 0.9 <= g.score < 1
+
+
+def test_paragraph_with_one_extra_sentence(ws):
+    g = _find(find_shared_sections(ws), "two-week discovery phase")
+    assert _rel(ws, g.docs) == [
+        "clients/contoso/proposal.md",
+        "clients/fabrikam/proposal.md",
+        "clients/northwind/proposal.md",
+    ]
+    assert "legal team" not in _texts(g)
+
+
+def test_bullet_and_emphasis_styles_and_soft_wraps(ws):
+    g = _find(find_shared_sections(ws), "reusable proposal and")
+    assert len(g.docs) == 3
+    assert g.score == 1
+
+
+def test_shared_section_with_an_inserted_paragraph(ws):
+    g = _find(find_shared_sections(ws), "shipped document pipelines")
+    assert len(g.docs) == 3
+    assert "regulated industries" in _texts(g)
+    assert "already delivered" not in _texts(g)
+    assert len(g.parts) == 2
+
+
+def test_duplicates_across_sibling_folders(ws):
+    groups = find_shared_sections(ws / "clients" / "northwind", within=ws)
+    g = _find(groups, "encrypted repositories")
+    assert _rel(ws, g.docs) == ["clients/northwind/proposal.md", "policies/privacy.md"]
+    assert g.target.parent == ws / "templates"
+
+
+def test_negative_shared_phrase_is_not_a_match(ws):
+    for g in find_shared_sections(ws):
+        assert "takes the security of client data seriously" not in _texts(g)
+
+
+def test_curly_and_straight_quotes_are_reported_but_never_applied(ws):
+    g = _find(find_shared_sections(ws), "privacy officer")
+    assert not g.applicable and "would change" in g.reason
+    with pytest.raises(ValueError):
+        apply_groups([g])
+
+
+def test_heading_level_is_an_opt_in(ws):
+    g = _find(find_shared_sections(ws), "duty consultant")
+    assert "Reporting an incident" not in _texts(g) and g.applicable
+    g = _find(find_shared_sections(ws, heading_levels=True), "duty consultant")
+    assert "Reporting an incident" in _texts(g) and not g.applicable
+
+
+def test_threshold_controls_near_duplicates(ws):
+    texts = [_texts(g) for g in find_shared_sections(ws, similarity=1)]
+    assert not any("confidential information secret" in t for t in texts)
+
+
+def test_applying_every_match_keeps_the_rendered_output(ws):
+    docs = sorted(ws.rglob("*.md"))
+    before = {p: rendered_html(p) for p in docs}
+    groups = [g for g in find_shared_sections(ws) if g.applicable]
+    assert len(groups) >= 4
+    apply_groups(groups)
+    for p in docs:
+        assert rendered_html(p) == before[p], p
+    northwind = (ws / "clients/northwind/proposal.md").read_text()
+    assert "encrypted repositories" not in northwind
+    contoso = (ws / "clients/contoso/proposal.md").read_text()
+    assert "We have already delivered two projects" in contoso
+    assert contoso.count("{% include") == 3  # deliverables (2 parts) and the approach sentences
+    assert "Contoso's legal team" in contoso
