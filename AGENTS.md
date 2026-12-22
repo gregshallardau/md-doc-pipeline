@@ -146,6 +146,7 @@ Every user-facing feature must be documented before it ships. Where things live:
 | Slides | `docs/handbook.md#slides` |
 | Export and extract | `docs/handbook.md#exporting`, `docs/handbook.md#extracting` |
 | Word/PDF parity and known differences | `docs/handbook.md#word-and-pdf` |
+| Accessibility (alt text, tagged PDF, lint checks, `lang`, contrast) | `docs/handbook.md#accessibility` |
 | Troubleshooting, Python API | `docs/handbook.md#troubleshooting`, `docs/handbook.md#python-api` |
 | Agent-assisted authoring | `docs/handbook.md` |
 | Workspace setup and theme maintenance | `docs/handbook.md#workspace-setup`, `docs/theme_upgrade.md` |

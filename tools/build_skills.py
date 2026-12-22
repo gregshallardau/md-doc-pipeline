@@ -61,7 +61,8 @@ PACK: dict[str, dict[str, list[Span]]] = {
             ("markdown-page-breaks-and-sections", "markdown-charts-vega"),
         ],
         "templates-and-logic.md": [("markdown-values-and-placeholders", "forms")],
-        "pdf-features.md": [("pdf-features", "configuration")],
+        "pdf-features.md": [("pdf-features", "accessibility")],
+        "accessibility.md": [("accessibility", "configuration")],
     },
     "md-doc-editing": {
         "review-markup.md": [("markdown-review-markup", "markdown-page-breaks-and-sections")],
