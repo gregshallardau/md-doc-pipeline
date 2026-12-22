@@ -365,7 +365,7 @@ workspace*: `md-doc build -w acme products/nova`.
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
 | `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
 | `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
-| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](plugins.md#plugins) names to skip, built-in ones included (`mermaid,swatches`). Their fences stay code blocks. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](plugins.md#plugins) names to skip, built-in ones included (`charts,mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |

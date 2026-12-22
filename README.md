@@ -77,7 +77,7 @@ md-doc doctor
 uv tool install "md-doc-pipeline[azure,s3,mermaid,charts] @ https://github.com/gregshallardau/md-doc-pipeline/releases/download/v0.4.0/md_doc_pipeline-0.4.0-py3-none-any.whl"
 ```
 
-`pip install <wheel URL>` works the same way inside a virtual environment. The released wheel is the core only: the browser editor, the Neovim and Filament plugins and the md-doc plugins under `plugins/` are installed from a checkout (below).
+`pip install <wheel URL>` works the same way inside a virtual environment. The released wheel is the core only: the browser editor, the Neovim and Filament plugins and the md-doc plugins under `plugins/`, including the Mermaid diagram renderer, are installed from a checkout (below; a plain `uv sync` installs them). From the wheel alone, `mermaid` blocks stay code blocks.
 
 **Option B: from a checkout** (for development, the editors and the example projects):
 

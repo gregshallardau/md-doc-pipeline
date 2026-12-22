@@ -1529,6 +1529,11 @@ Fenced `mermaid` blocks render to inline SVG in PDF with no external service, co
 theme. In Word and PowerPoint they are embedded as images (this needs the `[mermaid]` extra,
 which installs `cairosvg`; without it the code block stays as text).
 
+Diagrams are drawn by the `mermaid` [plugin](#plugins) (`plugins/mermaid`), which a plain
+`uv sync` installs. In an install without it (`uv sync --no-default-groups`, or the released
+core wheel) a `mermaid` block stays a code block and `md-doc lint` names the plugin to install
+(`uv sync --group mermaid`).
+
 | Diagram | Keyword |
 |---------|---------|
 | Flowchart (13 node shapes, 4 edge styles, labels, classes, subgraphs) | `flowchart` / `graph` |
@@ -4792,6 +4797,10 @@ Mermaid diagrams are drawn from the theme CSS the PDF builder uses, and Word and
 that same theme, so a diagram has the same colours in every format. Nothing needs configuring:
 a branded theme gives branded diagrams. To control them, describe the palette in the theme.
 
+The core reads these colours (`md_doc.api.diagram_theme` and `theme_tokens`), so the Mermaid
+plugin, charts, tables and any other [plugin](#plugins) that draws a figure share one palette,
+one type scale and one set of measured fonts.
+
 **What is read.** Where a theme has several layers (a client theme that `@import`s the brand
 theme), the declaration that comes last wins, so a client override changes its diagrams too. A
 colour can be hex, `rgb()`, `hsl()`, a name such as `crimson`, or `var(--your-variable)`.
@@ -6808,7 +6817,7 @@ workspace*: `md-doc build -w acme products/nova`.
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
 | `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
 | `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
-| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](#plugins) names to skip, built-in ones included (`mermaid,swatches`). Their fences stay code blocks. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](#plugins) names to skip, built-in ones included (`charts,mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |
@@ -7224,6 +7233,10 @@ uv sync --extra mermaid   # + libcairo2 on Linux
 Without it, diagrams still work in PDF; in Word they fall back to a code block
 rather than breaking the build. PDF diagrams never require `cairosvg`.
 
+If diagrams show as source code in the PDF too, the `mermaid` plugin is not installed:
+`md-doc lint` says so, and `uv sync --group mermaid` (or a plain `uv sync`) installs it. See
+[A fenced block shows as source code](#troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin).
+
 <a id="troubleshooting-chart-blocks-show-as-source-code"></a>
 
 ### Chart blocks show as source code
@@ -7360,8 +7373,10 @@ except SyncError as exc:
 
 ### Render a Mermaid diagram to SVG
 
+The renderer is the `mermaid` plugin's `md_doc_mermaid.render` module (installed by `uv sync`):
+
 ```python
-from md_doc.mermaid import render_to_svg, render_to_svgs
+from md_doc_mermaid.render import render_to_svg, render_to_svgs
 
 svg = render_to_svg("flowchart LR\n  A --> B")
 
@@ -7369,6 +7384,12 @@ svg = render_to_svg("flowchart LR\n  A --> B")
 # page_px and column_px are the text area's height and width in CSS pixels.
 parts = render_to_svgs(source, {"page_px": "945", "column_px": "640"})
 ```
+
+`from md_doc.mermaid import ...` still works for one minor release and emits a
+`DeprecationWarning`. The theme and text-measurement names (`diagram_theme`,
+`extract_theme_from_css`, `register_fonts`, ...) resolve from core even without the plugin;
+use `md_doc.api` for them. The renderer names raise `ImportError` naming
+`uv sync --group mermaid` when the plugin is not installed.
 
 <a id="python-api-the-plugin-api"></a>
 
@@ -7410,7 +7431,7 @@ They are not published, so a plugin is never an *extra* of the core package.
 
 ```bash
 uv sync                                    # core, the editor and every first-party plugin
-uv sync --group swatches                   # add one plugin to a custom install
+uv sync --group mermaid                    # add one plugin to a custom install
 uv sync --no-default-groups --group dev    # core only (no plugins, no editor)
 ```
 
@@ -7419,14 +7440,14 @@ included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
 
 | Plugin | Fences | Install | Notes |
 |--------|--------|---------|-------|
-| `mermaid` | `mermaid` | built in | [Mermaid diagrams](#markdown-diagrams-mermaid). Still part of the core package; it moves to `plugins/mermaid` in a later release and stays in the default `uv sync`. |
+| `mermaid` | `mermaid` | `uv sync` or `uv sync --group mermaid` | [Mermaid diagrams](#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need `uv sync --extra mermaid` (cairosvg). |
 | `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](#markdown-charts-vega). Still part of the core package. |
 | `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
 
 **The released wheel is core only.** The wheel attached to a GitHub release names no plugin
-distribution, so `pip install` of it works anywhere, but it has only the built-in plugins.
-Plugins that live under `plugins/` (and, once it moves, Mermaid) need a repository checkout
-and `uv sync` until plugins are published.
+distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
+(charts): Mermaid diagrams stay code blocks. Plugins that live under `plugins/`, Mermaid
+included, need a repository checkout and `uv sync` until plugins are published.
 
 **When a plugin is missing**, a fence that needs it is printed as a plain code block, the
 build log warns once per fence language, and `md-doc lint` reports each such fence with the
@@ -7541,7 +7562,7 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 |------|-------|
 | Plugin contract | `Plugin`, `Figure`, `RenderContext`, `ConfigKey`, `LintContext`, `LintMessage`, `FenceRenderer`, `LintRule`, `API_VERSION` |
 | Rendering | `render_document(doc_path)` (Jinja), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints) |
-| Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK` |
+| Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `dark_surface`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK`, `EDGE_COLOUR`, `OTHER_COLOUR`, `CRITICAL_COLOUR` |
 | Text measurement | `text_width(text, size, weight, font=)`, `register_fonts`, `font_generation`, `svg_natural_width`, `FONT_SIZE`, `FONT_SIZE_SMALL`, `FONT_SIZE_TITLE` |
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
 | Config | `load_config`, `find_repo_root`, `coerce_bool`, `load_merge_fields` |
@@ -7551,7 +7572,9 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 `md_doc.api` (import-linter contracts in `pyproject.toml`, run as `uv run lint-imports`, and
 `tests/test_plugin_boundary.py`). The core test suite runs with no plugin installed, and each
 plugin's own tests run in a job of their own. Put a plugin's tests in `plugins/<name>/tests/`
-and run them with `uv run pytest plugins/<name>/tests`.
+and run them with `uv run pytest plugins/<name>/tests`. `plugins/mermaid` is the large,
+real-world example: a 13,000-line renderer that reaches the theme, the type scale and text
+measurement only through `md_doc.api`.
 
 <a id="workspace-setup"></a>
 

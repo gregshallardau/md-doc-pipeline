@@ -64,6 +64,10 @@ uv sync --extra mermaid   # + libcairo2 on Linux
 Without it, diagrams still work in PDF; in Word they fall back to a code block
 rather than breaking the build. PDF diagrams never require `cairosvg`.
 
+If diagrams show as source code in the PDF too, the `mermaid` plugin is not installed:
+`md-doc lint` says so, and `uv sync --group mermaid` (or a plain `uv sync`) installs it. See
+[A fenced block shows as source code](#troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin).
+
 <a id="troubleshooting-chart-blocks-show-as-source-code"></a>
 
 ### Chart blocks show as source code

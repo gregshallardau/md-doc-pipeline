@@ -8,6 +8,10 @@ Mermaid diagrams are drawn from the theme CSS the PDF builder uses, and Word and
 that same theme, so a diagram has the same colours in every format. Nothing needs configuring:
 a branded theme gives branded diagrams. To control them, describe the palette in the theme.
 
+The core reads these colours (`md_doc.api.diagram_theme` and `theme_tokens`), so the Mermaid
+plugin, charts, tables and any other [plugin](../../md-doc-workspace/references/plugins.md#plugins) that draws a figure share one palette,
+one type scale and one set of measured fonts.
+
 **What is read.** Where a theme has several layers (a client theme that `@import`s the brand
 theme), the declaration that comes last wins, so a client override changes its diagrams too. A
 colour can be hex, `rgb()`, `hsl()`, a name such as `crimson`, or `var(--your-variable)`.
