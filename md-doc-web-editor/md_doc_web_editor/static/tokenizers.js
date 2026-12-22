@@ -62,7 +62,7 @@
         'pdf_bookmarks', 'pdf_bookmark_depth', 'pdf_layout_check',
         'description', 'keywords', 'print_marks', 'bleed',
         // Typography, numbering, navigation and page layout (PDF)
-        'lang', 'fonts', 'font_features', 'tabular_numbers', 'hyphenate',
+        'lang', 'accessibility', 'fonts', 'font_features', 'tabular_numbers', 'hyphenate',
         'page_footnotes', 'xref_pages', 'numbered_headings', 'numbered_headings_depth',
         'heading_number_style', 'duplex', 'binding_margin', 'chapter_break',
         'header_first_page', 'header_layout', 'footer_layout',

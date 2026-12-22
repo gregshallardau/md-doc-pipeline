@@ -238,7 +238,9 @@ class TestMergeFieldReferences:
 
 class TestCleanFile:
     def test_fully_valid_document_returns_no_issues(self, tmp_repo):
-        (tmp_repo / "_meta.yml").write_text("author: Blueshift Labs\noutputs: [dotx]\n")
+        (tmp_repo / "_meta.yml").write_text(
+            "author: Blueshift Labs\noutputs: [dotx]\nlang: en-GB\n"
+        )
         (tmp_repo / "_merge_fields.yml").write_text("contact_name: Full name\n")
         tmpl_dir = tmp_repo / "templates"
         tmpl_dir.mkdir()

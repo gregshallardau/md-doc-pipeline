@@ -2398,6 +2398,13 @@ kbd {
   height: 35px;
   min-height: 35px;
 }
+#problems-accessibility {
+  margin-right: 12px;
+}
+#problems-accessibility.active {
+  color: var(--accent);
+  font-weight: 650;
+}
 .problems-content {
   padding: 0 8px 12px;
 }
