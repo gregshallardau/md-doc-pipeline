@@ -14,6 +14,11 @@ A block the renderer declines (returns ``None``), or that cannot be drawn in
 this format, stays a code block. A block whose language belongs to a known
 plugin that is not installed also stays a code block, with one warning per run
 naming the plugin; ``md-doc lint`` reports it per document.
+
+This is the ``diagrams`` build stage (:mod:`md_doc.stages`): each plugin's
+renders are timed as one ``diagrams`` entry named after the plugin, and when the
+stage is turned off (``--skip diagrams``, ``build_stages: {diagrams: false}``)
+every fence stays a code block.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from . import stages
 from .plugins import Figure, RenderContext, install_hint, registry
 
 logger = logging.getLogger(__name__)
@@ -73,10 +79,17 @@ def _render(language: str, source: str, ctx: RenderContext) -> Sequence[Figure] 
         _warn_missing(language)
         return None
     name, render = found
+    handle = stages.begin("diagrams", plugin=name, detail=language)
     if reg.is_builtin(name):
-        return render(source, ctx)
+        try:
+            figures = render(source, ctx)
+        except BaseException as exc:
+            handle.fail(exc)
+            raise
+        handle.end()
+        return figures
     try:
-        return render(source, ctx)
+        figures = render(source, ctx)
     except Exception as exc:  # a plugin's bug must not stop the build
         logger.warning(
             "Plugin %r failed on a ```%s block: %s: %s; leaving it as a code block",
@@ -85,7 +98,20 @@ def _render(language: str, source: str, ctx: RenderContext) -> Sequence[Figure] 
             type(exc).__name__,
             exc,
         )
+        handle.end()
         return None
+    handle.end()
+    return figures
+
+
+def _skip(html: str, config: Mapping[str, Any] | None) -> bool:
+    """Is the diagrams stage off? Reports it as skipped when the page has fences."""
+    if not stages.is_skipped("diagrams", config):
+        return False
+    fences = registry().fences
+    if any(m.group(1) in fences or install_hint(m.group(1)) for m in _BLOCK_RE.finditer(html)):
+        stages.skipped("diagrams")
+    return True
 
 
 def _figure_html(fig: Figure) -> str | None:
@@ -142,6 +168,8 @@ def render_html(
     repo_root: Path | None = None,
 ) -> str:
     """Replace rendered fences in PDF-bound *html* with inline figures."""
+    if _skip(html, config):
+        return html
     ctx = _context("pdf", theme, config, doc_path, repo_root)
 
     def _replace(m: re.Match[str]) -> str:
@@ -174,6 +202,8 @@ def render_images(
     PNGs are appended to *images*; a fence that cannot be rasterised (no
     cairosvg, or an ``html``-only figure) stays a code block.
     """
+    if _skip(html, config):
+        return html
     ctx = _context(fmt, theme, config, doc_path, repo_root)
 
     def _replace(m: re.Match[str]) -> str:

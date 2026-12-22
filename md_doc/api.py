@@ -22,6 +22,8 @@ Groups:
   :func:`load_merge_fields`.
 - **Lint** -- :class:`LintIssue`, :func:`lint_file`, :func:`lint_directory`,
   :func:`iter_fences`.
+- **Build stages** -- :data:`STAGES`, :class:`StageEvent` and
+  :func:`subscribe_stages` (watch the build's event stream).
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from typing import Any
 
 from . import diagram_theme as _dt
 from .linter import LintIssue
+from .stages import STAGES, StageEvent, subscribe as subscribe_stages
 from .plugins import (
     API_VERSION,
     ConfigKey,
@@ -268,6 +271,8 @@ __all__ = [
     "LintIssue",
     "LintMessage",
     "LintRule",
+    "STAGES",
+    "StageEvent",
     "Plugin",
     "RenderContext",
     "coerce_bool",
@@ -290,6 +295,7 @@ __all__ = [
     "resolve_asset",
     "resolve_theme_css",
     "series_colours",
+    "subscribe_stages",
     "svg_natural_width",
     "svg_to_png",
     "text_width",

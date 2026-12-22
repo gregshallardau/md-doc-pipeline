@@ -82,6 +82,8 @@ uv run md-doc build workspace/               # incremental: skips docs whose out
                                              #   than the source, config, theme and templates
 uv run md-doc build workspace/ --force       # rebuild everything, ignoring the freshness check
 uv run md-doc build workspace/ -j 8          # build up to 8 documents in parallel
+uv run md-doc build workspace/acme/ --stages  # per-stage status, time, plugin, warnings
+uv run md-doc build workspace/ --skip diagrams  # turn a stage off (lint, diagrams); --no-lint = --skip lint
 
 # Scaffold
 uv run md-doc new folder clients/acme --in workspace/blueshift/  # new folder + _meta.yml
@@ -189,6 +191,14 @@ cover_page: false  # default — applies to pdf and dotx; set true to add a cove
 ```
 
 ### Core pipeline (per document)
+
+Every step below is a named **build stage** (`md_doc/stages.py`: `config` → `lint` → `render` →
+`review` → `directives` → `diagrams` → `html` → `layout` → `finish` → `write`). Builders open
+and close stages with `stages.begin(name)` / `.end()`; `fences.py` times each plugin as a
+`diagrams` entry; `cli._build_document` wraps each document in `stages.run()` and returns its
+events as `result["stages"]`. `--stages`, `--skip`, `build_stages` and `--debug` timing all read
+that one stream (`md_doc.api.subscribe_stages` for other tools). Only `lint` and `diagrams` are
+skippable (`stages.SKIPPABLE`). Full mapping per format: `docs/handbook.md#commands-build-stages`.
 
 1. **Config resolution** (`config.py`) — walks filesystem from repo root to document directory, shallow-merging each `_meta.yml` encountered; document YAML frontmatter has highest precedence. Repo root is auto-detected via `.git/` or `pyproject.toml`.
 

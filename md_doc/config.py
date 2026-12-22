@@ -79,8 +79,16 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+#: Core keys whose cascade levels combine instead of replacing each other.
+#: ``build_stages`` toggles one stage per entry, so a folder that turns off
+#: ``diagrams`` keeps its parent's ``lint: false``.
+_APPEND_KEYS = frozenset({"build_stages"})
+
+
 def _merge_strategy(key: str) -> str:
-    """``replace`` for every core key; a plugin's config key may declare ``append``."""
+    """``replace`` for core keys (bar :data:`_APPEND_KEYS`); plugin keys may ``append``."""
+    if key in _APPEND_KEYS:
+        return "append"
     from .plugins import registry
 
     spec = registry().config_key(key)

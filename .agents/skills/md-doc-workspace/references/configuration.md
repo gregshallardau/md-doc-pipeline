@@ -323,6 +323,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `review_markup` | enum | `accept` | What a build does with CriticMarkup review marks: `accept` every change, `reject` every change, `show` them (PDF colours and comment footnotes, Word tracked changes and comments), `simple` (final text with change bars, highlights and comments), or `hybrid` (final text with a light highlight and bars, the changes and comments written out in a margin column). |
 | `review_author` | string | `Reviewer` | Author name on Word tracked changes and comments (`show` and `simple` modes). |
 | `review_exports` | list | — | Build several review versions at once, one file each: `clean`, `original`, `simple`, `hybrid`, `markup` (alias `full`). Files get a `-clean`, `-original`, `-simple`, `-hybrid` or `-markup` suffix. |
+| `build_stages` | mapping | all on | Turn [build stages](commands.md#commands-build-stages) on or off: stage → `true`/`false`, e.g. `{lint: false, diagrams: false}`. Only `lint` and `diagrams` can be turned off. **Merges** down the cascade entry by entry. `md-doc build --skip` adds to it. |
 | `sync_target` | enum | — | `azure`, `s3` or `local`. |
 | `sync_config` | mapping | — | Backend settings; `${NAME}` is replaced from the environment. |
 | `export` | boolean | `false` | Mark a note for `md-doc export` (inheritable from `_meta.yml`). |

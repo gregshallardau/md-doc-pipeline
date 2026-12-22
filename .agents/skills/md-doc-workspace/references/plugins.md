@@ -154,6 +154,7 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
 | Config | `load_config`, `find_repo_root`, `coerce_bool`, `load_merge_fields` |
 | Lint | `LintIssue`, `lint_file`, `lint_directory`, `iter_fences(body, first_line)` |
+| Build stages | `STAGES` (in order), `StageEvent`, `subscribe_stages(callback)` (returns an unsubscribe function; see [build stages](commands.md#commands-build-stages)) |
 
 **Boundaries CI enforces.** The core never imports a plugin, and a plugin imports only
 `md_doc.api` (import-linter contracts in `pyproject.toml`, run as `uv run lint-imports`, and

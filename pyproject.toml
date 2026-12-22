@@ -168,6 +168,7 @@ forbidden_modules = [
     "md_doc.refactor",
     "md_doc.register",
     "md_doc.renderer",
+    "md_doc.stages",
     "md_doc.sync",
     "md_doc.table_layout",
     "md_doc.table_striping",

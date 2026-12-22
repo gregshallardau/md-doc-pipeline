@@ -6428,6 +6428,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `review_markup` | enum | `accept` | What a build does with CriticMarkup review marks: `accept` every change, `reject` every change, `show` them (PDF colours and comment footnotes, Word tracked changes and comments), `simple` (final text with change bars, highlights and comments), or `hybrid` (final text with a light highlight and bars, the changes and comments written out in a margin column). |
 | `review_author` | string | `Reviewer` | Author name on Word tracked changes and comments (`show` and `simple` modes). |
 | `review_exports` | list | — | Build several review versions at once, one file each: `clean`, `original`, `simple`, `hybrid`, `markup` (alias `full`). Files get a `-clean`, `-original`, `-simple`, `-hybrid` or `-markup` suffix. |
+| `build_stages` | mapping | all on | Turn [build stages](#commands-build-stages) on or off: stage → `true`/`false`, e.g. `{lint: false, diagrams: false}`. Only `lint` and `diagrams` can be turned off. **Merges** down the cascade entry by entry. `md-doc build --skip` adds to it. |
 | `sync_target` | enum | — | `azure`, `s3` or `local`. |
 | `sync_config` | mapping | — | Backend settings; `${NAME}` is replaced from the environment. |
 | `export` | boolean | `false` | Mark a note for `md-doc export` (inheritable from `_meta.yml`). |
@@ -6466,7 +6467,7 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 |--------|-------------|
 | `--version` | Show the version and exit. |
 | `--log-level [debug\|info\|warning\|error]` | Logging verbosity (default `warning`). |
-| `--debug` | Shortcut for `--log-level debug`: sync retries, config and theme warnings, per-document timing. |
+| `--debug` | Shortcut for `--log-level debug`: sync retries, config and theme warnings, per-document and per-[stage](#commands-build-stages) timing. |
 | `--quiet` | Shortcut for `--log-level error`: errors only. |
 
 <a id="commands-commands-at-a-glance"></a>
@@ -6514,7 +6515,9 @@ not built as documents.
 | `-f, --format [pdf\|docx\|dotx\|pptx\|all]` | Force the output format(s), overriding each document's `outputs`. |
 | `-t, --theme FILE` | Use this `_pdf-theme.css` instead of the normal cascade for this build. |
 | `--strict` | Fail on undefined Jinja2 variables instead of rendering them empty. |
-| `--no-lint` | Skip the pre-flight lint (to build anyway while iterating). |
+| `--no-lint` | Skip the pre-flight lint (to build anyway while iterating). Same as `--skip lint`. |
+| `--skip STAGE` | Turn a [build stage](#commands-build-stages) off for this run; repeatable. Only `lint` and `diagrams` can be skipped; asking to skip any other stage is refused with an error. Adds to the `build_stages` config key. |
+| `--stages` | Print each document's [build stages](#commands-build-stages) after its outputs: status, time, the plugin that ran it and its warnings. |
 | `--dry-run` | Print what would be built without building. |
 | `--force` | Rebuild everything. By default a document is skipped when its outputs are newer than its source, config, theme, templates and the md-doc code itself. |
 | `--review [accept\|reject\|show\|simple\|hybrid]` | What to do with CriticMarkup review marks for this build, overriding `review_markup` and `review_exports` (see [review markup](#markdown-review-markup)). |
@@ -6531,6 +6534,75 @@ md-doc build -w acme                               # a named remote workspace
 
 PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` becomes
 `intake-form.pdf`.
+
+<a id="commands-build-stages"></a>
+
+#### Build stages
+
+A build is a sequence of named stages. Every stage reports when it starts and ends, how long it
+took, its status (`ok`, `warning`, `failed` or `skipped`), the warnings md-doc logged while it
+ran, and the plugin that ran it (`core` for md-doc itself):
+
+| Stage | What it does |
+|-------|--------------|
+| `config` | Resolves the `_meta.yml` cascade and frontmatter, the output paths and the freshness check. Once per document. |
+| `lint` | The pre-flight lint. Once per build, before any document. |
+| `render` | Jinja2: variables, includes, macros. Once per document. |
+| `review` | CriticMarkup review marks (`review_markup`). |
+| `directives` | Page and section breaks, `<!-- columns -->`/`<!-- grid -->` blocks, `?[…]` form fields, `:::` components, slide markers. |
+| `diagrams` | Fenced blocks a plugin draws (Mermaid, charts, …). One entry per plugin; when a plugin drew more than one block the view shows how many. |
+| `html` | Markdown to HTML and the HTML clean-up (tables, footnotes, review notes), then the page itself. Diagrams are drawn from the converted HTML, so `html` is timed on both sides of `diagrams` and shown as one total. |
+| `layout` | PDF: WeasyPrint lays out the pages and builds the PDF objects (including the measuring pass for margin notes). Word: building the document (page setup, header and footer, cover, body). Slides: splitting the content into slides and placing it. |
+| `finish` | PDF: form-field metadata, change bars and the layout check. Word: change bars, contents and caption fields, schema order. Slides have no `finish`. |
+| `write` | Writing the file (Word: and its theme and compatibility patches). |
+
+`md-doc build --stages` prints them under each document, in that order (`render` and `config` once,
+then one block per format):
+
+```
+  report.md  →  pdf
+    ✓ wrote report.pdf
+      ✓ config                           0.9 ms
+      ✓ render                           1.0 ms
+      ✓ pdf/review                       0.1 ms
+      ✓ pdf/directives                   0.4 ms
+      ! pdf/diagrams [mermaid]          42.1 ms  1 warning(s)
+          Mermaid flowchart: could not read 'graph TD; A' …
+      ✓ pdf/html                        29.9 ms
+      ✓ pdf/layout                     109.6 ms
+      ✓ pdf/finish                       0.1 ms
+      ✓ pdf/write                        1.3 ms
+```
+
+`✓` is ok, `!` a warning, `✗` failed (with the error) and `–` skipped. A document that is already
+up to date shows only `config`. `--debug` prints the same lines in the log, with each document's
+total time. The `lint` line appears once, above the documents.
+
+**Turning stages off.** `lint` and `diagrams` can be turned off; every other stage is needed to
+produce the output, and asking to skip one is refused with an error that lists the stages you can
+skip. With `diagrams` off, fenced diagram blocks stay code blocks, which is quicker while you are
+editing text. Use `--skip` for one run, or the `build_stages` config key in frontmatter or any
+`_meta.yml`:
+
+```yaml
+build_stages:
+  lint: false       # this folder's drafts build without the pre-flight lint
+  diagrams: false   # leave diagram blocks as code
+```
+
+`build_stages` cascades **entry by entry**: a deeper level that sets `diagrams: false` keeps its
+parent's `lint: false`, and `lint: true` turns lint back on below a folder that turned it off.
+`--skip` adds to what the config turns off. A required stage set to `false` (for example
+`html: false`) is an error in `md-doc lint` and stops that document's build.
+
+The pre-flight lint skips documents whose `build_stages` turns lint off; templates and `_meta.yml`
+files are still linted.
+
+**Watching the stream from Python.** `md_doc.api.subscribe_stages(callback)` calls `callback`
+with every stage event in the process (a `StageEvent`: `kind` `start` or `end`, `stage`,
+`plugin`, `doc`, `fmt`, `duration`, `status`, `warnings`, `error`) and returns a function that
+unsubscribes. `md_doc.api.STAGES` lists the stages in order. See
+[the plugin API](#plugins-writing-a-plugin).
 
 <a id="commands-lint"></a>
 
@@ -7546,6 +7618,7 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
 | Config | `load_config`, `find_repo_root`, `coerce_bool`, `load_merge_fields` |
 | Lint | `LintIssue`, `lint_file`, `lint_directory`, `iter_fences(body, first_line)` |
+| Build stages | `STAGES` (in order), `StageEvent`, `subscribe_stages(callback)` (returns an unsubscribe function; see [build stages](#commands-build-stages)) |
 
 **Boundaries CI enforces.** The core never imports a plugin, and a plugin imports only
 `md_doc.api` (import-linter contracts in `pyproject.toml`, run as `uv run lint-imports`, and

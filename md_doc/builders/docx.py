@@ -52,6 +52,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
+from .. import stages
 from ..config import coerce_bool
 from ..forms import collapse_select_markup
 from ..table_layout import (
@@ -5320,8 +5321,10 @@ def build(
         review_author,
     )
 
+    review = stages.begin("review")
     review_counts = review_marks(_strip_frontmatter(rendered_md))
     body = prepare_review_markup(_strip_frontmatter(rendered_md), config, "docx")
+    review.end()
     title: str = config.get("title") or _extract_title(body) or out_path.stem
     # Same defaults as the PDF builder so the cover carries identical metadata
     # (the PDF always shows an author and a date).
@@ -5332,6 +5335,7 @@ def build(
 
     date_str: str = document_date(doc_path, config, repo_root=repo_root).text
 
+    directives = stages.begin("directives")
     if cover_page:
         # The first H1 becomes the cover title. Without a cover the H1 stays in
         # the body as a Heading 1 — exactly what the PDF does.
@@ -5350,7 +5354,9 @@ def build(
         body = _convert_form_fields_for_dotx(body)
     else:
         body = _strip_form_fields_for_docx(body)
+    directives.end()
 
+    html_stage = stages.begin("html")
     from ..footnotes import mark_for_word
     from ..math import markdown_html, render_math
     from ..toc import toc_extension_config
@@ -5406,6 +5412,7 @@ def build(
     from ..fences import render_images as _render_fences
 
     mermaid_images: list[tuple[bytes, int, int]] = []
+    html_stage.end()
     html = _render_fences(
         html,
         mermaid_theme,
@@ -5415,8 +5422,13 @@ def build(
         doc_path=doc_path,
         repo_root=repo_root,
     )
+    html_stage = stages.begin("html")
     html = _render_component_svgs(html, mermaid_images)
+    html_stage.end()
 
+    # "layout" for Word: building the document model (page setup, header and
+    # footer, cover, then the body walker).
+    layout = stages.begin("layout")
     doc = Document()
     from ..bullets import apply_word_bullet
 
@@ -5549,6 +5561,8 @@ def build(
         builder.feed(html)
     finally:
         _FOOTNOTES.reset(footnotes_token)
+    layout.end()
+    finish = stages.begin("finish")
     builder.apply_change_bars()
     from ..toc import insert_word_caption_lists, insert_word_toc_fields
 
@@ -5558,7 +5572,9 @@ def build(
     _collapse_paragraph_margins(doc, builder._fixed_margins)
     # Word rejects property elements that are out of schema order or repeated.
     normalize_document(doc)
+    finish.end()
 
+    write = stages.begin("write")
     doc.save(str(out_path))
 
     # Patch the document theme XML to match the CSS font — ensures LibreOffice
@@ -5571,3 +5587,4 @@ def build(
 
     if is_dotx:
         _patch_to_dotx(out_path)
+    write.end()

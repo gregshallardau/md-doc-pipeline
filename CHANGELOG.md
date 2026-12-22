@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Build stages** (part of #93). A build is now a sequence of named stages (`config`, `lint`,
+  `render`, `review`, `directives`, `diagrams`, `html`, `layout`, `finish`, `write`), each
+  reporting start and end, duration, status (ok, warning, failed, skipped), its warnings and the
+  plugin that ran it (`diagrams` has one entry per plugin) through one event stream
+  (`md_doc.api.subscribe_stages`). `md-doc build --stages` prints the per-stage view;
+  `--skip STAGE` (repeatable) turns off `lint` or `diagrams` and refuses stages the output needs;
+  `--no-lint` is now the same as `--skip lint`. The new `build_stages` config key toggles stages
+  and cascades entry by entry. `--debug` per-document timing now comes from the same stream and
+  adds a line per stage.
 - Mermaid flowcharts: fans of three or more lines leaving or entering one node share one trunk (drawn like any
   other line) that branches later; the trunk lines up with a branch so merges don't hook, and unrelated lines
   sharing a channel stay 14px apart (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
