@@ -208,6 +208,7 @@ def _assert_in_order(rows: list[stages.StageSummary], fmt: str) -> None:
 
 def test_pdf_build_reports_every_stage_in_order(repo: Path) -> None:
     pytest.importorskip("weasyprint")
+    pytest.importorskip("md_doc_mermaid", reason="needs the mermaid plugin")
     doc = _doc(repo, body=MERMAID)
     result = _build(repo, doc, "pdf")
     assert not result["errored"], result["events"]
@@ -245,6 +246,7 @@ def test_docx_and_pptx_stage_mapping(repo: Path) -> None:
 
 def test_skip_diagrams_leaves_fences_as_code(repo: Path) -> None:
     pytest.importorskip("docx")
+    pytest.importorskip("md_doc_mermaid", reason="needs the mermaid plugin")
     pytest.importorskip("cairosvg")
     doc = _doc(repo, frontmatter="outputs: [docx]\n", body=MERMAID)
 
