@@ -27,6 +27,7 @@ from typing import Any
 import click
 import yaml
 
+from . import stages
 from .config import _find_repo_root, get_output_formats, load_config, load_merge_fields
 from .renderer import render
 
@@ -290,19 +291,58 @@ def _build_document(
     force: bool,
     verbose: bool,
     review: str | None = None,
+    skip: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Build one document to all its formats. Pure/worker-safe: returns a result
     dict (no console I/O) so it can run in a process pool.
 
     Result keys: ``rel`` (str), ``formats`` (list[str]), ``events``
     (list of ``(level, text)`` where level is wrote|skip|error|warn),
-    ``built`` (int), ``skipped`` (int), ``errored`` (bool).
+    ``built`` (int), ``skipped`` (int), ``errored`` (bool), ``stages`` (the
+    document's ``end`` :class:`~md_doc.stages.StageEvent` dicts, in order) and
+    ``seconds`` (wall time). *skip* is the stages ``--skip`` turned off; the
+    document's ``build_stages`` config can turn off more.
     """
+    with stages.run(doc=_rel(doc_path, root), skip=skip) as run:
+        result = _build_document_stages(
+            doc_path,
+            run,
+            root=root,
+            cascade_root=cascade_root,
+            output=output,
+            theme=theme,
+            fmt=fmt,
+            strict=strict,
+            force=force,
+            verbose=verbose,
+            review=review,
+        )
+    result["stages"] = [event.to_dict() for event in run.events if event.kind == "end"]
+    result["seconds"] = run.elapsed
+    return result
+
+
+def _build_document_stages(
+    doc_path: Path,
+    run: stages.Run,
+    *,
+    root: Path,
+    cascade_root: Path,
+    output: Path | None,
+    theme: Path | None,
+    fmt: str,
+    strict: bool,
+    force: bool,
+    verbose: bool,
+    review: str | None,
+) -> dict[str, Any]:
+    """:func:`_build_document` inside its stage run."""
     events: list[tuple[str, str]] = []
     built = 0
     skipped = 0
     errored = False
 
+    config_stage = stages.begin("config")
     config = load_config(doc_path, repo_root=cascade_root)
     config = _render_config_strings(config)
     if theme is not None:
@@ -312,6 +352,19 @@ def _build_document(
         config.pop("review_exports", None)  # an explicit --review is a single build
 
     formats = get_output_formats(config) if fmt == "all" else [fmt]
+    try:
+        run.skip = run.skip | stages.config_skips(config)
+    except stages.StageError as exc:
+        config_stage.end("failed", str(exc))
+        events.append(("error", str(exc)))
+        return {
+            "rel": _rel(doc_path, root),
+            "formats": formats,
+            "events": events,
+            "built": built,
+            "skipped": skipped,
+            "errored": True,
+        }
 
     effective_output = output
     if effective_output is None:
@@ -364,6 +417,7 @@ def _build_document(
             skipped += 1
         else:
             stale.append((format_name, out_path, review_mode))
+    config_stage.end()
 
     if not stale:
         return {
@@ -376,7 +430,8 @@ def _build_document(
         }
 
     try:
-        rendered_md = render(doc_path, repo_root=cascade_root, strict=strict)
+        with stages.stage("render"):
+            rendered_md = render(doc_path, repo_root=cascade_root, strict=strict)
     except Exception as exc:
         msg = f"render failed: {type(exc).__name__}: {exc}"
         if verbose:
@@ -397,33 +452,22 @@ def _build_document(
         out_path.parent.mkdir(parents=True, exist_ok=True)
         build_config = {**config, "review_markup": review_mode} if review_mode else config
         try:
-            if format_name == "pdf":
-                from .builders.pdf import build as build_pdf  # type: ignore[import]
-
-                build_pdf(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            elif format_name == "docx":
-                from .builders.docx import build as build_docx  # type: ignore[import]
-
-                build_docx(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            elif format_name == "dotx":
-                from .builders.dotx import build as build_dotx  # type: ignore[import]
-
-                build_dotx(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            elif format_name == "pptx":
-                from .builders.pptx import build as build_pptx  # type: ignore[import]
-
-                build_pptx(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            else:
+            builder = _builder_for(format_name)
+            if builder is None:
                 events.append(("warn", f"unknown format '{format_name}' — skipped"))
                 continue
+            with stages.output_format(format_name):
+                try:
+                    builder(
+                        rendered_md,
+                        build_config,
+                        out_path,
+                        doc_path=doc_path,
+                        repo_root=cascade_root,
+                    )
+                except BaseException as exc:
+                    stages.fail_open(exc)
+                    raise
             # Builders may initialise a default theme; record the final inputs.
             out_path.with_name("." + out_path.name + ".md-doc-state").write_text(
                 signature(cascade_root, config, theme_dep)
@@ -466,6 +510,31 @@ def _build_document(
     }
 
 
+def _builder_for(format_name: str) -> Any:
+    """The ``build(rendered_md, config, out_path, *, doc_path, repo_root)`` for a format.
+
+    ``None`` for an unknown format; an ``ImportError`` when its builder's
+    dependencies are missing.
+    """
+    if format_name == "pdf":
+        from .builders.pdf import build as build_pdf  # type: ignore[import]
+
+        return build_pdf
+    if format_name == "docx":
+        from .builders.docx import build as build_docx  # type: ignore[import]
+
+        return build_docx
+    if format_name == "dotx":
+        from .builders.dotx import build as build_dotx  # type: ignore[import]
+
+        return build_dotx
+    if format_name == "pptx":
+        from .builders.pptx import build as build_pptx  # type: ignore[import]
+
+        return build_pptx
+    return None
+
+
 def _rel(p: Path, root: Path) -> str:
     try:
         return str(p.relative_to(root))
@@ -473,7 +542,7 @@ def _rel(p: Path, root: Path) -> str:
         return str(p)
 
 
-def _print_doc_result(res: dict[str, Any]) -> None:
+def _print_doc_result(res: dict[str, Any], *, show_stages: bool = False) -> None:
     """Render a :func:`_build_document` result to the console."""
     click.echo(f"  {_info(res['rel'])}  →  {_bold(', '.join(res['formats']))}")
     for level, text in res["events"]:
@@ -485,6 +554,133 @@ def _print_doc_result(res: dict[str, Any]) -> None:
             click.echo(f"    {_warn('WARN')} {text}", err=True)
         else:  # error
             click.echo(f"    {_err('ERROR')} {text}", err=True)
+    if show_stages:
+        _print_stage_rows(stages.summarize(res.get("stages", ())), indent="      ")
+
+
+_STATUS_MARK = {"ok": "✓", "warning": "!", "failed": "✗", "skipped": "–"}
+
+
+def _stage_label(row: stages.StageSummary) -> str:
+    label = f"{row.fmt}/{row.stage}" if row.fmt else row.stage
+    return label if row.plugin == stages.CORE else f"{label} [{row.plugin}]"
+
+
+def _stage_line(row: stages.StageSummary) -> str:
+    """One plain-text line of the ``--stages`` view (no colour)."""
+    if row.status == "skipped":
+        timing = "skipped"
+    else:
+        timing = f"{row.duration * 1000:7.1f} ms"
+    extra = ""
+    if row.count > 1 and row.plugin != stages.CORE:
+        extra = f"  ({row.count} blocks)"
+    if row.warnings:
+        extra += f"  {len(row.warnings)} warning(s)"
+    if row.error:
+        extra += f"  {row.error}"
+    return f"{_STATUS_MARK[row.status]} {_stage_label(row):<28} {timing}{extra}"
+
+
+def _print_stage_rows(rows: list[stages.StageSummary], *, indent: str) -> None:
+    """The compact per-stage view for ``md-doc build --stages``."""
+    paint = {"ok": _ok, "warning": _warn, "failed": _err, "skipped": _dim}
+    for row in rows:
+        click.echo(indent + paint[row.status](_stage_line(row)))
+        for warning in row.warnings[:3]:
+            click.echo(indent + "    " + _dim(warning.splitlines()[0] if warning else warning))
+        if len(row.warnings) > 3:
+            click.echo(indent + "    " + _dim(f"… {len(row.warnings) - 3} more"))
+
+
+def _log_stage_timing(res: dict[str, Any]) -> None:
+    """``--debug`` timing for one document, read from its stage events."""
+    if not logger.isEnabledFor(logging.INFO):
+        return
+    logger.info("%s → %d built in %.2fs", res["rel"], res["built"], res.get("seconds", 0.0))
+    if logger.isEnabledFor(logging.DEBUG):
+        for row in stages.summarize(res.get("stages", ())):
+            logger.debug("%s   %s", res["rel"], _stage_line(row))
+
+
+def _lint_enabled(doc_path: Path, cascade_root: Path) -> bool:
+    """Does the document's ``build_stages`` leave lint on? (An invalid value: yes.)"""
+    try:
+        config = load_config(doc_path, repo_root=cascade_root)
+        return "lint" not in stages.config_skips(config)
+    except stages.StageError:
+        return True  # lint reports the bad build_stages value
+    except Exception:
+        return True
+
+
+def _preflight_lint(
+    root: Path,
+    single_file: Path | None,
+    docs: list[Path],
+    cascade_root: Path,
+    skip: frozenset[str],
+) -> None:
+    """The ``lint`` stage: lint what is about to be built; exit on errors.
+
+    Abort on errors so users see all issues in one pass rather than having the
+    build halt-and-resume on the first broken doc. Warnings are printed but
+    don't abort. Scope the lint to what we're actually building: a single-file
+    build lints only that file, so an unrelated sibling's lint error can't block
+    the file you asked for. Documents whose ``build_stages`` turns lint off are
+    left out.
+    """
+    if "lint" in skip:
+        stages.skipped("lint", detail="--skip lint")
+        return
+    handle = stages.begin("lint", detail=f"{len(docs)} document(s)")
+    if single_file is not None:
+        from .linter import lint_file as _lint_file
+
+        lint_results = (
+            {single_file: _lint_file(single_file, repo_root=cascade_root)}
+            if _lint_enabled(single_file, cascade_root)
+            else {}
+        )
+    else:
+        from .linter import lint_directory as _lint_dir
+
+        lint_results = _lint_dir(
+            root,
+            repo_root=cascade_root,
+            include=lambda doc: _lint_enabled(doc, cascade_root),
+        )
+    lint_errors: list[str] = []
+    lint_warnings: list[str] = []
+    for path, issues in sorted(lint_results.items()):
+        try:
+            rel = path.relative_to(root)
+        except ValueError:
+            rel = path
+        for issue in issues:
+            line = f"  {_info(str(rel))}: {issue.message}"
+            if issue.severity == "error":
+                lint_errors.append(f"  {_err('ERROR')}{line}")
+                handle.warnings.append(f"{rel}: {issue.message}")
+            else:
+                lint_warnings.append(f"  {_warn('warn ')}{line}")
+                handle.warnings.append(f"{rel}: {issue.message}")
+
+    if lint_warnings:
+        click.echo(_dim("Lint warnings:"))
+        for w in lint_warnings:
+            click.echo(w)
+
+    if lint_errors:
+        handle.end("failed", f"{len(lint_errors)} lint error(s)")
+        click.echo(
+            _err("Lint errors — aborting build (use --skip lint or --no-lint to skip):"),
+            err=True,
+        )
+        for e in lint_errors:
+            click.echo(e, err=True)
+        sys.exit(1)
+    handle.end()
 
 
 def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
@@ -1044,10 +1240,30 @@ def _doctor_plugins() -> None:
     is_flag=True,
     default=False,
     help=(
-        "Skip the pre-flight lint check that runs before build. "
+        "Skip the pre-flight lint check that runs before build (same as --skip lint). "
         "Lint errors normally abort the build with a clear list of issues; "
         "use this flag to build anyway (e.g. while iterating)."
     ),
+)
+@click.option(
+    "--skip",
+    "skip_stages",
+    multiple=True,
+    metavar="STAGE",
+    type=click.Choice(list(stages.STAGES), case_sensitive=False),
+    help=(
+        "Turn a build stage off for this run (repeatable). Only "
+        + " and ".join(sorted(stages.SKIPPABLE))
+        + " can be skipped; the other stages are needed for the output. "
+        "Adds to the build_stages config key."
+    ),
+)
+@click.option(
+    "--stages",
+    "show_stages",
+    is_flag=True,
+    default=False,
+    help="Print each document's build stages: status, time, plugin and warnings.",
 )
 @click.option(
     "--dry-run", is_flag=True, default=False, help="Print what would be built without building."
@@ -1092,6 +1308,8 @@ def build(
     theme: Path | None,
     strict: bool,
     no_lint: bool,
+    skip_stages: tuple[str, ...],
+    show_stages: bool,
     dry_run: bool,
     force: bool,
     review: str | None,
@@ -1110,7 +1328,12 @@ def build(
       md-doc build products/ --format pdf
       md-doc build --workspace acme
       md-doc build -w acme --format dotx
+      md-doc build report.md --stages --skip diagrams
     """
+    try:
+        skip = stages.check_skips([*skip_stages, *(["lint"] if no_lint else [])])
+    except stages.StageError as exc:
+        raise click.UsageError(str(exc)) from exc
     repo_root = _find_repo_root(Path.cwd())
 
     if workspace is not None:
@@ -1155,39 +1378,10 @@ def build(
     # Warnings are printed but don't abort.  Scope the lint to what we're
     # actually building: a single-file build lints only that file, so an
     # unrelated sibling's lint error can't block the file you asked for.
-    if not no_lint:
-        if single_file is not None:
-            from .linter import lint_file as _lint_file
-
-            lint_results = {single_file: _lint_file(single_file, repo_root=cascade_root)}
-        else:
-            from .linter import lint_directory as _lint_dir
-
-            lint_results = _lint_dir(root, repo_root=cascade_root)
-        lint_errors: list[str] = []
-        lint_warnings: list[str] = []
-        for path, issues in sorted(lint_results.items()):
-            try:
-                rel = path.relative_to(root)
-            except ValueError:
-                rel = path
-            for issue in issues:
-                line = f"  {_info(str(rel))}: {issue.message}"
-                if issue.severity == "error":
-                    lint_errors.append(f"  {_err('ERROR')}{line}")
-                else:
-                    lint_warnings.append(f"  {_warn('warn ')}{line}")
-
-        if lint_warnings:
-            click.echo(_dim("Lint warnings:"))
-            for w in lint_warnings:
-                click.echo(w)
-
-        if lint_errors:
-            click.echo(_err("Lint errors — aborting build (use --no-lint to skip):"), err=True)
-            for e in lint_errors:
-                click.echo(e, err=True)
-            sys.exit(1)
+    with stages.run(skip=skip) as lint_run:
+        _preflight_lint(root, single_file, docs, cascade_root, skip)
+    if show_stages:
+        _print_stage_rows(stages.summarize(lint_run.events), indent="  ")
 
     errors: list[str] = []
     skipped = 0
@@ -1215,6 +1409,7 @@ def build(
             force=force,
             verbose=verbose,
             review=review.lower() if review else None,
+            skip=skip,
         )
 
     built_total = 0
@@ -1252,22 +1447,21 @@ def build(
                         force=force,
                         verbose=verbose,
                         review=review.lower() if review else None,
+                        skip=skip,
                     )
                     for d in docs
                 ]
                 for fut in futures:  # submission order → deterministic output
                     res = fut.result()
-                    _print_doc_result(res)
+                    _log_stage_timing(res)
+                    _print_doc_result(res, show_stages=show_stages)
                     _tally(res)
         else:
             logger.info("building %d document(s) sequentially", len(docs))
             for doc_path in docs:
-                t0 = time.perf_counter()
                 res = _build_one(doc_path)
-                logger.info(
-                    "%s → %d built in %.2fs", res["rel"], res["built"], time.perf_counter() - t0
-                )
-                _print_doc_result(res)
+                _log_stage_timing(res)
+                _print_doc_result(res, show_stages=show_stages)
                 _tally(res)
     finally:
         _set_image_cache(False)

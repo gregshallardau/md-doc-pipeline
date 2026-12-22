@@ -36,6 +36,7 @@ import weasyprint  # noqa: E402
 
 from ..accessibility import LOGO_ALT  # noqa: E402
 from ..config import coerce_bool  # noqa: E402
+from .. import stages  # noqa: E402
 from ._cover import footer_band_geometry  # noqa: E402
 from ..forms import collapse_select_markup  # noqa: E402
 from ..renderer import BLANK_MARKER_RE  # noqa: E402
@@ -2015,8 +2016,10 @@ def build(
 
     # Strip frontmatter (already processed by renderer)
     body = re.sub(r"^---\s*\n.*?\n---\s*\n", "", rendered_md, count=1, flags=re.DOTALL)
+    review = stages.begin("review")
     review_counts = review_marks(body)
     body = prepare_review_markup(body, config, "pdf")
+    review.end()
 
     title: str = config.get("title") or _extract_title(body) or out_path.stem
     author: str = config.get("author", "Document Producer")
@@ -2096,6 +2099,7 @@ def build(
                 "page_header_bar_logo_position", config.get("header_logo_position", "right")
             )
 
+    directives = stages.begin("directives")
     if cover_page:
         body = _strip_leading_h1(body)
     from ..pagination import inject_section_breaks, pdf_sections
@@ -2108,7 +2112,9 @@ def build(
     from ..components import expand_components
 
     body = expand_components(body, "pdf", config.get("callout_style"), config.get("callouts"))
+    directives.end()
 
+    html_stage = stages.begin("html")
     from ..math import markdown_html, render_math
     from ..toc import toc_extension_config
 
@@ -2179,9 +2185,11 @@ def build(
     from ..fences import render_html as _render_fences
 
     mermaid_theme = diagram_theme(css_text, config, resolve_config_path)
+    html_stage.end()
     html_body = _render_fences(
         html_body, mermaid_theme, config=config, doc_path=doc_path, repo_root=repo_root
     )
+    html_stage = stages.begin("html")
 
     primary_color = mermaid_theme.get("primary") if mermaid_theme else None
 
@@ -2267,6 +2275,8 @@ def build(
         doc_path=doc_path,
     )
     zoom = pdf_zoom(config)
+    html_stage.end()
+    layout = stages.begin("layout")
     if review_geometry:
         base_url = str(doc_path.resolve().parent if doc_path is not None else out_path.parent)
         html = spread_margin_notes(html, lambda markup: _measure_layout(markup, base_url))
@@ -2274,6 +2284,7 @@ def build(
     if zoom is not None:
         wp_kwargs["zoom"] = zoom
     if html_sink is not None:
+        layout.end()
         html_sink(html)
         return
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2288,13 +2299,39 @@ def build(
         finishers.append(change_bars_finisher(zoom or 1.0))
     finishers.append(layout_check_finisher(strict=coerce_bool(config.get("pdf_layout_check"))))
     finishers.append(display_title_finisher())
-    wp_kwargs["finisher"] = chain_finishers(*finishers)
-    _write_pdf(
-        html,
-        str(doc_path.resolve().parent if doc_path is not None else out_path.parent),
-        out_path,
-        wp_kwargs,
-    )
+    wp_kwargs["finisher"], last_stage = _staged_finisher(chain_finishers(*finishers), layout)
+    try:
+        _write_pdf(
+            html,
+            str(doc_path.resolve().parent if doc_path is not None else out_path.parent),
+            out_path,
+            wp_kwargs,
+        )
+    except BaseException as exc:
+        last_stage[0].fail(exc)
+        raise
+    last_stage[0].end()
+
+
+def _staged_finisher(
+    finisher: Callable[[Any, Any], None], layout: stages.StageHandle
+) -> tuple[Callable[[Any, Any], None], list[stages.StageHandle]]:
+    """Split WeasyPrint's one ``write_pdf`` call into layout, finish and write stages.
+
+    WeasyPrint lays the document out, calls the finisher, then writes the bytes,
+    so the finisher's start and end are the stage boundaries. ``last[0]`` is the
+    stage open when ``write_pdf`` returns (``layout`` if the finisher never ran).
+    """
+    last = [layout]
+
+    def staged(document: Any, pdf: Any) -> None:
+        last[0].end()
+        last[0] = stages.begin("finish")
+        finisher(document, pdf)
+        last[0].end()
+        last[0] = stages.begin("write")
+
+    return staged, last
 
 
 def _has_review_column(config: dict[str, Any], marks: dict[str, int]) -> bool:

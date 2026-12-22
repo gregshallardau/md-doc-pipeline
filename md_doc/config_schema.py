@@ -250,6 +250,8 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "review_markup",
         "review_author",
         "review_exports",
+        # build pipeline
+        "build_stages",
     }
     | BOOL_KEYS
 )
@@ -359,6 +361,10 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
                         f"expected any of {sorted(VARIANTS)}",
                     )
                 )
+        elif key == "build_stages":
+            from .stages import config_problems
+
+            issues.extend(("error", problem) for problem in config_problems(value))
         elif key in {"pdf_attachments", "pdf_xmp"}:
             if not all(isinstance(item, str) for item in _norm_list(value)):
                 issues.append(("error", f"'{key}' must be a path or a list of paths"))
