@@ -75,6 +75,55 @@ def parse_spec(source: str) -> dict[str, Any]:
     return spec
 
 
+_MARK_NAMES = {
+    "bar": "Bar chart",
+    "line": "Line chart",
+    "area": "Area chart",
+    "point": "Scatter plot",
+    "circle": "Scatter plot",
+    "square": "Scatter plot",
+    "arc": "Pie chart",
+    "rect": "Heat map",
+    "tick": "Strip plot",
+    "boxplot": "Box plot",
+    "geoshape": "Map",
+}
+
+
+def _title_text(title: Any) -> str:
+    if isinstance(title, dict):
+        title = title.get("text")
+    if isinstance(title, list):
+        title = " ".join(str(t) for t in title)
+    return " ".join(str(title or "").split())
+
+
+def _mark_name(spec: dict[str, Any]) -> str:
+    mark = spec.get("mark")
+    if isinstance(mark, dict):
+        mark = mark.get("type")
+    if isinstance(mark, str):
+        return _MARK_NAMES.get(mark, "Chart")
+    for key in ("layer", "concat", "hconcat", "vconcat"):
+        parts = spec.get(key)
+        if isinstance(parts, list) and parts and isinstance(parts[0], dict):
+            return _mark_name(parts[0])
+    return "Chart"
+
+
+def describe(source: str) -> tuple[str, str | None]:
+    """``(alt, long_desc)`` for a chart block: its kind and title, plus its
+    ``description`` (the spec's own accessibility text) as the long description."""
+    try:
+        spec = parse_spec(_unescape(source))
+    except ChartError:
+        return "Chart", None
+    name = "Chart" if is_vega(spec) else _mark_name(spec)
+    title = _title_text(spec.get("title"))
+    description = " ".join(str(spec.get("description") or "").split()) or None
+    return (f"{name}: {title}" if title else name), description
+
+
 def is_vega(spec: dict[str, Any]) -> bool:
     """True for a full Vega spec, False for Vega-Lite (the default)."""
     schema = str(spec.get("$schema", ""))

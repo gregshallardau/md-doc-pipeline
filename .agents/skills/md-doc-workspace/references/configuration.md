@@ -276,7 +276,8 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `section_bar_headings` | string | `h1,h2` | Which headings get bars. |
 | `description` | string | — | One-line summary written to the PDF Subject (and Word Subject) property. |
 | `keywords` | list | `tags` | PDF Keywords (and Word Keywords); a list or comma-separated string, falling back to `tags`. |
-| `lang` | string | `en` | Document language (BCP 47, e.g. `en-GB`, `de`) for hyphenation, screen readers and PDF metadata. |
+| `lang` | string | `en` (PDF) | Document language (BCP 47, e.g. `en-GB`, `de`) for hyphenation, screen readers and PDF metadata; when set, also Word's proofing language. `md-doc lint` warns when no level sets it ([Accessibility](../../md-doc-authoring/references/accessibility.md#accessibility-lint)). |
+| `accessibility` | `warn` / `strict` / `off` | `warn` | How `md-doc lint` reports [accessibility checks](../../md-doc-authoring/references/accessibility.md#accessibility-lint): warnings, errors, or not at all. |
 | `pdf_variant` | enum | — | PDF standard: `pdf/a-1b`…`pdf/a-4f` (archival), `pdf/ua-1`/`pdf/ua-2` (accessible), `pdf/x-1a`…`pdf/x-5g` (print). |
 | `pdf_version` | string | variant's | PDF version such as `1.7` or `2.0`. |
 | `pdf_identifier` | boolean or string | — | `true` writes an automatic file identifier; a string sets it. PDF/A variants always get one. |

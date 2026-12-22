@@ -25,7 +25,7 @@ def workspace(tmp_path: Path) -> Path:
     (tmp_path / ".git").mkdir()
     ws = tmp_path / "workspace" / "client"
     (ws / "documents").mkdir(parents=True)
-    (ws / "_meta.yml").write_text("author: Fixture\n")
+    (ws / "_meta.yml").write_text("author: Fixture\nlang: en\n")
     (ws / "documents" / "proposal.md").write_text("---\ntitle: Proposal\n---\n# Proposal\n")
     history = ws / ".editor-history"
     (history / "_meta.yml").mkdir(parents=True)

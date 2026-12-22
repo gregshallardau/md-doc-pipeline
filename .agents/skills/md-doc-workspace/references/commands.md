@@ -106,7 +106,10 @@ typed; PDF form fields have valid types and unique names; CriticMarkup marks are
 `tiers`, `flow`, `rings`, `matrix`, `process`) are valid YAML with known keys (warning, naming
 the component, the key and its line; see [Component options](../../md-doc-charts-diagrams/references/diagram-components.md#markdown-component-options));
 `chart` data files stay inside the project (error; see
-[Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega)).
+[Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega)); accessibility: images without alt text, skipped heading
+levels, empty or vague link text, tables without a header row, a missing `lang` and low-contrast
+theme colours (warning, or error with `accessibility: strict`; see
+[Lint checks](../../md-doc-authoring/references/accessibility.md#accessibility-lint)).
 Exits non-zero on errors; warnings do not affect the exit code.
 
 | Option | Description |

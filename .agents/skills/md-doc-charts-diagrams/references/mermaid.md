@@ -8,6 +8,11 @@ Fenced `mermaid` blocks render to inline SVG in PDF with no external service, co
 theme. In Word and PowerPoint they are embedded as images (this needs the `[mermaid]` extra,
 which installs `cairosvg`; without it the code block stays as text).
 
+Each diagram gets a text alternative for screen readers and Word/PowerPoint alt text: write
+Mermaid's `accTitle:` / `accDescr:`, or an `<!-- alt: … -->` comment before the fence; without
+either a description is generated ("Pie chart: Sales by region, 4 slices"). See
+[Accessibility](../../md-doc-authoring/references/accessibility.md#accessibility-text-alternatives).
+
 Diagrams are drawn by the `mermaid` [plugin](../../md-doc-workspace/references/plugins.md#plugins) (`plugins/mermaid`), which a plain
 `uv sync` installs. In an install without it (`uv sync --no-default-groups`, or the released
 core wheel) a `mermaid` block stays a code block and `md-doc lint` names the plugin to install

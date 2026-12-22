@@ -519,6 +519,7 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                                 "severity": item.severity,
                                 "message": item.message,
                                 "line": getattr(item, "line", None),
+                                "category": getattr(item, "category", None),
                             }
                         )
                 import re

@@ -167,7 +167,7 @@ def test_office_fences_become_numbered_pictures(monkeypatch):
     _install(monkeypatch, box=BOX)
     images: list = [(b"earlier", 1, 1)]
     out = fences.render_images(HTML, None, images, fmt="docx")
-    assert '<img src="mermaid://1" width="120">' in out
+    assert '<img src="mermaid://1" alt="Box diagram" width="120">' in out
     assert len(images) == 2 and images[1][0].startswith(b"\x89PNG")
 
 
@@ -371,7 +371,7 @@ def test_api_theme_and_text_measurement():
 
 
 def test_api_config_assets_and_theme_css(tmp_path):
-    doc = _doc(tmp_path, "---\ntitle: Doc\n---\n# {{ title }}\n", meta="author: A\n")
+    doc = _doc(tmp_path, "---\ntitle: Doc\n---\n# {{ title }}\n", meta="author: A\nlang: en\n")
     (tmp_path / "_theme.css").write_text("h1 { color: #112233 }")
     (tmp_path / "pic.png").write_bytes(b"x")
     assert api.find_repo_root(tmp_path / "doc.md") == tmp_path.resolve()

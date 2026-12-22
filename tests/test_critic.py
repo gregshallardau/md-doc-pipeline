@@ -274,7 +274,7 @@ def lint(tmp_path: Path, frontmatter: str, body: str):
 
     (tmp_path / ".git").mkdir(exist_ok=True)
     doc = tmp_path / "d.md"
-    doc.write_text(f"---\ntitle: T\n{frontmatter}---\n{body}")
+    doc.write_text(f"---\ntitle: T\nlang: en\n{frontmatter}---\n{body}")
     return lint_file(doc, repo_root=tmp_path)
 
 

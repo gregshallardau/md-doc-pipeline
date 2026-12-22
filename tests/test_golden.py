@@ -636,6 +636,39 @@ def test_word_fonts_are_pinned(built: Path) -> None:
     assert word_fonts <= {PINNED_FONT}, f"Word output names machine fonts: {sorted(word_fonts)}"
 
 
+_WORD_PARTS = re.compile(r"word/(document|header\d*|footer\d*)\.xml")
+
+
+def test_word_pictures_have_text_alternatives(built: Path) -> None:
+    """Every picture in the Word outputs has alt text or is marked decorative (#98)."""
+    from md_doc.accessibility import is_decorative
+
+    missing = []
+    for docx in sorted(built.rglob("*.docx")):
+        with zipfile.ZipFile(docx) as z:
+            for part in z.namelist():
+                if not _WORD_PARTS.fullmatch(part):
+                    continue
+                root = etree.fromstring(z.read(part))
+                for doc_pr in root.iter(
+                    "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}docPr"
+                ):
+                    if not (doc_pr.get("descr") or "").strip() and not is_decorative(doc_pr):
+                        missing.append(f"{docx.relative_to(built)}:{part}:{doc_pr.get('name')}")
+    assert not missing, f"pictures without alt text or a decorative flag: {missing}"
+
+
+def test_word_headings_do_not_skip_levels(built: Path) -> None:
+    """Body headings use real Heading N styles and never skip a level (#98)."""
+    for docx in sorted(built.rglob("*.docx")):
+        with zipfile.ZipFile(docx) as z:
+            xml = z.read("word/document.xml").decode()
+        levels = [int(n) for n in re.findall(r'<w:pStyle w:val="Heading(\d)"/>', xml)]
+        assert levels, f"{docx.name} has no Heading styles"
+        for before, after in zip(levels, levels[1:]):
+            assert after <= before + 1, f"{docx.name} skips from Heading {before} to {after}"
+
+
 @pytest.mark.parametrize("name", [n for n in OUTPUTS if n.endswith(".pdf")])
 def test_pdf_matches_approved(built: Path, name: str, request: pytest.FixtureRequest) -> None:
     pdf = _output(built, name)

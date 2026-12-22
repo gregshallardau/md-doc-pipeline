@@ -1,4 +1,5 @@
 author: md-doc-pipeline
+lang: en-GB
 outputs: [pdf]
 cover_page: true
 cover_label: Documentation

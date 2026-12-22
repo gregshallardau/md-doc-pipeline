@@ -116,6 +116,7 @@
     log: "",
     lintIssues: [],
     lintRevision: null,
+    problemsAccessibilityOnly: false,
     changeSignature: null,
     commands: [],
     commandIndex: 0,
@@ -2150,7 +2151,17 @@
   function renderProblems(message = null) {
     const container = $("problems-content");
     container.replaceChildren();
-    const issues = state.lintIssues;
+    // Accessibility view: the same rows, filtered to the accessibility checks.
+    const accessibility = state.lintIssues.filter((issue) => issue.category === "accessibility");
+    const toggle = $("problems-accessibility");
+    if (toggle) {
+      if (!accessibility.length) state.problemsAccessibilityOnly = false;
+      toggle.hidden = !accessibility.length;
+      toggle.textContent = `Accessibility (${accessibility.length})`;
+      toggle.setAttribute("aria-pressed", String(state.problemsAccessibilityOnly));
+      toggle.classList.toggle("active", state.problemsAccessibilityOnly);
+    }
+    const issues = state.problemsAccessibilityOnly ? accessibility : state.lintIssues;
     const errors = issues.filter((issue) => issue.severity === "error").length;
     $("problems-summary").textContent = issues.length
       ? `${errors} error(s), ${issues.length - errors} warning(s)`
@@ -4624,6 +4635,10 @@
     "trash-view": () => showTrash(),
     "quick-open": () => commandPalette(),
     lint: () => checkWorkspace(),
+    "problems-accessibility": () => {
+      state.problemsAccessibilityOnly = !state.problemsAccessibilityOnly;
+      renderProblems();
+    },
     appearance: () => {
       state.appearance =
         document.documentElement.dataset.theme === "dark" ? "light" : "dark";

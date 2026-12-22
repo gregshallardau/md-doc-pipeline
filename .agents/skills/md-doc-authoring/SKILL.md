@@ -20,12 +20,17 @@ compatibility: Needs a checkout or install of md-doc-pipeline (the md-doc comman
    `<!-- pagebreak -->` and `<!-- sectionbreak: landscape|portrait -->`
    ([markdown.md](references/markdown.md)).
 4. **Body** — tables, callouts, definition lists, footnotes, `$maths$`, images relative to
-   the document. For charts and diagrams use the `md-doc-charts-diagrams` skill.
+   the document. For charts and diagrams use the `md-doc-charts-diagrams` skill. Keep it
+   accessible: alt text on every informative image (`![What it shows](file.png)`), no skipped
+   heading levels, link text that names the destination, a header row on data tables, and an
+   `<!-- alt: … -->` line before a diagram whose generated description is not enough
+   ([accessibility.md](references/accessibility.md)).
 5. **Reuse** — `{{ variable }}` for values defined in the cascade, `{% include "x.md" %}` for
    shared wording, conditions/loops/macros for variants
    ([templates-and-logic.md](references/templates-and-logic.md)).
 6. **Validate** — `md-doc lint --render <file>` then `md-doc build <file-or-folder>`; open the
-   output. Without tools, return the source and say it was not built.
+   output. Fix the `accessibility:` warnings lint reports (or say why one stays, such as a
+   signature-block table). Without tools, return the source and say it was not built.
 
 ## Rules (from the handbook's agent preamble)
 
@@ -60,3 +65,4 @@ columns and grids, facing pages and print marks are one config key each — see
 | [markdown.md](references/markdown.md) | Every Markdown feature: callouts, captions, tables, images, page/section breaks, alignment |
 | [templates-and-logic.md](references/templates-and-logic.md) | Variables, includes, conditions, loops, macros, filters, literal braces, format differences |
 | [pdf-features.md](references/pdf-features.md) | WeasyPrint extras, one key each |
+| [accessibility.md](references/accessibility.md) | Alt text, diagram descriptions, tagged PDF / PDF/UA, lint checks, `lang`, contrast |

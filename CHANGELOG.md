@@ -7,6 +7,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Accessible output by default** (#98). Every picture, diagram and chart now has a text
+  alternative in every format: Markdown alt text, an `<!-- alt: … -->` comment before a fence,
+  Mermaid's `accTitle`/`accDescr`, a chart's `title`/`description`, a component's new `alt:`
+  option, or a generated English description ("Pie chart: Sales by region, 4 slices"). SVGs
+  get `role="img"`, `<title>` and `<desc>`; Word and PowerPoint pictures get alt text, and
+  decorative ones (`![](file)`, cover bands, page backgrounds) are *Mark as decorative*; logos
+  get "Logo". In a tagged PDF (`pdf_tags`, still opt-in, or `pdf_variant: pdf/ua-*`) inline
+  SVGs are tagged as figures with their text; every titled PDF asks viewers to show its title
+  (*DisplayDocTitle*); fillable PDF fields get an accessible name (title, label text or field
+  name). Word takes `lang` as its proofing language and `dc:language`. A PowerPoint slide with
+  no heading gets an off-slide "*previous title* (continued)" title. `md-doc lint` warns about
+  images without alt text, skipped heading levels, empty or vague link text, tables without a
+  header row, a missing `lang` and low-contrast theme colours (WCAG AA); the new
+  `accessibility` key (`warn` | `strict` | `off`) makes them errors or turns them off. The
+  editor's Problems panel gains an **Accessibility** filter. A reference document is validated
+  as PDF/UA-1 with veraPDF in a new CI job. Plugin API: `Figure` gains optional `alt` and
+  `long_desc`. Guide: docs/handbook.md#accessibility.
 - **Editor: rename and delete folders, a trash view, and Undo for Discard** (#88). The Files
   panel now renames folders in place (**F2** or right-click → **Rename**); open files follow and
   their history moves with them. **Delete** (or right-click → **Move to trash**) moves a folder
