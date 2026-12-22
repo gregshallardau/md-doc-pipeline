@@ -62,9 +62,24 @@ The Files panel behaves like VS Code's Explorer. New documents and folders are n
 tree itself: a name field appears, **Enter** creates, **Escape** cancels. A new folder is
 empty; right-click it → **Add folder settings** to create its `_meta.yml`. Rename edits the
 name in place with only the part before the extension selected, and asks before you change
-an extension. Right-click any file or folder for the same actions as the toolbar. Dialogs
-close on **Escape**, **Cancel** or a finished action, never on a click outside them, so
-nothing you typed is lost.
+an extension. Folders rename the same way (the whole name is selected); open files in the
+folder follow it, and their history moves with them. Right-click any file or folder for the
+same actions as the toolbar. Dialogs close on **Escape**, **Cancel** or a finished action,
+never on a click outside them, so nothing you typed is lost.
+
+Nothing you delete or discard is lost straight away:
+
+- **Delete** moves a file, or a folder with everything in it, to the editor's trash after a
+  confirmation. The toast's **Undo** puts it back.
+- **Show trash** (right-click any file or folder, or the **Trash** command) lists what you
+  deleted, newest first, for 30 days. **Restore** puts a file or folder back where it was; if
+  something else has taken its name since, move that out of the way first.
+- **Discard** when closing an unsaved tab, and **Use disk version** when a file changed on
+  disk, both offer **Undo** in a toast: it reopens the file with the discarded text as an
+  unsaved change.
+
+A folder that contains links, or that is larger than 128 MiB, cannot go to the trash; delete it
+outside the editor. Save or close the files open in a folder before you rename or delete it.
 
 | Shortcut | Action |
 | --- | --- |
@@ -72,8 +87,8 @@ nothing you typed is lost.
 | Ctrl/⌘+K, Ctrl/⌘+Shift+P or F1 | Commands |
 | Ctrl/⌘+S | Save |
 | Ctrl/⌘+N | New document: choose a kind, then name it in the tree (Ctrl/⌘+Alt+N where the browser keeps Ctrl+N) |
-| F2 *(Files tree)* | Rename the focused file in place |
-| Delete *(Files tree)*, ⌘+Backspace on macOS | Move the focused file to the trash; **Undo** in the toast restores it |
+| F2 *(Files tree)* | Rename the focused file or folder in place |
+| Delete *(Files tree)*, ⌘+Backspace on macOS | Move the focused file or folder to the trash; **Undo** in the toast restores it |
 | Enter *(Files tree)* | Open the focused file in the editor |
 | Shift+F10 or the Menu key *(Files tree)* | Context menu for the focused file or folder |
 | ↑ ↓ / ← → *(Files tree)* | Move between rows / collapse and expand a folder |

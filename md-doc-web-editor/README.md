@@ -101,9 +101,12 @@ The Files panel works like VS Code's Explorer; when in doubt, it does what VS Co
 - **New document** (the file **+** button, **Ctrl/⌘+N**, or *New document…* on a right-click menu) opens a menu of scaffolds (report, fillable PDF form, deck, blank). Pick one and a name field appears in the tree, in the folder you last clicked (or the open document's folder), filled with `untitled.md` and the name before `.md` selected. Type a name and press **Enter** to create and open it; **Escape** cancels and creates nothing. A name without an extension gets `.md`.
 - **New folder** (the folder **+** button or the right-click menu) also asks for the name inline. The folder is created empty: no `_meta.yml` is written behind your back. Right-click a folder → **Add folder settings** creates its `_meta.yml` and opens it (**Open folder settings** once it exists).
 - **Rename** (**F2** or the right-click menu) edits the name in place with only the part before the extension selected, so the extension is kept. Changing or removing the extension asks first. Save a file with unsaved changes before renaming it.
-- **Delete** (or **⌘+Backspace** on macOS) moves the focused file to the workspace trash after a confirmation; the toast's **Undo** restores it. Folders cannot be renamed or deleted from the editor yet.
+- **Folders** rename the same way (**F2** or the right-click menu), with the whole name selected. Open files in the folder follow the rename and their history moves with them. Save or close a folder's open files before renaming or deleting it.
+- **Delete** (or **⌘+Backspace** on macOS) moves the focused file, or a folder and everything in it, to the editor trash after a confirmation; the toast's **Undo** restores it. A folder is kept whole, as one trash item. Folders that contain links or hold more than 128 MiB are refused.
+- **Show trash** (on every right-click menu, or the **Trash** command) lists deleted files and folders, newest first, for 30 days. **Restore** puts each back where it was; if the name has been taken since, it says so and keeps the item.
+- **Discard** (closing an unsaved tab) and **Use disk version** (after an external edit) offer **Undo** in a toast, which reopens the file with the discarded text as an unsaved change.
 - A name that is empty, contains `/`, starts with `.` or is already taken is reported under the field while you type; moving focus away confirms a valid name and drops an invalid one.
-- **Right-click** a file or folder (or press **Shift+F10** / the Menu key on a focused row) for the same actions as the toolbar: Open, Rename, Move to…, Duplicate, Move to trash, New document…, New folder, Import documents here, folder settings and Refresh files.
+- **Right-click** a file or folder (or press **Shift+F10** / the Menu key on a focused row) for the same actions as the toolbar: Open, Rename, Move to…, Duplicate, Move to trash, New document…, New folder, Import documents here, folder settings, Refresh files and Show trash. Folders also offer Rename and Move to trash.
 - A click opens a file and keeps keyboard focus in the tree, so F2 and Delete act on it; **Enter** or a double-click opens it and moves into the editor. **↑/↓** move between rows and **←/→** collapse and expand folders. These keys act only while a tree row has focus, never while you type in Source or Write.
 
 Every dialog follows the same rules: **Escape**, **Cancel**, the close button or finishing the action closes it, and a click outside never does, so nothing you typed is lost. Quick open is a picker rather than a dialog and, as in VS Code, closes when you click elsewhere.
@@ -124,8 +127,8 @@ Workspace search finds text in Markdown, YAML and CSS. The outline navigates sou
 | Ctrl/⌘ K | Files and commands |
 | Ctrl/⌘ S | Save active buffer |
 | Ctrl/⌘ N | New document (menu, then name it in the tree); Ctrl/⌘ Alt N where the browser keeps Ctrl+N |
-| F2 (tree) | Rename the focused file in place |
-| Delete (tree), ⌘ Backspace on macOS | Move the focused file to trash (Undo in the toast) |
+| F2 (tree) | Rename the focused file or folder in place |
+| Delete (tree), ⌘ Backspace on macOS | Move the focused file or folder to trash (Undo in the toast) |
 | Enter (tree) | Open the focused file in the editor |
 | Shift F10 or Menu key (tree) | Context menu for the focused row |
 | ↑ / ↓, ← / → (tree) | Move between rows; collapse / expand a folder |
@@ -139,7 +142,7 @@ Workspace search finds text in Markdown, YAML and CSS. The outline navigates sou
 
 ## Saves and recovery
 
-Save is an explicit action. Atomic, revision-checked writes detect external edits and offer a comparison before choosing the disk version or saving your draft. Opening another file replaces the previous tab if it has never been edited. Once edited, a tab stays open even after saving or undoing its changes; this is preserved across reloads. Switching tabs preserves unsaved changes. Closing an unsaved tab offers Save, Discard or Cancel.
+Save is an explicit action. Atomic, revision-checked writes detect external edits and offer a comparison before choosing the disk version or saving your draft. Opening another file replaces the previous tab if it has never been edited. Once edited, a tab stays open even after saving or undoing its changes; this is preserved across reloads. Switching tabs preserves unsaved changes. Closing an unsaved tab offers Save, Discard or Cancel; Discard can be undone from its toast.
 
 Drafts are stored in this browser's local storage, scoped to the workspace path; preferences and the panel layout live in the per-user state database. Reloading or reopening restores drafts without writing them to disk. If the disk revision changed, review the recovered draft before saving. Private browsing, storage limits and clearing browser data can remove these drafts; save important work to disk.
 
@@ -184,7 +187,7 @@ Limits: 128 MiB / 10,000 snapshot inputs, 20 MiB text files, 100 unsaved buffers
 | GET `/api/artifacts/{id}` | Display artifact; `?download=true` for attachment |
 | GET `/api/changes` | Dependency change signature |
 | GET `/api/search?q=…` | Workspace text matches |
-| POST `/api/files/action` | Scaffold, create an (empty) folder, rename, duplicate, move, trash, restore |
+| POST `/api/files/action` | Scaffold, create an (empty) folder, rename or move a file or folder, duplicate, trash or restore a file or folder |
 | POST `/api/assets` | Validated base64 raster image upload |
 | GET `/api/refactor/scan`, POST `/api/refactor/apply`, POST `/api/refactor/ignore` | Find text repeated across documents; extract a chosen run into a template (revision-checked, verified, rolled back on any output change) |
 | GET `/api/git/status`, `/api/git/diff` | Workspace source control inspection |
@@ -207,7 +210,7 @@ npm ci --prefix tests/browser
 node tests/browser/offline.cjs   # studio.cjs, remote.cjs and explorer.cjs
 ```
 
-The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, panel docking, resizing, layout persistence and reset, the problems panel, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts; `explorer.cjs` covers the Files panel (inline create and rename, tree-only keys, context menus, trash and Undo, dialog close rules). Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.
+The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, panel docking, resizing, layout persistence and reset, the problems panel, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts; `explorer.cjs` covers the Files panel (inline create and rename of files and folders, tree-only keys, context menus, file and folder trash with Undo, the trash view, Undo for Discard, dialog close rules). Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.
 
 Build distributable assets and run the installed-package smoke check:
 
@@ -247,8 +250,10 @@ the editor moves its history with it. Revisions are kept for 7 days, then one pe
 day up to 30 days, then one per week (the newest is always kept). They only
 capture external edits present at an editor save, not every VS Code keystroke.
 
-Deleted files go to the editor's **Trash** (command bar), also in the database,
-and are purged after 30 days. UI preferences (preview delay, layout, recent
+Deleted files and folders go to the editor's **Trash** (right-click → **Show trash**,
+or the command bar), also in the database, and are purged after 30 days. A folder is
+stored whole, as one compressed item. Renaming a folder moves the history of every
+file in it. UI preferences (preview delay, layout, recent
 choices) are stored there per workspace, so they follow you between browsers;
 unsaved drafts and recovery journals stay in the browser. Losing the database
 loses only this convenience data, never a document.

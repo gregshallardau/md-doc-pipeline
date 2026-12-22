@@ -683,6 +683,13 @@
       }
       for (const node of nodes) {
         if (node.type === "dir") {
+          if (inline?.mode === "rename" && inline.path === node.path && !inlinePlaced) {
+            inlinePlaced = true;
+            const item = el("li");
+            item.append(inlineRow(inline));
+            list.append(item);
+            continue;
+          }
           const children = build(node.children, node.path);
           if (filter && !children.childElementCount) continue;
           const item = el("li");
@@ -1510,6 +1517,7 @@
       toast("Wait for the save to finish before closing this file.", true);
       return;
     }
+    let discarded = null;
     if (dirty(buffer)) {
       const choice = await confirmDialog(
         "Close unsaved document?",
@@ -1522,6 +1530,7 @@
       );
       if (!choice || choice === "cancel") return;
       if (choice === "save" && (!(await save(path)) || dirty(buffer))) return;
+      if (choice === "discard") discarded = buffer.content;
     }
     if (
       projection()?.segments.some((part) => part.path === path) ||
@@ -1550,6 +1559,33 @@
     }
     persist();
     renderTree();
+    if (discarded !== null) offerUndoDiscard(path, discarded, "Discarded changes to " + path);
+  }
+  // Discarding unsaved text is destructive, so it gets an Undo like a delete does:
+  // the text comes back into the file as an unsaved change.
+  function offerUndoDiscard(path, text, message) {
+    toast(message, false, {
+      label: "Undo",
+      run: () => undoDiscard(path, text).catch((error) => toast(error.message, true)),
+    });
+  }
+  async function undoDiscard(path, text) {
+    try {
+      await openFile(path);
+    } catch (error) {
+      throw new Error(`${path} could not be opened to restore the discarded text: ${error.message}`);
+    }
+    if (state.active !== path) return;
+    sourceValue(text);
+    const buffer = state.buffers.get(path);
+    if (buffer && buffer.content !== text) {
+      buffer.content = text;
+      buffer.edited = true;
+      state.revision++;
+      persist();
+      schedulePreview();
+    }
+    toast("Discarded changes restored. Save to keep them.");
   }
   async function save(path = null) {
     if (path === null && projection()) {
@@ -1635,6 +1671,7 @@
             persist();
             schedulePreview();
             d.close();
+            offerUndoDiscard(buffer.path, reviewedContent, "Your draft was replaced by the disk version");
           },
         },
         {
@@ -3318,7 +3355,9 @@
   function inlineRow(edit) {
     const row = el("div", "tree-inline");
     const line = el("div", "tree-inline-line");
-    line.append(icon(edit.mode === "folder" ? "folder" : edit.mode === "rename" ? "edit" : "markdown"));
+    line.append(
+      icon(edit.mode === "folder" || edit.folder ? "folder" : edit.mode === "rename" ? "edit" : "markdown"),
+    );
     const input = el("input", "input tree-inline-input");
     input.value = edit.value;
     input.spellcheck = false;
@@ -3363,8 +3402,11 @@
     const input = edit.input;
     if (!input?.isConnected) return;
     input.focus();
-    // New folders select the whole name; files only the part before the extension.
-    input.setSelectionRange(0, edit.mode === "folder" ? input.value.length : stemLength(input.value));
+    // Folders select the whole name; files only the part before the extension.
+    input.setSelectionRange(
+      0,
+      edit.mode === "folder" || edit.folder ? input.value.length : stemLength(input.value),
+    );
   }
   function startInlineEdit(edit) {
     if (state.inlineEdit) endInlineEdit(state.inlineEdit, false);
@@ -3456,6 +3498,7 @@
       await openFile(path);
       return true;
     }
+    if (edit.folder) return renameFolder(edit, name);
     const before = extensionOf(basenameOf(edit.path));
     const after = extensionOf(name);
     if (before.toLowerCase() !== after.toLowerCase()) {
@@ -3481,6 +3524,119 @@
     if (wasOpen) await openFile(destination, null, false, false);
     focusTreeRow(destination);
     return true;
+  }
+  // ── Folders: rename and delete ───────────────────────────────────────────
+  const insideFolder = (folder, path) => path.startsWith(folder + "/");
+  const openInside = (folder) => [...state.buffers.keys()].filter((path) => insideFolder(folder, path));
+  // The top-level folders of a multi-workspace tree are workspaces, not folders.
+  const isWorkspaceRoot = (path) =>
+    !path || state.tree.some((node) => node.workspace && node.path === path);
+  async function renameFolder(edit, name) {
+    const from = edit.path;
+    if (openInside(from).some(fileBusy))
+      throw new Error("Save or close the files in this folder before renaming it.");
+    const to = joinPath(dirOf(from), name);
+    await api("/api/files/action", {
+      method: "POST",
+      body: JSON.stringify({ action: "rename", path: from, destination: to }),
+    });
+    state.inlineEdit = null;
+    const moved = (path) => (path === from || insideFolder(from, path) ? to + path.slice(from.length) : path);
+    store("folders", readStorage("folders", []).map(moved));
+    if (state.targetFolder != null) state.targetFolder = moved(state.targetFolder);
+    await loadTree();
+    await moveOpenBuffers(from, to);
+    focusTreeRow(to);
+    return true;
+  }
+  // Open tabs follow a renamed folder. They are all saved (renaming waits for that),
+  // so each is simply read again from its new path.
+  async function moveOpenBuffers(from, to) {
+    const paths = openInside(from);
+    if (!paths.length) return;
+    const moved = (path) => to + path.slice(from.length);
+    const active = paths.includes(state.active) ? state.active : null;
+    if (active) state.active = null;
+    for (const path of paths) {
+      const old = state.buffers.get(path);
+      state.buffers.delete(path);
+      old.model?.dispose();
+      try {
+        const buffer = await loadBuffer(moved(path));
+        buffer.edited = old.edited;
+        buffer.tabHidden = old.tabHidden;
+        buffer.viewState = old.viewState;
+      } catch {
+        /* gone from disk meanwhile: its tab closes */
+      }
+    }
+    if (state.pinned && paths.includes(state.pinned)) {
+      state.pinned = moved(state.pinned);
+      state.revision++;
+      schedulePreview();
+    }
+    if (active) await openFile(moved(active), null, false, false);
+    persist();
+    renderTree();
+  }
+  function renameFolderInline(path) {
+    if (isWorkspaceRoot(path)) {
+      toast("Workspaces are renamed in the workspace settings, not in the tree.", true);
+      return;
+    }
+    if (openInside(path).some(fileBusy)) {
+      toast("Save or close the files in this folder before renaming it.", true);
+      return;
+    }
+    startInlineEdit({ mode: "rename", path, folder: true, value: basenameOf(path) });
+  }
+  async function restoreFromTrash(path, id) {
+    await api("/api/files/action", {
+      method: "POST",
+      body: JSON.stringify({ action: "restore", path, destination: id }),
+    });
+    await loadTree();
+  }
+  // Delete on a folder: confirm, move the whole folder to trash, offer Undo.
+  async function trashFolder(path) {
+    if (isWorkspaceRoot(path)) {
+      toast("A workspace cannot be moved to trash from the editor.", true);
+      return;
+    }
+    const busy = () => openInside(path).some(fileBusy);
+    if (busy()) {
+      toast("Save or close the files in this folder before moving it to trash.", true);
+      return;
+    }
+    const count = state.files.filter((file) => insideFolder(path, file.path)).length;
+    const choice = await confirmDialog(
+      "Move folder to trash?",
+      `${path} and everything in it (${count} ${count === 1 ? "file" : "files"}) will be moved ` +
+        "to the editor trash. Restore it from Show trash in the Files menu (kept for 30 days).",
+      [
+        { label: "Cancel", value: false },
+        { label: "Move to trash", value: true, danger: true },
+      ],
+    );
+    if (!choice) return;
+    if (busy()) {
+      toast("A file in this folder changed while the dialog was open. Save or close it first.", true);
+      return;
+    }
+    const result = await api("/api/files/action", {
+      method: "POST",
+      body: JSON.stringify({ action: "trash", path }),
+    });
+    // The active tab closes last, so closing it never opens another doomed tab.
+    const doomed = openInside(path).sort((a, b) => (a === state.active) - (b === state.active));
+    for (const open of doomed) if (state.buffers.has(open)) await closeFile(open);
+    if (state.targetFolder != null && (state.targetFolder === path || insideFolder(path, state.targetFolder)))
+      state.targetFolder = dirOf(path);
+    await loadTree();
+    toast("Moved folder to trash", false, {
+      label: "Undo",
+      run: () => restoreFromTrash(path, result.restore).catch((error) => toast(error.message, true)),
+    });
   }
   const focusEditor = () => state.panels?.focusPanel("editor");
   function renameInline(path) {
@@ -3544,12 +3700,24 @@
         () => folderSettings(path),
       ],
       ["Refresh files", "Reload the tree from disk", "refresh", () => loadTree()],
+      ["Show trash", "Restore deleted files and folders", "trash", () => showTrash()],
     ];
   }
   function folderMenu(path, event) {
     pickFolder(path);
     const anchor = "clientX" in event ? { x: event.clientX, y: event.clientY } : event;
-    popupMenu(anchor, "Folder actions", folderEntries(path, anchor));
+    const own = isWorkspaceRoot(path)
+      ? []
+      : [
+          ["Rename", "Edit the name in place (F2)", "edit", () => renameFolderInline(path)],
+          [
+            "Move to trash",
+            "The folder and everything in it (Delete)",
+            "trash",
+            () => trashFolder(path).catch((error) => toast(error.message, true)),
+          ],
+        ];
+    popupMenu(anchor, "Folder actions", [...folderEntries(path, anchor), ...own]);
   }
 
   // ── Import ───────────────────────────────────────────────────────────────
@@ -3841,7 +4009,8 @@
     if (action === "trash") {
       const choice = await confirmDialog(
         "Move file to trash?",
-        path + " will be moved to the editor trash (Trash command, kept for 30 days).",
+        path +
+          " will be moved to the editor trash. Restore it from Show trash in the Files menu (kept for 30 days).",
         [
           { label: "Cancel", value: false },
           { label: "Move to trash", value: true, danger: true },
@@ -3860,21 +4029,7 @@
       await loadTree();
       toast("Moved to trash", false, {
         label: "Undo",
-        run: async () => {
-          try {
-            await api("/api/files/action", {
-              method: "POST",
-              body: JSON.stringify({
-                action: "restore",
-                path,
-                destination: result.restore,
-              }),
-            });
-            await loadTree();
-          } catch (error) {
-            toast(error.message, true);
-          }
-        },
+        run: () => restoreFromTrash(path, result.restore).catch((error) => toast(error.message, true)),
       });
       return;
     }
@@ -3944,17 +4099,14 @@
     if (key === "F2" && !modifier && !event.shiftKey) {
       take();
       if (file) renameInline(file);
-      else toast("Folders cannot be renamed in the editor yet.", true);
+      else renameFolderInline(folder);
     } else if ((key === "Delete" && !modifier) || (key === "Backspace" && event.metaKey)) {
       take();
-      if (!file) {
-        toast("Only files can be moved to trash.", true);
-        return;
-      }
       const index = treeRows().indexOf(row);
-      fileAction("trash", file)
+      const target = file ?? folder;
+      (file ? fileAction("trash", file) : trashFolder(folder))
         .then(() => {
-          if (state.files.some((entry) => entry.path === file)) return focusTreeRow(file);
+          if (treeEntries().has(target)) return focusTreeRow(target);
           const rows = treeRows();
           rows[Math.min(index, rows.length - 1)]?.focus();
         })
@@ -4279,31 +4431,47 @@
     dialog("History · " + buffer.path, body, actions, true);
     if (revisions.length) await show();
   }
+  // Everything deleted from the editor (files and whole folders), newest first.
+  // Restore puts an item back where it was; the trash keeps items for 30 days.
   async function showTrash() {
     const { items } = await api("/api/trash");
-    const body = el("div");
-    if (!items.length)
-      body.append(el("p", "inspector-note", "The trash is empty. Deleted files are kept for 30 days."));
+    const body = el("div", "trash-list");
+    const empty = () =>
+      el("p", "inspector-note", "The trash is empty. Deleted files and folders are kept for 30 days.");
+    if (!items.length) body.append(empty());
     for (const item of items) {
-      const row = el("p", "trash-item");
+      const folder = item.kind === "folder";
+      const row = el("div", "trash-item");
+      row.dataset.trashPath = item.path;
       const restore = el("button", "button", "Restore");
       restore.type = "button";
+      restore.setAttribute("aria-label", "Restore " + item.path);
       restore.onclick = async () => {
+        restore.disabled = true;
         try {
-          await api("/api/files/action", {
-            method: "POST",
-            body: JSON.stringify({ action: "restore", path: item.path, destination: item.id }),
-          });
+          await restoreFromTrash(item.path, item.id);
           row.remove();
-          await loadTree();
+          if (!body.querySelector(".trash-item")) body.append(empty());
           toast("Restored " + item.path);
         } catch (error) {
-          toast(error.message, true);
+          restore.disabled = false;
+          toast(
+            error.status === 409
+              ? `${item.path} already exists. Rename or move it, then restore again.`
+              : error.message,
+            true,
+          );
         }
       };
+      const name = el("span", "trash-name");
+      name.append(icon(folder ? "folder" : "file"), el("strong", null, item.path));
       row.append(
-        el("strong", null, item.path + " "),
-        el("small", null, new Date(item.deleted_at * 1000).toLocaleString() + " "),
+        name,
+        el(
+          "small",
+          null,
+          (folder ? "Folder · " : "") + "deleted " + new Date(item.deleted_at * 1000).toLocaleString(),
+        ),
         restore,
       );
       body.append(row);
@@ -4368,7 +4536,7 @@
   function help() {
     dialog(
       "Keyboard shortcuts",
-      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>New document</span><span class="toolbar-space"></span><kbd>Ctrl N</kbd></div><br><div class="property-row"><span>Rename file (in the Files tree)</span><span class="toolbar-space"></span><kbd>F2</kbd></div><br><div class="property-row"><span>Move file to trash (in the Files tree)</span><span class="toolbar-space"></span><kbd>Delete</kbd></div><br><div class="property-row"><span>Open file (in the Files tree)</span><span class="toolbar-space"></span><kbd>Enter</kbd></div><br><div class="property-row"><span>Context menu (in the Files tree)</span><span class="toolbar-space"></span><kbd>Shift F10</kbd></div><br><div class="property-row"><span>Bold / italic (in the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Toggle sidebar (outside the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B</kbd></div><br><div class="property-row"><span>Toggle preview</span><span class="toolbar-space"></span><kbd>Ctrl Shift V</kbd></div><br><div class="property-row"><span>Focus next / previous panel</span><span class="toolbar-space"></span><kbd>F6 / Shift F6</kbd></div><br><div class="property-row"><span>Maximise or restore a panel</span><span class="toolbar-space"></span><kbd>Double-click its tab</kbd></div><br><div class="property-row"><span>Close dialog / cancel a name / leave focus mode</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Drag a panel's tab to dock it left, right or below another panel, or onto a tab strip to stack it. Change layout → Reset layout restores the original arrangement.</p><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
+      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>New document</span><span class="toolbar-space"></span><kbd>Ctrl N</kbd></div><br><div class="property-row"><span>Rename file or folder (in the Files tree)</span><span class="toolbar-space"></span><kbd>F2</kbd></div><br><div class="property-row"><span>Move file or folder to trash (in the Files tree)</span><span class="toolbar-space"></span><kbd>Delete</kbd></div><br><div class="property-row"><span>Open file (in the Files tree)</span><span class="toolbar-space"></span><kbd>Enter</kbd></div><br><div class="property-row"><span>Context menu (in the Files tree)</span><span class="toolbar-space"></span><kbd>Shift F10</kbd></div><br><div class="property-row"><span>Bold / italic (in the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Toggle sidebar (outside the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B</kbd></div><br><div class="property-row"><span>Toggle preview</span><span class="toolbar-space"></span><kbd>Ctrl Shift V</kbd></div><br><div class="property-row"><span>Focus next / previous panel</span><span class="toolbar-space"></span><kbd>F6 / Shift F6</kbd></div><br><div class="property-row"><span>Maximise or restore a panel</span><span class="toolbar-space"></span><kbd>Double-click its tab</kbd></div><br><div class="property-row"><span>Close dialog / cancel a name / leave focus mode</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Drag a panel's tab to dock it left, right or below another panel, or onto a tab strip to stack it. Change layout → Reset layout restores the original arrangement.</p><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
       [{ label: "Got it", primary: true, run: (d) => d.close() }],
     );
   }

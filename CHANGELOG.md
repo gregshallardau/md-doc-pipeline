@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Editor: rename and delete folders, a trash view, and Undo for Discard** (#88). The Files
+  panel now renames folders in place (**F2** or right-click → **Rename**); open files follow and
+  their history moves with them. **Delete** (or right-click → **Move to trash**) moves a folder
+  and everything in it to the editor trash as one item, with **Undo** in the toast. **Show
+  trash**, on every Files right-click menu, lists deleted files and folders and restores them
+  where they were. **Discard** on an unsaved tab and **Use disk version** after an external edit
+  can be undone from their toasts. The editor state database moves to schema 2 (trash items gain
+  a `kind`); an older md-doc refuses to open it once a newer one has upgraded it.
+
 - Mermaid flowcharts: fans of three or more lines leaving or entering one node share one trunk (drawn like any
   other line) that branches later; the trunk lines up with a branch so merges don't hook, and unrelated lines
   sharing a channel stay 14px apart (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
