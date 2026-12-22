@@ -7,7 +7,10 @@
 md-doc is a lean core (the `md-doc` command and the PDF and Word pipeline) plus optional
 **plugins** under `plugins/` in the repository. A plugin can draw a fenced code block (for
 example ```` ```mermaid ````), add config keys to `_meta.yml` and frontmatter, and add
-`md-doc lint` checks. Plugins depend on the core; the core never depends on a plugin.
+`md-doc lint` checks. It can also add `md-doc` commands, `build` options, Jinja functions,
+comment directives, `md-doc doctor` lines and browser editor panels
+([extension points](#plugins-extension-points)). Plugins depend on the core; the core never
+depends on a plugin.
 
 <a id="plugins-installing-plugins"></a>
 
@@ -152,7 +155,8 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 | Area | Names |
 |------|-------|
 | Plugin contract | `Plugin`, `Figure`, `RenderContext`, `ConfigKey`, `LintContext`, `LintMessage`, `FenceRenderer`, `LintRule`, `API_VERSION` |
-| Rendering | `render_document(doc_path)` (Jinja), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints) |
+| Extension points | `BuildOption`, `DocumentContext`, `JinjaFunction`, `Directive`, `DirectiveCall`, `DirectiveExpander`, `DirectiveError`, `find_directives`, `RenderMode`, `DoctorReport`, `DoctorHook`, `EditorExtension`, `EditorContext` |
+| Rendering | `render_document(doc_path, mode=, options=, plugin_state=)` (Jinja and plugin directives), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints) |
 | Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `dark_surface`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK`, `EDGE_COLOUR`, `OTHER_COLOUR`, `CRITICAL_COLOUR` |
 | Text measurement | `text_width(text, size, weight, font=)`, `register_fonts`, `font_generation`, `svg_natural_width`, `FONT_SIZE`, `FONT_SIZE_SMALL`, `FONT_SIZE_TITLE` |
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
@@ -167,3 +171,273 @@ plugin's own tests run in a job of their own. Put a plugin's tests in `plugins/<
 and run them with `uv run pytest plugins/<name>/tests`. `plugins/mermaid` is the large,
 real-world example: a 13,000-line renderer that reaches the theme, the type scale and text
 measurement only through `md_doc.api`.
+
+<a id="plugins-extension-points"></a>
+
+### Extension points
+
+These `Plugin` fields are optional additions to plugin API 1, so a plugin written for the
+phase 1 hooks keeps working. Each is imported from `md_doc.api`. The examples below build one
+plugin, `notes`; a plugin uses only the fields it needs.
+
+```python
+plugin = Plugin(
+    name="notes",
+    api=API_VERSION,
+    commands={"notes": load_commands},                  # md-doc notes …
+    build_options=(BuildOption("--notes-refresh", forces_rebuild=True),),
+    jinja_globals={"shout": shout},                     # {{ shout("hi") }}
+    directives={"todo": Directive(todo, block=True)},   # <!-- todo: … -->
+    doctor=doctor,                                      # lines in md-doc doctor
+    editor=EditorExtension(...),                        # browser editor panel and routes
+)
+```
+
+**Names are first come, first served.** Plugins load in entry-point name order. A command,
+build option, Jinja function or directive that an earlier plugin registered is refused with a
+warning, and so is one that clashes with the core: a core command or `build` option, Jinja's own
+globals (`range`, `dict`, `lipsum`, `cycler`, `joiner`, `namespace`) and the core's comment
+directives (`pagebreak`, `sectionbreak`, `slide`, `notes`, `columns`, `col`, `grid`,
+`col-widths`, `alt`, `callout`, `table-striping`, `md-doc-blank`, `slidebreak`). In every clash
+the core keeps the name.
+
+<a id="plugins-render-modes"></a>
+
+#### Render modes and the document context
+
+Jinja functions and directives run while a document renders, and they are told why it is
+rendering. `DocumentContext.mode` is one of:
+
+| Mode | When | What a plugin may do |
+|------|------|----------------------|
+| `build` | `md-doc build`, `md-doc export`, and the editor's **Export workspace** (which runs `md-doc build`) | Network calls, writing a cache, anything with side effects. `ctx.allow_side_effects` is `True`. |
+| `preview` | Editor previews and single-document exports from the editor (built from its unsaved snapshot), `md_doc.api.render_document()` (the default) | Cached results only: no network, no writes. |
+| `lint` | `md-doc lint --render` | Cached results only. Plain `md-doc lint` runs no plugin code. |
+
+The `DocumentContext` (`ctx`) also carries `plugin`, `doc_path`, `repo_root`, `config` (the
+merged cascade), `options` (build option values, read with `ctx.option("notes_refresh")`) and
+`state`, a dict that lives for one render. One context is made per plugin per render, so a
+plugin's Jinja function and its directive can share a client or a list of results through
+`ctx.state`. A program that renders with `render_document(doc, mode="build",
+options={...}, plugin_state=out)` gets each used plugin's `state` back in `out`, keyed by plugin
+name.
+
+Nothing a plugin registers runs until a document uses it: a Jinja function is called only
+when a template calls it, and a directive's code runs only when its comment appears outside
+fenced code. Import heavy libraries inside those functions, not at module level.
+
+<a id="plugins-cli-commands"></a>
+
+#### CLI commands
+
+`Plugin.commands` maps a name to a [Click](https://click.palletsprojects.com/) command or group,
+mounted under `md-doc`. Give a zero-argument function instead of the command to delay importing
+the command's module until someone runs it (or asks `md-doc --help`):
+
+```python
+def load_commands():
+    from .commands import notes_group   # a click.Group with its subcommands
+    return notes_group
+
+plugin = Plugin(name="notes", commands={"notes": load_commands})
+```
+
+```bash
+md-doc notes hello sam
+```
+
+A command that fails to load is reported once and the rest of `md-doc` keeps working. A command
+named like a core command (`build`, `lint`, …) is refused: the core command runs.
+
+<a id="plugins-build-options"></a>
+
+#### Build options
+
+`BuildOption` adds an option to `md-doc build` and, unless `export=False`, to `md-doc export`.
+Its value reaches the plugin as `ctx.options[name]`, where `name` is the flag without the dashes
+and with `-` turned to `_` (`--notes-refresh` becomes `notes_refresh`); the option is never
+passed to the command function itself, and parallel builds (`-j`) pass it to every worker.
+
+| Field | Meaning |
+|-------|---------|
+| `flag` | The long option, e.g. `"--notes-refresh"`. |
+| `help` | Shown by `md-doc build --help`. |
+| `is_flag` | `True` (default): an on/off switch. `False`: the option takes a value. |
+| `default`, `choices`, `metavar` | For value options; `choices` limits the values. |
+| `export` | Also add it to `md-doc export` (default `True`). |
+| `forces_rebuild` | When the option is set, rebuild every document as `--force` does (a refresh option needs this, or up-to-date documents are skipped). |
+
+```python
+BuildOption("--notes-refresh", help="Regenerate every note.", forces_rebuild=True)
+BuildOption("--notes-tone", is_flag=False, choices=("plain", "formal"), export=False)
+```
+
+An option whose flag or name `build` or `export` already has (`--force`, `--format`, …) is
+refused with a warning.
+
+<a id="plugins-jinja-functions"></a>
+
+#### Jinja functions
+
+`Plugin.jinja_globals` maps a name to a function that every document, included fragment and
+imported macro can call. The function receives the `DocumentContext` first; the template does
+not pass it:
+
+```python
+def shout(ctx, text=""):
+    ctx.state.setdefault("shouted", []).append(text)
+    return str(text).upper()
+
+plugin = Plugin(name="notes", jinja_globals={"shout": shout})
+```
+
+```markdown
+{{ shout("final draft") }}
+```
+
+**A config key with the same name keeps its value.** If a document's cascade defines `shout:`,
+`{{ shout }}` is that value and the plugin's function is not installed for the document.
+`md-doc lint` knows plugin functions, so it does not report them as undefined variables.
+
+<a id="plugins-directives"></a>
+
+#### Directives
+
+A directive is an HTML comment that a plugin replaces with Markdown. It is expanded after Jinja
+(so `{{ variables }}` inside it are already filled in, and `{% include %}`d fragments can use it)
+and before Markdown, PDF and Word building. Each comment sits on lines of its own:
+
+```markdown
+<!-- todo owner=sam: write the plan -->
+
+<!-- todo: tighten this paragraph -->
+The draft paragraph the plugin receives as `call.body`.
+<!-- /todo -->
+```
+
+```python
+def todo(call, ctx):
+    owner = call.options.get("owner", "nobody")
+    return f"**TODO ({owner}):** {call.argument}"
+
+plugin = Plugin(name="notes", directives={"todo": Directive(todo, block=True)})
+```
+
+The expander gets a `DirectiveCall` and the `DocumentContext`, and returns the Markdown to put
+in place of the directive, or `None` to keep a block's text (and drop a single comment).
+`DirectiveCall` has `name`, `argument` (the text after the colon), `options` (the `key=value`
+words before the colon), `body` (a block's text, or `None`), `line` (in the rendered document),
+`document` (the rendered document without this name's single directives) and `section` (the
+heading section the directive is in).
+
+`Directive(expand, block=False)` accepts only single comments; `block=True` also accepts the
+paired form, which runs to the next `<!-- /name -->` before another `<!-- name`. Directives in
+fenced code are left alone. A malformed directive, or an expander that raises, fails the
+document's render with a `DirectiveError` that names the line and the plugin: a build reports
+it and carries on with the next document. Expansions and Jinja function calls are timed in the
+`render` [build stage](commands.md#commands-build-stages) under the plugin's name (`render [notes]` in
+`md-doc build --stages`), with any warnings the plugin logged. `md-doc lint` reports malformed directives without
+running plugin code; a plugin's own lint rules can parse its directives with
+`find_directives(body, "todo", block=True, first_line=ctx.body_start_line)`.
+
+<a id="plugins-doctor-checks"></a>
+
+#### Doctor checks
+
+`Plugin.doctor` is called by `md-doc doctor` with a `DoctorReport`. Lines written with `ok`,
+`warn` and `info` appear under the plugin's entry in the **Plugins** list; after `section(title,
+note)` they go under a heading of their own, printed after the list:
+
+```python
+def doctor(report):
+    report.ok("notes engine 2.1")
+    report.section("Notes service", "optional")
+    report.warn("NOTES_API_KEY is not set")
+    report.info("settings: ~/.config/notes.yml")
+```
+
+A doctor hook that raises is shown as a warning. Plugin lines never make `doctor` fail.
+
+<a id="plugins-editor-extensions"></a>
+
+#### Editor extensions
+
+`Plugin.editor` is an `EditorExtension` for the browser editor (`md-doc-edit`). The editor
+finds it through the same plugin registry, so installing the plugin is enough.
+
+```python
+from pathlib import Path
+from md_doc.api import EditorExtension
+
+def routes(ctx):                       # ctx: EditorContext
+    from fastapi import APIRouter, HTTPException
+    router = APIRouter()
+
+    @router.get("/words")
+    def words(path: str):
+        try:
+            target = ctx.resolve(path)  # a file inside the workspace, never outside
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        return {"words": len(target.read_text().split())}
+
+    return router
+
+editor = EditorExtension(
+    routes=routes,
+    static_dir=Path(__file__).parent / "static",
+    scripts=("notes.js",),
+    styles=("notes.css",),
+    preview_files=(".notes-cache/*.json",),
+)
+```
+
+| Field | What the editor does with it |
+|-------|------------------------------|
+| `routes(ctx)` | Calls it once per workspace and mounts the returned FastAPI `APIRouter` at `/api/plugins/<name>/`. `ctx` is an `EditorContext`: `plugin`, `workspace`, `project_root`, `prefix`, `resolve(path)` and `write_lock` (hold it while writing files). |
+| `static_dir` | Serves the folder at `/static/plugins/<name>/`. |
+| `scripts`, `styles` | Files in `static_dir` the editor page loads, after it connects and before it restores the panel layout. |
+| `preview_files` | Glob patterns, relative to the project root, copied into preview snapshots, hidden folders included (for example a result cache). |
+
+**Security.** Plugin routes run with the editor's own checks and one more: every request,
+whatever its method, needs the editor session token (core routes need it only for writes), and
+cross-site requests are refused. Scripts are served from the editor's own origin under its
+Content Security Policy, so they cannot load code from elsewhere. A plugin whose `routes` raise
+is listed with its error at `/api/plugins` and left out; the editor keeps working.
+
+**The JavaScript API.** Scripts use `window.MdDocEditor` (version 1):
+
+```javascript
+MdDocEditor.addTokens({                       // colour the directive in the source editor
+  rules: [[/<!--\s*todo\b.*?-->/, "directive.todo"]],
+  colors: [{ token: "directive.todo", foreground: "0e7490", fontStyle: "bold" }],
+});
+
+MdDocEditor.plugin("notes", (host) => {
+  const root = host.el("div", "notes-panel");
+  const button = host.el("button", "button", "Count words");
+  const result = host.el("p");
+  button.onclick = async () => {
+    const data = await host.fetch("words?path=" + encodeURIComponent(host.activeFile()));
+    result.textContent = `${data.words} words`;
+  };
+  root.append(button, result);
+  const panel = host.registerPanel({ id: "words", title: "Word count", element: root });
+  host.registerCommand({ title: "Count words", run: () => panel.show() });
+  host.on("preview", () => button.click());
+});
+```
+
+| `host.` | Does |
+|---------|------|
+| `fetch(path, { method, json, headers })` | Calls the plugin's route `/api/plugins/<name>/<path>` with the session token and the current workspace, and returns the parsed JSON (throws with the server's `detail` on an error). |
+| `registerPanel({ id, title, element, placement, size })` | Adds a dock panel (`placement`: `right`, the default, `left` or `bottom`), closed until shown, and a **Show *title*** command. Returns `{ show, hide, isShown }`. An open panel is restored with the saved layout. |
+| `registerCommand({ title, run })` | Adds an entry to the command palette (**F1**, or **Ctrl+Shift+P**). |
+| `addTokens({ rules, colors })` | Monarch tokenizer rules for Markdown files (tried before the built-in ones) and theme colours for their tokens (light theme). |
+| `on("file" \| "preview", handler)` | Called with the path when another file becomes active, and with `{ path }` after each preview update. |
+| `activeFile()`, `source()` | The open file's path and its current (possibly unsaved) text. |
+| `toast(message, isError)`, `el(tag, className, text)`, `icon(name)` | The editor's notification and DOM helpers. |
+
+A script that throws, or fails to load, is reported in a toast; the editor carries on.
+`md-doc-web-editor/tests/demo_plugin` is a complete example, exercised by
+`tests/browser/plugins.cjs`.

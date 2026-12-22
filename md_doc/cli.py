@@ -21,6 +21,7 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ import yaml
 
 from . import stages
 from .config import _find_repo_root, get_output_formats, load_config, load_merge_fields
+from .plugins.cli import PluginGroup, PluginOptionsCommand, forces_rebuild, option_values
 from .renderer import render
 
 logger = logging.getLogger(__name__)
@@ -292,9 +294,15 @@ def _build_document(
     verbose: bool,
     review: str | None = None,
     skip: frozenset[str] = frozenset(),
+    plugin_options: Mapping[str, Any] | None = None,
+    render_mode: str = "build",
 ) -> dict[str, Any]:
     """Build one document to all its formats. Pure/worker-safe: returns a result
     dict (no console I/O) so it can run in a process pool.
+
+    *plugin_options* are the plugin build option values (``--ai-refresh``);
+    *render_mode* is ``"build"`` here and ``"preview"`` for editor previews, which
+    must not let plugins make network calls (see ``md_doc.renderer.render``).
 
     Result keys: ``rel`` (str), ``formats`` (list[str]), ``events``
     (list of ``(level, text)`` where level is wrote|skip|error|warn),
@@ -316,6 +324,8 @@ def _build_document(
             force=force,
             verbose=verbose,
             review=review,
+            plugin_options=plugin_options,
+            render_mode=render_mode,
         )
     result["stages"] = [event.to_dict() for event in run.events if event.kind == "end"]
     result["seconds"] = run.elapsed
@@ -335,6 +345,8 @@ def _build_document_stages(
     force: bool,
     verbose: bool,
     review: str | None,
+    plugin_options: Mapping[str, Any] | None,
+    render_mode: str,
 ) -> dict[str, Any]:
     """:func:`_build_document` inside its stage run."""
     events: list[tuple[str, str]] = []
@@ -431,7 +443,13 @@ def _build_document_stages(
 
     try:
         with stages.stage("render"):
-            rendered_md = render(doc_path, repo_root=cascade_root, strict=strict)
+            rendered_md = render(
+                doc_path,
+                repo_root=cascade_root,
+                strict=strict,
+                mode=render_mode,
+                options=plugin_options,
+            )
     except Exception as exc:
         msg = f"render failed: {type(exc).__name__}: {exc}"
         if verbose:
@@ -848,7 +866,7 @@ def _resolve_workspace_root(workspace: str, root: Path, repo_root: Path) -> Path
 # ---------------------------------------------------------------------------
 
 
-@click.group()
+@click.group(cls=PluginGroup)
 @click.version_option(package_name="md-doc-pipeline")
 @click.option(
     "--log-level",
@@ -1176,18 +1194,56 @@ def editor_state_migrate(root: Path, delete_old: bool, yes: bool) -> None:
 
 
 def _doctor_plugins() -> None:
-    """List loaded, failed, disabled and known-but-missing plugins (never fails doctor)."""
-    from .plugins import API_VERSION, DISABLE_ENV, INSTALL_HINTS, registry
+    """List loaded, failed, disabled and known-but-missing plugins (never fails doctor).
 
+    Each plugin's doctor hook adds lines under its entry; a section the hook opens
+    is printed after the list.
+    """
+    from .plugins import API_VERSION, DISABLE_ENV, INSTALL_HINTS, DoctorReport, registry
+    from .plugins.cli import refused_commands
+
+    marks = {"ok": _ok("✓"), "warn": _warn("!"), "info": _dim("·")}
     reg = registry()
+    hooks = dict(reg.doctor_hooks)
+    sections: list[str] = []
     click.echo("\n" + _bold("Plugins") + _dim(f" (md-doc plugin API {API_VERSION})"))
     for name, plugin in sorted(reg.plugins.items()):
         origin = "built in" if reg.is_builtin(name) else f"v{plugin.version or '?'}"
-        fences = ", ".join(f"```{lang}" for lang in sorted(plugin.fences))
-        keys = ", ".join(key.name for key in plugin.config_keys)
-        detail = "; ".join(part for part in (fences, keys) if part)
+        parts = [
+            ", ".join(f"```{lang}" for lang in sorted(plugin.fences)),
+            ", ".join(key.name for key in plugin.config_keys),
+            ", ".join(f"md-doc {cmd}" for cmd in sorted(plugin.commands)),
+            ", ".join(option.flag for option in plugin.build_options),
+            ", ".join(f"{fn}()" for fn in sorted(plugin.jinja_globals)),
+            ", ".join(f"<!-- {d}: -->" for d in sorted(plugin.directives)),
+            "editor" if plugin.editor is not None else "",
+        ]
+        detail = "; ".join(part for part in parts if part)
         click.echo(
             f"  {_ok('✓')} {name}  {_dim(origin)}" + (f" — {_dim(detail)}" if detail else "")
+        )
+        hook = hooks.get(name)
+        if hook is None:
+            continue
+        below: list[str] = []  # lines from the first section on, printed after the list
+
+        def emit(kind: str, text: str, note: str, _below: list[str] = below) -> None:
+            mark = marks.get(kind, marks["info"])
+            if kind == "section":
+                _below.append("\n" + _bold(text) + (_dim(f" ({note})") if note else ""))
+            elif _below:
+                _below.append(f"  {mark} {text}")
+            else:
+                click.echo(f"      {mark} {text}")
+
+        try:
+            hook(DoctorReport(emit))
+        except Exception as exc:  # noqa: BLE001 — a plugin's check never fails doctor
+            click.echo(f"      {_warn('!')} doctor check failed: {type(exc).__name__}: {exc}")
+        sections.extend(below)
+    for plugin_name, command in refused_commands(main.commands):
+        click.echo(
+            f"  {_warn('!')} {plugin_name} — {_dim(f'command {command!r} refused: md-doc has one')}"
         )
     for name, reason in sorted(reg.failed.items()):
         click.echo(f"  {_err('✗')} {name} — {reason}")
@@ -1196,6 +1252,8 @@ def _doctor_plugins() -> None:
     for name, hint in sorted(INSTALL_HINTS.items()):
         if name not in reg.plugins and name not in reg.failed and name not in reg.disabled:
             click.echo(f"  {_dim('·')} {name} — {_dim(f'not installed ({hint})')}")
+    for line in sections:
+        click.echo(line)
 
 
 # ---------------------------------------------------------------------------
@@ -1203,7 +1261,7 @@ def _doctor_plugins() -> None:
 # ---------------------------------------------------------------------------
 
 
-@main.command()
+@main.command(cls=PluginOptionsCommand)
 @click.argument("root", default=".", type=click.Path(path_type=Path))
 @click.option(
     "--output",
@@ -1335,6 +1393,10 @@ def build(
     except stages.StageError as exc:
         raise click.UsageError(str(exc)) from exc
     repo_root = _find_repo_root(Path.cwd())
+    # Plugin build options (e.g. --ai-refresh); one may also force a rebuild.
+    plugin_values = option_values()
+    if forces_rebuild(plugin_values):
+        force = True
 
     if workspace is not None:
         root = _resolve_workspace_root(workspace, root, repo_root)
@@ -1410,6 +1472,7 @@ def build(
             verbose=verbose,
             review=review.lower() if review else None,
             skip=skip,
+            plugin_options=plugin_values,
         )
 
     built_total = 0
@@ -1448,6 +1511,7 @@ def build(
                         verbose=verbose,
                         review=review.lower() if review else None,
                         skip=skip,
+                        plugin_options=plugin_values,
                     )
                     for d in docs
                 ]
@@ -1526,7 +1590,7 @@ def workspaces_cmd() -> None:
 # ---------------------------------------------------------------------------
 
 
-@main.command()
+@main.command(cls=PluginOptionsCommand)
 @click.argument(
     "source", default=".", type=click.Path(file_okay=False, path_type=Path), required=False
 )
@@ -1666,7 +1730,7 @@ def export(
         staged = stage_files(
             exportable, staging_dir, use_symlinks=not no_symlinks, source_dir=source
         )
-        _run_export_build(staged, staging_dir, source, dest, fmt, verbose)
+        _run_export_build(staged, staging_dir, source, dest, fmt, verbose, option_values())
     finally:
         shutil.rmtree(staging_dir, ignore_errors=True)
     return
@@ -1679,6 +1743,7 @@ def _run_export_build(
     dest: Path,
     fmt: str,
     verbose: bool,
+    plugin_options: Mapping[str, Any] | None = None,
 ) -> None:
     from .exporter import collect_outputs
 
@@ -1705,7 +1770,13 @@ def _run_export_build(
         click.echo(f"  {_info(doc_path.name)}  →  {_bold(', '.join(formats))}")
 
         try:
-            rendered_md = render(orig_path, repo_root=source, strict=False)
+            rendered_md = render(
+                orig_path,
+                repo_root=source,
+                strict=False,
+                mode="build",
+                options=plugin_options,
+            )
         except Exception as exc:
             click.echo(f"    {_err('ERROR')} render failed: {type(exc).__name__}: {exc}", err=True)
             if verbose:
@@ -1912,7 +1983,7 @@ def lint(root: Path, workspace: str | None, render: bool, fix: bool) -> None:
     if render:
         for doc_path in _discover_markdown(root):
             try:
-                _render_doc(doc_path, repo_root=cascade_root, strict=True)
+                _render_doc(doc_path, repo_root=cascade_root, strict=True, mode="lint")
             except UndefinedError as exc:
                 results.setdefault(doc_path, []).append(
                     LintIssue(

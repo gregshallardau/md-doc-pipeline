@@ -9,6 +9,11 @@ Groups:
 - **Plugin contract** -- :class:`Plugin`, :class:`Figure`, :class:`RenderContext`,
   :class:`ConfigKey`, :class:`LintContext`, :class:`LintMessage` and the
   ``FenceRenderer`` / ``LintRule`` callable types.
+- **Extension points** -- :class:`BuildOption`, :class:`DocumentContext`,
+  :class:`Directive`, :class:`DirectiveCall`, :class:`DirectiveError`,
+  :class:`DoctorReport`, :class:`EditorExtension`, :class:`EditorContext`,
+  :func:`find_directives` and the ``JinjaFunction`` / ``DirectiveExpander`` /
+  ``DoctorHook`` / ``RenderMode`` types.
 - **Rendering** -- :func:`render_document` (Jinja), :func:`render_html` (the HTML
   the PDF builder prints).
 - **Theme and diagram colours** -- :func:`resolve_theme_css`,
@@ -37,26 +42,57 @@ from .linter import LintIssue
 from .stages import STAGES, StageEvent, subscribe as subscribe_stages
 from .plugins import (
     API_VERSION,
+    BuildOption,
     ConfigKey,
+    Directive,
+    DirectiveCall,
+    DirectiveExpander,
+    DocumentContext,
+    DoctorHook,
+    DoctorReport,
+    EditorContext,
+    EditorExtension,
     FenceRenderer,
     Figure,
+    JinjaFunction,
     LintContext,
     LintMessage,
     LintRule,
     Plugin,
     RenderContext,
+    RenderMode,
 )
+from .plugins.source import DirectiveError, find_directives
 
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
 
 
-def render_document(doc_path: Path, repo_root: Path | None = None) -> str:
-    """The document's Markdown after Jinja (variables, includes), frontmatter kept."""
+def render_document(
+    doc_path: Path,
+    repo_root: Path | None = None,
+    *,
+    mode: RenderMode = "preview",
+    options: dict[str, Any] | None = None,
+    plugin_state: dict[str, dict[str, Any]] | None = None,
+) -> str:
+    """The document's Markdown after Jinja (variables, includes), frontmatter kept.
+
+    Plugin Jinja functions and directives run in *mode*: ``preview`` (the default,
+    cached results only), ``lint`` or ``build`` (network calls and side effects
+    allowed). *options* are build option values (``{"ai_refresh": True}``);
+    *plugin_state*, when given, receives each used plugin's ``DocumentContext.state``.
+    """
     from .renderer import render
 
-    return render(Path(doc_path), repo_root=repo_root)
+    return render(
+        Path(doc_path),
+        repo_root=repo_root,
+        mode=mode,
+        options=options,
+        plugin_state=plugin_state,
+    )
 
 
 def render_html(
@@ -273,17 +309,28 @@ def iter_fences(body: str, first_line: int = 1) -> Iterator[tuple[str, str, int]
 
 __all__ = [
     "API_VERSION",
+    "BuildOption",
     "CATEGORICAL",
     "CATEGORICAL_DARK",
     "CRITICAL_COLOUR",
     "ConfigKey",
     "DEFAULT_THEME",
+    "Directive",
+    "DirectiveCall",
+    "DirectiveError",
+    "DirectiveExpander",
+    "DocumentContext",
+    "DoctorHook",
+    "DoctorReport",
     "EDGE_COLOUR",
+    "EditorContext",
+    "EditorExtension",
     "FONT_SIZE",
     "FONT_SIZE_SMALL",
     "FONT_SIZE_TITLE",
     "FenceRenderer",
     "Figure",
+    "JinjaFunction",
     "LintContext",
     "LintIssue",
     "LintMessage",
@@ -293,11 +340,13 @@ __all__ = [
     "StageEvent",
     "Plugin",
     "RenderContext",
+    "RenderMode",
     "coerce_bool",
     "css_color_to_hex",
     "dark_surface",
     "diagram_theme",
     "extract_theme_from_css",
+    "find_directives",
     "find_repo_root",
     "font_generation",
     "iter_fences",

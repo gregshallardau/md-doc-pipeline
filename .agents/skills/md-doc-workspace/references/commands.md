@@ -46,6 +46,11 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 | [`doctor`](#commands-doctor) | Check that the environment can build documents. |
 | [`editor-state`](#commands-editor-state) | Inspect, prune and migrate the browser editor's state database. |
 
+Installed [plugins](plugins.md#plugins-cli-commands) can add commands of their own (for example
+`md-doc ai …`); `md-doc --help` lists them after the core commands. A plugin cannot replace a
+core command: the core command runs and the plugin's is refused with a warning, which
+`md-doc doctor` repeats.
+
 <a id="commands-build"></a>
 
 ### build
@@ -91,6 +96,10 @@ md-doc build -w acme                               # a named remote workspace
 PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` becomes
 `intake-form.pdf`.
 
+**Plugin options.** Installed plugins can add options to `build` (and most of them to
+`export`), for example `--ai-refresh`; `md-doc build --help` lists them after the core
+options. See [build options](plugins.md#plugins-build-options).
+
 <a id="commands-build-stages"></a>
 
 #### Build stages
@@ -103,7 +112,7 @@ ran, and the plugin that ran it (`core` for md-doc itself):
 |-------|--------------|
 | `config` | Resolves the `_meta.yml` cascade and frontmatter, the output paths and the freshness check. Once per document. |
 | `lint` | The pre-flight lint. Once per build, before any document. |
-| `render` | Jinja2: variables, includes, macros. Once per document. |
+| `render` | Jinja2: variables, includes, macros, then plugin [directives](plugins.md#plugins-directives). Once per document. Each plugin's directives and [Jinja functions](plugins.md#plugins-jinja-functions) are also reported as a `render` entry under the plugin's name. |
 | `review` | CriticMarkup review marks (`review_markup`). |
 | `directives` | Page and section breaks, `<!-- columns -->`/`<!-- grid -->` blocks, `?[…]` form fields, `:::` components, slide markers. |
 | `diagrams` | Fenced blocks a plugin draws (Mermaid, charts, …). One entry per plugin; when a plugin drew more than one block the view shows how many. |
@@ -363,8 +372,11 @@ It also shows where the browser editor's state database lives and how big it is,
 cache folder (see [editor-state](#commands-editor-state)).
 A **Plugins** list shows each loaded [plugin](plugins.md#plugins) with its fences and config keys, any
 plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
-first-party plugins that are not installed with the command that installs them. Plugin
-problems never fail `doctor`. Exits non-zero if a required check fails, so it can gate CI.
+first-party plugins that are not installed with the command that installs them. Each entry
+also names the plugin's commands, build options, Jinja functions, directives and editor
+extension, and a plugin can add its own lines and sections (see
+[doctor checks](plugins.md#plugins-doctor-checks)). Plugin problems never fail `doctor`. Exits non-zero if
+a required check fails, so it can gate CI.
 
 <a id="commands-editor-state"></a>
 

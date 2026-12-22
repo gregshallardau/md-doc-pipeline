@@ -16,6 +16,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any, Callable
 
 from jinja2 import (
@@ -300,6 +301,9 @@ def render(
     strict: bool = False,
     source_transform: Callable[[str, Path], str] | None = None,
     trace: RenderTrace | None = None,
+    mode: str = "preview",
+    options: Mapping[str, Any] | None = None,
+    plugin_state: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     """
     Render a Markdown file through Jinja2.
@@ -328,6 +332,17 @@ def render(
         Optional :class:`RenderTrace` to fill with the fragments loaded and the
         variable names read. Every render also stores its trace for
         :func:`last_trace`, which the document-date resolver reads.
+    mode:
+        What plugin Jinja globals and directives may do: ``"build"`` (builds and
+        exports: network calls and side effects allowed), ``"preview"`` (default:
+        editors, :func:`md_doc.api.render_document`) or ``"lint"``; the last two
+        use cached results only.
+    options:
+        Plugin build option values (``{"ai_refresh": True}``), passed to plugins
+        as ``DocumentContext.options``.
+    plugin_state:
+        Optional dict that receives each used plugin's ``DocumentContext.state``,
+        keyed by plugin name.
 
     Returns
     -------
@@ -390,10 +405,27 @@ def render(
     # the variables of whichever folder the document lives in.
     env.globals.update(context)
 
+    # Plugin Jinja globals ({{ ai("…") }}) and comment directives (<!-- ai: … -->).
+    # Plugin code runs only when a document calls the function or uses the directive.
+    from .plugins import RENDER_MODES
+    from .plugins.source import Session, expand, install_globals
+
+    if mode not in RENDER_MODES:
+        raise ValueError(f"render mode must be one of {list(RENDER_MODES)}, not {mode!r}")
+    session = Session(
+        doc_path=doc_path,
+        repo_root=repo_root,
+        config=config,
+        mode=mode,  # type: ignore[arg-type]
+        options=dict(options or {}),
+        state_sink=plugin_state,
+    )
+    install_globals(env.globals, context, session)
+
     if mark_blanks:
         body = mark_blank_lines(body)
     tmpl = env.from_string(protect_mermaid_hexagons(body))
-    rendered_body = _separate_merged_tables(tmpl.render(**context))
+    rendered_body = _separate_merged_tables(expand(tmpl.render(**context), session))
     with _TRACES_LOCK:
         _TRACES[doc_path] = trace
 

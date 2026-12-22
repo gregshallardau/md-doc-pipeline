@@ -2537,3 +2537,11 @@ kbd {
   color: var(--muted);
   padding-left: 22px;
 }
+
+/* Dock panels registered by plugins (plugin-host.js). */
+.plugin-panel {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: 10px 12px;
+}

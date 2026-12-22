@@ -11,6 +11,9 @@ The server is intentionally small.  Five categories of endpoint:
                                     into a shared template
   * ``/api/build``               — run ``md-doc build`` and return a token
   * ``/api/build/{token}``       — stream the built PDF/DOCX
+  * ``/api/plugins``, ``/api/plugins/<name>/…``
+                                  — editor extensions from md-doc plugins
+                                    (``extensions.py``; token required on every method)
 
 The HTML/JS/CSS that drives the SPA lives under ``static/``.
 """
@@ -40,6 +43,7 @@ from pydantic import BaseModel
 
 from md_doc.config import _find_repo_root
 
+from .extensions import plugin_route
 from .workspaces import Workspace, discover, find_project
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
@@ -200,6 +204,18 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
                 origin
                 and hasattr(app.state, "studio")
                 and request.headers.get("x-editor-token") != app.state.studio.token
+            ):
+                return JSONResponse(
+                    {"detail": "Editor session expired; reload the page"}, status_code=403
+                )
+        if plugin_route(request.url.path):
+            # Plugin routes are third-party code: every method needs the session token
+            # and a same-site request, not just writes.
+            if request.headers.get("sec-fetch-site") == "cross-site":
+                return JSONResponse({"detail": "Cross-site requests are not allowed"}, 403)
+            if (
+                not hasattr(app.state, "studio")
+                or request.headers.get("x-editor-token") != app.state.studio.token
             ):
                 return JSONResponse(
                     {"detail": "Editor session expired; reload the page"}, status_code=403
@@ -868,6 +884,12 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     from .git_api import install_git
 
     install_git(app, fixed.root if fixed else discover(project_root)[0].root, write_lock)
+
+    # Plugin routes and static files, before /static (which would shadow /static/plugins).
+    from .extensions import install_extensions
+
+    extension_root = fixed.root if fixed else discover(project_root)[0].root
+    install_extensions(app, extension_root, _find_repo_root(extension_root), write_lock, _safe_path)
 
     from .static_assets import EditorStaticFiles
 

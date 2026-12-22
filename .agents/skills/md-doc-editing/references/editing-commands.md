@@ -45,6 +45,10 @@ md-doc build -w acme                               # a named remote workspace
 PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` becomes
 `intake-form.pdf`.
 
+**Plugin options.** Installed plugins can add options to `build` (and most of them to
+`export`), for example `--ai-refresh`; `md-doc build --help` lists them after the core
+options. See [build options](../../md-doc-workspace/references/plugins.md#plugins-build-options).
+
 <a id="commands-build-stages"></a>
 
 #### Build stages
@@ -57,7 +61,7 @@ ran, and the plugin that ran it (`core` for md-doc itself):
 |-------|--------------|
 | `config` | Resolves the `_meta.yml` cascade and frontmatter, the output paths and the freshness check. Once per document. |
 | `lint` | The pre-flight lint. Once per build, before any document. |
-| `render` | Jinja2: variables, includes, macros. Once per document. |
+| `render` | Jinja2: variables, includes, macros, then plugin [directives](../../md-doc-workspace/references/plugins.md#plugins-directives). Once per document. Each plugin's directives and [Jinja functions](../../md-doc-workspace/references/plugins.md#plugins-jinja-functions) are also reported as a `render` entry under the plugin's name. |
 | `review` | CriticMarkup review marks (`review_markup`). |
 | `directives` | Page and section breaks, `<!-- columns -->`/`<!-- grid -->` blocks, `?[…]` form fields, `:::` components, slide markers. |
 | `diagrams` | Fenced blocks a plugin draws (Mermaid, charts, …). One entry per plugin; when a plugin drew more than one block the view shows how many. |
