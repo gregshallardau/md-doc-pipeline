@@ -241,6 +241,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writes are now journaled in local storage, laid over the server's values and resent on the next
   load, and each write carries a per-browser sequence number so the server drops one that arrives
   after a newer write.
+- The Pulse example theme (`examples/blueshift/products/pulse/`) uses `#d06e18` for `h2`
+  headings in PDF and Word instead of `#e67e22`, which was 2.85:1 on white, below the WCAG AA
+  3:1 minimum for headings (#140). The new shade is 3.54:1, with the same hue. `md-doc lint
+  examples/` no longer reports a contrast warning, and a test keeps it that way.
 - PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
   and the version that fills the slide better is used.
 

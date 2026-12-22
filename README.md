@@ -375,7 +375,7 @@ Finds the nearest parent `_theme.css` automatically, asks only for the colours t
 .cover-bar    { background: #7d3c00; }
 .cover-stripe { background: #e67e22; }
 h1            { color: #7d3c00; }
-h2            { color: #e67e22; }
+h2            { color: #d06e18; }
 /* ... */
 ```
 
