@@ -4,7 +4,9 @@
 :func:`expand` on the Jinja output, before Markdown. Both are cheap when no plugin
 registers anything, and neither calls plugin code until a document uses it: a Jinja
 global is a proxy until the template calls it, and a directive is only expanded when
-its ``<!-- name`` appears outside fenced code.
+its ``<!-- name`` appears outside fenced code. Each call is timed as a ``render``
+build stage (:mod:`md_doc.stages`) named after the plugin, as fences are under
+``diagrams``.
 
 Directive syntax, each comment on lines of its own::
 
@@ -26,6 +28,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .. import stages
 from . import (
     Directive,
     DirectiveCall,
@@ -256,7 +259,9 @@ class _PluginGlobal:
         self._session = session
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        return self._function(self._session.context(self._plugin), *args, **kwargs)
+        # Reported in the build's ``render`` stage under the plugin's name.
+        with stages.stage("render", plugin=self._plugin, detail=f"{self._name}()"):
+            return self._function(self._session.context(self._plugin), *args, **kwargs)
 
     def __repr__(self) -> str:  # what {{ ai }} prints without a call
         return f"<md-doc function {self._name}() from plugin {self._plugin}>"
@@ -304,7 +309,8 @@ def _expand_one(text: str, name: str, plugin: str, directive: Directive, session
     for item, call in zip(found, _complete(lines, found)):
         out.extend(lines[cursor : item.start])
         try:
-            result = directive.expand(call, ctx)
+            with stages.stage("render", plugin=plugin, detail=f"<!-- {name} -->"):
+                result = directive.expand(call, ctx)
         except DirectiveError:
             raise
         except Exception as exc:

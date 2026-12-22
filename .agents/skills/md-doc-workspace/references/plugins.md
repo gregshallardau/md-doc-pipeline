@@ -162,6 +162,7 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
 | Config | `load_config`, `find_repo_root`, `coerce_bool`, `load_merge_fields` |
 | Lint | `LintIssue`, `lint_file`, `lint_directory`, `iter_fences(body, first_line)` |
+| Build stages | `STAGES` (in order), `StageEvent`, `subscribe_stages(callback)` (returns an unsubscribe function; see [build stages](commands.md#commands-build-stages)) |
 
 **Boundaries CI enforces.** The core never imports a plugin, and a plugin imports only
 `md_doc.api` (import-linter contracts in `pyproject.toml`, run as `uv run lint-imports`, and
@@ -333,7 +334,9 @@ heading section the directive is in).
 paired form, which runs to the next `<!-- /name -->` before another `<!-- name`. Directives in
 fenced code are left alone. A malformed directive, or an expander that raises, fails the
 document's render with a `DirectiveError` that names the line and the plugin: a build reports
-it and carries on with the next document. `md-doc lint` reports malformed directives without
+it and carries on with the next document. Expansions and Jinja function calls are timed in the
+`render` [build stage](commands.md#commands-build-stages) under the plugin's name (`render [notes]` in
+`md-doc build --stages`), with any warnings the plugin logged. `md-doc lint` reports malformed directives without
 running plugin code; a plugin's own lint rules can parse its directives with
 `find_directives(body, "todo", block=True, first_line=ctx.body_start_line)`.
 

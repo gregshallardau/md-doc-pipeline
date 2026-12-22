@@ -348,6 +348,31 @@ def test_build_option_reaches_the_plugin_and_forces_a_rebuild(monkeypatch, tmp_p
     assert CALLS == [("shout", "build", {"notes_refresh": True, "notes_tone": None})]
 
 
+def test_plugin_calls_are_reported_in_the_render_stage(monkeypatch, tmp_path):
+    from md_doc import stages
+
+    _install(monkeypatch, notes=NOTES)
+    doc = _doc(
+        tmp_path,
+        "# T\n\n{{ shout('x') }}\n\n<!-- todo: one -->\n\n<!-- fail: boom -->\n",
+    )
+    with stages.run(doc="doc.md") as run, pytest.raises(api.DirectiveError):
+        render(doc, repo_root=tmp_path)
+    ends = [(e.stage, e.plugin, e.detail, e.status) for e in run.events if e.kind == "end"]
+    assert ends == [
+        ("render", "notes", "shout()", "ok"),
+        ("render", "notes", "<!-- todo -->", "ok"),
+        ("render", "notes", "<!-- fail -->", "failed"),
+    ]
+    rows = stages.summarize(e for e in run.events if e.kind == "end")
+    # One row per plugin, like fences under ``diagrams``; the worst status wins.
+    assert [(r.stage, r.plugin, r.count, r.status) for r in rows] == [
+        ("render", "notes", 3, "failed")
+    ]
+    shown = CliRunner().invoke(main, ["build", str(doc), "--no-lint", "--stages"]).output
+    assert "render [notes]" in shown
+
+
 def test_build_option_reaches_parallel_workers(monkeypatch, tmp_path):
     seen = tmp_path / "seen.txt"
 

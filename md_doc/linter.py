@@ -19,6 +19,7 @@ Checks performed:
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -1014,11 +1015,19 @@ def lint_meta_file(meta_path: Path) -> list[LintIssue]:
     return issues
 
 
-def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list[LintIssue]]:
+def lint_directory(
+    root: Path,
+    repo_root: Path | None = None,
+    *,
+    include: Callable[[Path], bool] | None = None,
+) -> dict[Path, list[LintIssue]]:
     """
     Lint all buildable Markdown documents under *root*.
 
     Uses the same discovery logic as ``md-doc build`` to find documents.
+    *include*, when given, picks the documents to lint (``md-doc build`` leaves
+    out those whose ``build_stages`` turns lint off); templates and ``_meta.yml``
+    files are always linted.
 
     Returns
     -------
@@ -1034,6 +1043,8 @@ def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list
 
     results: dict[Path, list[LintIssue]] = {}
     for doc_path in _discover_markdown(root):
+        if include is not None and not include(doc_path):
+            continue
         doc_issues = lint_file(doc_path, repo_root=repo_root)
         if doc_issues:
             results[doc_path] = doc_issues

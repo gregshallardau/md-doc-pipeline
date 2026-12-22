@@ -15,7 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and before Markdown (`Directive`, with an optional `<!-- /todo -->` block form), and lines and
   sections in `md-doc doctor` (`DoctorReport`). Functions and directives get a
   `DocumentContext` that says whether the render may make network calls (`build`) or must use
-  cached results (`preview`, `lint`), plus the build option values. A name that clashes with
+  cached results (`preview`, `lint`), plus the build option values, and are reported in the
+  `render` build stage under the plugin's name. A name that clashes with
   the core (or with another plugin) is refused with a warning and the core keeps it. The
   browser editor gains a general extension API: a plugin's `EditorExtension` adds server routes
   under `/api/plugins/<name>/` (session token required on every request), scripts and styles
@@ -23,6 +24,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   add dock panels, command palette entries and syntax colouring. `md_doc.api.render_document`
   gains `mode`, `options` and `plugin_state`. All additive to plugin API 1; the swatches and
   Mermaid plugins are unchanged. Guide: docs/handbook.md#plugins-extension-points.
+- **Build stages** (part of #93). A build is now a sequence of named stages (`config`, `lint`,
+  `render`, `review`, `directives`, `diagrams`, `html`, `layout`, `finish`, `write`), each
+  reporting start and end, duration, status (ok, warning, failed, skipped), its warnings and the
+  plugin that ran it (`diagrams` has one entry per plugin) through one event stream
+  (`md_doc.api.subscribe_stages`). `md-doc build --stages` prints the per-stage view;
+  `--skip STAGE` (repeatable) turns off `lint` or `diagrams` and refuses stages the output needs;
+  `--no-lint` is now the same as `--skip lint`. The new `build_stages` config key toggles stages
+  and cascades entry by entry. `--debug` per-document timing now comes from the same stream and
+  adds a line per stage.
 - **Accessible output by default** (#98). Every picture, diagram and chart now has a text
   alternative in every format: Markdown alt text, an `<!-- alt: … -->` comment before a fence,
   Mermaid's `accTitle`/`accDescr`, a chart's `title`/`description`, a component's new `alt:`

@@ -48,6 +48,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.util import Emu, Inches, Pt
 
+from .. import stages
 from ..accessibility import set_picture_alt
 from ..linebreaks import backslash_line_breaks
 from ..docx_theme import _hex_to_rgb, resolve_docx_theme
@@ -976,7 +977,10 @@ def build(
 
     from ..components import expand_components
 
+    review = stages.begin("review")
     body = prepare_review_markup(_strip_frontmatter(rendered_md), config, "pptx")
+    review.end()
+    directives = stages.begin("directives")
     # ``::: name`` figures become embedded pictures, as in Word
     body = expand_components(body, "docx", config.get("callout_style"), config.get("callouts"))
     title = config.get("title") or _extract_title(body) or out_path.stem
@@ -995,6 +999,8 @@ def build(
     # as top-level comments (a directive glued to a paragraph would be inline).
     body = _BLOCK_COMMENT_RE.sub(lambda m: f"\n\n{m.group(0)}\n\n", body)
     body = _SLIDE_BREAK_RE.sub('\n\n<hr class="md-doc-slide-break">\n\n', body)
+    directives.end()
+    html_stage = stages.begin("html")
     html = markdown.Markdown(extensions=_MD_EXTENSIONS).convert(backslash_line_breaks(body))
     html = _drop_empty_table_headers(html)
 
@@ -1021,6 +1027,7 @@ def build(
     from .docx import _render_component_svgs
 
     images: list[tuple[bytes, int, int]] = []
+    html_stage.end()
     html = _render_fences(
         html,
         mermaid_theme,
@@ -1030,7 +1037,12 @@ def build(
         doc_path=doc_path,
         repo_root=repo_root,
     )
+    html_stage = stages.begin("html")
     html = _render_component_svgs(html, images)
+    html_stage.end()
+
+    # "layout" for slides: segmenting the HTML into slides and placing them.
+    layout = stages.begin("layout")
 
     # Presentation base + slide size.
     template = (
@@ -1081,8 +1093,10 @@ def build(
         )
         if s.title:
             last_title = s.title
+    layout.end()
 
-    prs.save(str(out_path))
+    with stages.stage("write"):
+        prs.save(str(out_path))
 
 
 def _build_title_meta(product: str, author: str, date: str) -> list[_Para]:
