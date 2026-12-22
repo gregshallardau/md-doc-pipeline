@@ -2537,3 +2537,77 @@ kbd {
   color: var(--muted);
   padding-left: 22px;
 }
+
+.shared-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.shared-badge.blocked {
+  color: var(--muted);
+}
+.shared-reason {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: var(--danger);
+}
+.shared-copies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  max-height: 22em;
+  overflow: auto;
+}
+.shared-copy {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+}
+.shared-copy-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+#dialog-body .shared-copy-head label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.shared-copy-head small,
+.shared-values {
+  color: var(--muted);
+  font-size: 11px;
+}
+.shared-copy mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  border-radius: 2px;
+}
+.shared-diff .diff-add {
+  color: var(--success);
+}
+.shared-diff .diff-del {
+  color: var(--danger);
+}
+.shared-diff .diff-hunk {
+  color: var(--muted);
+}
+.include-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.include-row .dependency-button {
+  flex: 1;
+  min-width: 0;
+}

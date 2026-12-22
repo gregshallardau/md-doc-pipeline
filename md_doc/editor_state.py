@@ -41,7 +41,7 @@ from typing import Any
 ENV_DATA_DIR = "MD_DOC_DATA_DIR"
 ENV_CACHE_DIR = "MD_DOC_CACHE_DIR"
 DB_NAME = "editor-state.sqlite3"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Names older editors wrote into workspaces. Still skipped everywhere, and read as a
 # fallback, for one release after the move to SQLite.
@@ -122,6 +122,25 @@ _MIGRATIONS: dict[int, list[str]] = {
     ],
     # A trashed folder is one item: its blob is a ZIP of everything inside it.
     2: ["ALTER TABLE trash ADD COLUMN kind TEXT NOT NULL DEFAULT 'file'"],
+    # `md-doc refactor` and the editor's Shared content panel: one row per applied
+    # refactor, with each file's content before and after, for a one-step undo.
+    3: [
+        """CREATE TABLE refactors (
+            id TEXT PRIMARY KEY,
+            workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+            summary TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            undone_at REAL
+        )""",
+        "CREATE INDEX refactors_by_workspace ON refactors(workspace_id, created_at)",
+        """CREATE TABLE refactor_files (
+            refactor_id TEXT NOT NULL REFERENCES refactors(id) ON DELETE CASCADE,
+            path TEXT NOT NULL,
+            before_hash TEXT REFERENCES blobs(hash),
+            after_hash TEXT NOT NULL REFERENCES blobs(hash),
+            PRIMARY KEY (refactor_id, path)
+        )""",
+    ],
 }
 
 
@@ -573,9 +592,15 @@ class StateDB:
             trash = conn.execute(
                 "DELETE FROM trash WHERE deleted_at < ?", (now - trash_days * DAY,)
             ).rowcount
+            conn.execute(
+                "DELETE FROM refactors WHERE created_at < ?", (now - keep_daily_days * DAY,)
+            )
             blobs = conn.execute(
                 "DELETE FROM blobs WHERE hash NOT IN (SELECT hash FROM revisions) "
-                "AND hash NOT IN (SELECT hash FROM trash)"
+                "AND hash NOT IN (SELECT hash FROM trash) "
+                "AND hash NOT IN (SELECT before_hash FROM refactor_files "
+                "WHERE before_hash IS NOT NULL) "
+                "AND hash NOT IN (SELECT after_hash FROM refactor_files)"
             ).rowcount
             conn.execute("INSERT OR REPLACE INTO meta VALUES ('last_prune', ?)", (repr(now),))
         return {"revisions": len(drop), "trash": trash, "blobs": blobs}
@@ -622,6 +647,79 @@ class StateDB:
                 )
         result.update(revisions=totals[0], blobs=totals[1], stored_bytes=totals[2], trash=totals[3])
         return result
+
+    # ── refactor history ────────────────────────────────────────────────────
+
+    def add_refactor(
+        self,
+        root: Path,
+        identifier: str,
+        summary: str,
+        files: list[tuple[str, bytes | None, bytes]],
+    ) -> None:
+        """Record an applied refactor: each file's path, content before (``None`` if
+        the refactor created it) and content after."""
+        with self._tx() as conn:
+            scope = self._scope(conn, root)
+            conn.execute(
+                "INSERT INTO refactors (id, workspace_id, summary, created_at) VALUES (?, ?, ?, ?)",
+                (identifier, scope, summary, _now()),
+            )
+            for path, before, after in files:
+                conn.execute(
+                    "INSERT INTO refactor_files VALUES (?, ?, ?, ?)",
+                    (
+                        identifier,
+                        path,
+                        None if before is None else self._put_blob(conn, before),
+                        self._put_blob(conn, after),
+                    ),
+                )
+
+    def refactors(self, root: Path, limit: int = 20) -> list[dict[str, Any]]:
+        """Recent refactors in *root*, newest first."""
+        with self._tx(write=False) as conn:
+            scope = self._scope(conn, root, create=False)
+            if scope is None:
+                return []
+            rows = conn.execute(
+                "SELECT r.id, r.summary, r.created_at, r.undone_at, "
+                "(SELECT COUNT(*) FROM refactor_files f WHERE f.refactor_id = r.id) "
+                "FROM refactors r WHERE r.workspace_id = ? "
+                "ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?",
+                (scope, limit),
+            ).fetchall()
+        keys = ("id", "summary", "created_at", "undone_at", "files")
+        return [dict(zip(keys, row)) for row in rows]
+
+    def refactor(self, identifier: str) -> dict[str, Any] | None:
+        """One refactor with its workspace path and files (``before`` content, ``after`` hash)."""
+        with self._tx(write=False) as conn:
+            row = conn.execute(
+                "SELECT r.id, w.path, r.summary, r.created_at, r.undone_at FROM refactors r "
+                "JOIN workspaces w ON w.id = r.workspace_id WHERE r.id = ?",
+                (identifier,),
+            ).fetchone()
+            if row is None:
+                return None
+            files = [
+                {
+                    "path": path,
+                    "before": None if before is None else self._blob(conn, before),
+                    "after": after,
+                }
+                for path, before, after in conn.execute(
+                    "SELECT path, before_hash, after_hash FROM refactor_files "
+                    "WHERE refactor_id = ? ORDER BY path",
+                    (identifier,),
+                )
+            ]
+        keys = ("id", "root", "summary", "created_at", "undone_at")
+        return {**dict(zip(keys, row)), "files": files}
+
+    def set_refactor_undone(self, identifier: str) -> None:
+        with self._tx() as conn:
+            conn.execute("UPDATE refactors SET undone_at = ? WHERE id = ?", (_now(), identifier))
 
     # ── migration from workspace files ──────────────────────────────────────
 
