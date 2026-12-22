@@ -336,5 +336,16 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `swatch_size` | int | `40` | [swatches plugin](plugins.md#plugins-the-swatches-example-plugin): side of each swatch in px (16–96). |
 | `swatch_brand` | list | — | [swatches plugin](plugins.md#plugins-the-swatches-example-plugin): swatch lines shown first in every block. **Appends** down the cascade: each folder level adds its own. |
 | `draft` | boolean | `false` | Skip this note when exporting. |
+| `brief` | string | — | [llm plugin](llm.md#llm-brief): what the documents are for (audience, tone, house rules). Sent with every LLM request about the document or folder; the deepest one wins. |
+| `llm` | boolean | `false` | [llm plugin](llm.md#llm): turn on `md-doc ai` and build-time `<!-- ai: … -->` generation. |
+| `llm_provider` | enum | `openai` | [llm plugin](llm.md#llm-setup): `openai` (any OpenAI-compatible API), `anthropic`, `claude-code` or `codex`. **User-level only** (`~/.config/md-doc/llm.yml`, env, CLI). |
+| `llm_base_url` | string | per provider | [llm plugin](llm.md#llm-setup): endpoint, e.g. `https://openrouter.ai/api/v1`. **User-level only.** |
+| `llm_api_key_env` | string | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | [llm plugin](llm.md#llm-setup): *name* of the environment variable holding the API key. **User-level only.** |
+| `llm_model` | string | — (required for `openai` and `anthropic`; the CLI's default for `claude-code`/`codex`) | [llm plugin](llm.md#llm-setup): model id. |
+| `llm_temperature` | number | provider default | [llm plugin](llm.md#llm-setup): sampling temperature, 0–2. |
+| `llm_max_tokens` | integer | `8192` | [llm plugin](llm.md#llm-setup): longest reply per request. |
+| `llm_timeout` | integer | `300` | [llm plugin](llm.md#llm-setup): seconds to wait for one request. |
+| `llm_cache` | boolean | `true` | [llm plugin](llm.md#llm-generation): save build-time generations in `.md-doc/ai-cache/`. |
+| `llm_agent_max_steps` | integer | `30` | [llm plugin](llm.md#llm-commands): most tool rounds the agent takes before stopping. |
 
 Details and examples for each group are in the sections above, the [authoring guide](../../md-doc-authoring/references/authoring.md#authoring), the [theming guide](../../md-doc-theming/references/themes.md#themes), the [slides guide](../../md-doc-slides/references/slides.md#slides), the [PDF forms guide](../../md-doc-forms-templates/references/forms.md#forms) and the [export guide](exporting.md#exporting).

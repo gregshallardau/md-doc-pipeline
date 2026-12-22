@@ -7,6 +7,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **LLM integration, as the `llm` plugin** (#143, part 2 of #141; installed by `uv sync`, off
+  until `llm: true`). `llm: true` plus a connection in `~/.config/md-doc/llm.yml`
+  (OpenAI-compatible API, Anthropic API, or the `claude` / `codex` CLI login) enables
+  `md-doc ai ping|draft|review|fix|ask|agent|cache`. The agent reads the project, writes files
+  (diff and confirmation per write, writes confined to the target folder), then lints and
+  builds. Build-time `<!-- ai: … -->` directives, `<!-- /ai -->` blocks and `{{ ai("…") }}` are
+  generated during `md-doc build` and cached in `.md-doc/ai-cache/`; `--ai-refresh` (on `build`
+  and `export`) regenerates; previews and lint only read the cache. Connection settings are
+  read only from user-level sources, never a project `_meta.yml`. A new `brief:` config key
+  says what the documents are for (audience, tone, house rules); every request carries it. The
+  browser editor gains an **AI assistant** panel (status, brief, the document's AI parts with
+  **Generate**, and a conversation to ask, draft, review and fix lint) and inline actions on a
+  selection; every change runs in a snapshot and comes back as a diff accepted into unsaved
+  buffers. Guide: docs/handbook.md#llm.
+- **Plugin API additions for the llm plugin** (#143). `md_doc.api.build_document()` and
+  `md_doc.api.extract_markdown()`; `EditorContext.snapshot(destination, buffers)`; editor
+  host methods `editor()`, `buffers()`, `readFile()`, `openFile()`, `replaceSource()`,
+  `createFile()`, `dialog()`, `refreshPreview()`, `lintIssues()` and the `editor` event.
+  Additive to plugin API 1.
 - **Plugin extension points** (#142, part 1 of #141). Plugins can now add `md-doc` commands
   and groups (`Plugin.commands`), options on `md-doc build` and `md-doc export`
   (`BuildOption`, e.g. `--ai-refresh`; `forces_rebuild` rebuilds up-to-date documents), Jinja
@@ -252,6 +271,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- Editor: **Reset layout** no longer widens the sidebar when an installed plugin registers a
+  dock panel. Plugin panels are no longer part of the default layout (adding one there and
+  hiding it resized its neighbours); they are added the first time they are shown.
 - Editor: a layout or preference changed just before a reload or close is what the next load
   shows (#134). The reloaded page's read could overtake the write sent on unload, and that write
   could overtake an older one still in flight, so the old layout came back. Unconfirmed UI-state

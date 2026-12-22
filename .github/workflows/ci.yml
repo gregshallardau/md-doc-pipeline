@@ -96,7 +96,11 @@ jobs:
       fail-fast: false
       matrix:
         # One job per Python plugin (the workspace members in pyproject.toml).
-        plugin: [mermaid, swatches]
+        plugin: [mermaid, swatches, llm]
+        include:
+          # The llm plugin's editor routes (and their tests) need the browser editor.
+          - plugin: llm
+            groups: --group editor
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -107,7 +111,7 @@ jobs:
             libpango-1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0 \
             libgdk-pixbuf2.0-0 libcairo2 libffi-dev shared-mime-info
       - name: Install core and this plugin
-        run: uv sync --python 3.12 --no-default-groups --group dev --group ${{ matrix.plugin }}
+        run: uv sync --python 3.12 --no-default-groups --group dev --group ${{ matrix.plugin }} ${{ matrix.groups }}
       - name: Type check — mypy
         run: uv run --no-sync mypy plugins/${{ matrix.plugin }}
       - name: Test — plugin suite (with its own coverage gate)
@@ -184,6 +188,8 @@ jobs:
         run: node tests/browser/offline.cjs
       - name: Editor extensions from plugins (panel, route, command, tokens)
         run: node tests/browser/plugins.cjs
+      - name: AI assistant from the llm plugin (mock endpoint, no network)
+        run: node tests/browser/assistant.cjs
 
   export-parity:
     name: Rendered Word/PDF parity

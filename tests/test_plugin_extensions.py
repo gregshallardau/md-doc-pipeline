@@ -471,3 +471,41 @@ def test_doctor_prints_plugin_lines_and_sections(monkeypatch):
     section = out.index("Notes service (optional)")
     assert out.index("! NOTES_KEY not set") > section > out.index("zz")
     assert result.exit_code == 0 or "Some required checks failed" in out
+
+
+# ---------------------------------------------------------------------------
+# Python API helpers plugins call (md_doc.api.build_document, extract_markdown)
+# ---------------------------------------------------------------------------
+
+
+def test_api_build_document_builds_in_build_mode_with_options(monkeypatch, tmp_path):
+    _install(monkeypatch, notes=NOTES)
+    doc = _doc(tmp_path, "# T\n\n{{ shout('hi') }}\n", meta="outputs: [docx]\n")
+    result = api.build_document(doc, repo_root=tmp_path, options={"notes_refresh": True})
+    assert result["errored"] is False
+    assert any(level == "wrote" for level, _text in result["events"])
+    assert (tmp_path / "doc.docx").is_file()
+    assert CALLS == [("shout", "build", {"notes_refresh": True})]
+    # force=True: an up-to-date document is built again
+    assert api.build_document(doc, fmt="docx")["errored"] is False
+    assert len(CALLS) == 2
+
+
+def test_api_build_document_reports_errors(monkeypatch, tmp_path):
+    _install(monkeypatch, notes=NOTES)
+    doc = _doc(tmp_path, "# T\n\n<!-- fail: x -->\n", meta="outputs: [docx]\n")
+    result = api.build_document(doc, repo_root=tmp_path)
+    assert result["errored"] is True
+    assert any("model unreachable" in text for level, text in result["events"])
+
+
+def test_api_extract_markdown(tmp_path):
+    from docx import Document
+
+    path = tmp_path / "in.docx"
+    word = Document()
+    word.add_heading("Quarterly", level=1)
+    word.add_paragraph("Revenue rose.")
+    word.save(str(path))
+    text = api.extract_markdown(path)
+    assert "Quarterly" in text and "Revenue rose." in text

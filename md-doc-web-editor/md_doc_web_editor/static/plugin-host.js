@@ -10,8 +10,18 @@
  *     host.registerPanel({ id, title, element, placement, size })  // a dock panel
  *     host.registerCommand({ title, run })       // an entry in the command palette (F1)
  *     host.addTokens({ rules, colors })
- *     host.on("file" | "preview", (detail) => …) // active file changed / preview updated
+ *     host.on("file" | "preview" | "editor", (detail) => …) // active file changed /
+ *                                                // preview updated / source editor ready
  *     host.activeFile(), host.source()           // the open document and its text
+ *     host.editor()                              // the Monaco source editor, or null
+ *     host.buffers()                             // { path: text } of every unsaved file
+ *     host.readFile(path)                        // a file's text: its buffer, else disk
+ *     host.openFile(path)                        // open a file in the editor
+ *     host.replaceSource(path, text)             // open it; replace its text as one undo
+ *     host.createFile(path, text)                // create a workspace file and open it
+ *     host.dialog(title, body, actions, wide)    // the editor's modal dialog
+ *     host.refreshPreview()                      // re-render the pinned preview now
+ *     host.lintIssues()                          // the last "Check workspace" results
  *     host.toast(message, isError), host.el(tag, className, text), host.icon(name)
  *   });
  *
@@ -54,10 +64,12 @@
     });
   }
 
-  /* core: { api, el, icon, toast, panels, park, activeFile, source } from editor.js. */
+  /* core: { api, el, icon, toast, panels, park, activeFile, source, editor, buffers,
+     readFile, openFile, replaceSource, createFile, dialog, refreshPreview, lintIssues }
+     from editor.js. */
   function create(core) {
     const commands = [];
-    const listeners = { file: [], preview: [] };
+    const listeners = { file: [], preview: [], editor: [] };
     const loaded = [];
 
     function hostFor(name) {
@@ -81,7 +93,9 @@
             id: panelId,
             title: title || id,
             element,
-            hiddenByDefault: true,
+            // Not in the default layout: adding a panel there and hiding it would
+            // resize its neighbours. It is added the first time it is shown.
+            inDefault: false,
             size: size || (placement === "bottom" ? { height: 220 } : { width: 320 }),
             placement: placements[placement] || placements.right,
           });
@@ -103,9 +117,22 @@
         on(event, handler) {
           if (!listeners[event]) throw new TypeError(`Unknown editor event "${event}"`);
           listeners[event].push(handler);
+          // The source editor may be ready before the plugin starts: tell it at once.
+          const editor = event === "editor" ? core.editor?.() : null;
+          if (editor) handler(editor);
         },
         activeFile: () => core.activeFile(),
         source: () => core.source(),
+        editor: () => core.editor?.() || null,
+        buffers: () => ({ ...(core.buffers?.() || {}) }),
+        readFile: (path) => core.readFile(path),
+        openFile: (path) => core.openFile(path),
+        replaceSource: (path, text) => core.replaceSource(path, text),
+        createFile: (path, text) => core.createFile(path, text),
+        dialog: (title, body, actions = [], wide = false) =>
+          core.dialog(title, body, actions, wide),
+        refreshPreview: () => core.refreshPreview(),
+        lintIssues: () => (core.lintIssues?.() || []).map((issue) => ({ ...issue })),
         toast: core.toast,
         el: core.el,
         icon: core.icon,

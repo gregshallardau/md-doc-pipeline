@@ -47,7 +47,8 @@ def _token(client: TestClient) -> dict[str, str]:
 
 def test_plugins_are_listed_with_their_scripts_and_routes(demo, workspace):
     client = TestClient(create_app(workspace))
-    listing = client.get("/api/plugins").json()["plugins"]
+    # Installed plugins with editor extensions of their own (llm) are listed too.
+    listing = [p for p in client.get("/api/plugins").json()["plugins"] if p["name"] == "demo"]
     assert listing == [
         {
             "name": "demo",
@@ -112,7 +113,7 @@ def test_a_broken_plugin_is_listed_and_the_editor_keeps_working(workspace):
 
 
 def test_no_plugins_gives_an_empty_listing(workspace, monkeypatch):
-    monkeypatch.setenv(plugins.DISABLE_ENV, "mermaid,swatches,charts")
+    monkeypatch.setenv(plugins.DISABLE_ENV, "mermaid,swatches,charts,llm")
     plugins.reset()
     try:
         client = TestClient(create_app(workspace))
@@ -134,3 +135,28 @@ def test_preview_snapshots_include_plugin_preview_files(demo, tmp_path):
     snapshot, _ = make_snapshot(project, tmp_path / "snap", {})
     assert (snapshot / ".demo-cache" / "one.json").read_text() == '{"response": "cached"}'
     assert not (snapshot / ".demo-cache" / "skip.txt").exists()
+
+
+def test_routes_can_snapshot_the_project_with_unsaved_buffers(workspace, tmp_path_factory):
+    from fastapi import APIRouter
+
+    seen: list[api.EditorContext] = []
+
+    def routes(ctx):
+        seen.append(ctx)
+        return APIRouter()
+
+    plugins.reset()
+    plugins.registry().add(api.Plugin(name="snap", editor=api.EditorExtension(routes=routes)))
+    try:
+        TestClient(create_app(workspace))
+        (ctx,) = seen
+        assert ctx.snapshot is not None
+        destination = tmp_path_factory.mktemp("snap") / "project"
+        root = ctx.snapshot(destination, {"a.md": "unsaved text\n"})
+        assert root == destination
+        assert (root / "docs" / "a.md").read_text() == "unsaved text\n"
+        assert (root / "doc.md").read_text().startswith("# Title")
+        assert (workspace / "a.md").read_text() == "alpha beta\n"  # disk untouched
+    finally:
+        plugins.reset()

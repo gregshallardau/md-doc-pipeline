@@ -39,6 +39,9 @@ When acting as the authoring agent:
   material ambiguity prevents a usable result; otherwise use the defaults above.
 - For decks, condense slide text while retaining source detail and caveats in speaker notes.
   Do not invent metrics or quotes to fill a layout.
+- If the project sets a `brief` (in a `_meta.yml` or the frontmatter, see
+  [the brief](#llm-brief)), follow it: it says who reads the documents, the tone and the
+  house rules.
 - If repository tools are available, inspect project instructions/config, lint and build the
   specific document, and report what was actually checked. Otherwise return the source without
   claiming build validation. Live company documents belong in `workspace/`, not `examples/`.
@@ -61,6 +64,7 @@ When acting as the authoring agent:
 - [Troubleshooting](#troubleshooting)
 - [Python API](#python-api)
 - [Plugins](#plugins)
+- [LLM integration](#llm)
 - [Set up a company workspace](#workspace-setup)
 - [Upgrade an existing theme](theme_upgrade.md)
 
@@ -6629,6 +6633,17 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `swatch_size` | int | `40` | [swatches plugin](#plugins-the-swatches-example-plugin): side of each swatch in px (16–96). |
 | `swatch_brand` | list | — | [swatches plugin](#plugins-the-swatches-example-plugin): swatch lines shown first in every block. **Appends** down the cascade: each folder level adds its own. |
 | `draft` | boolean | `false` | Skip this note when exporting. |
+| `brief` | string | — | [llm plugin](#llm-brief): what the documents are for (audience, tone, house rules). Sent with every LLM request about the document or folder; the deepest one wins. |
+| `llm` | boolean | `false` | [llm plugin](#llm): turn on `md-doc ai` and build-time `<!-- ai: … -->` generation. |
+| `llm_provider` | enum | `openai` | [llm plugin](#llm-setup): `openai` (any OpenAI-compatible API), `anthropic`, `claude-code` or `codex`. **User-level only** (`~/.config/md-doc/llm.yml`, env, CLI). |
+| `llm_base_url` | string | per provider | [llm plugin](#llm-setup): endpoint, e.g. `https://openrouter.ai/api/v1`. **User-level only.** |
+| `llm_api_key_env` | string | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | [llm plugin](#llm-setup): *name* of the environment variable holding the API key. **User-level only.** |
+| `llm_model` | string | — (required for `openai` and `anthropic`; the CLI's default for `claude-code`/`codex`) | [llm plugin](#llm-setup): model id. |
+| `llm_temperature` | number | provider default | [llm plugin](#llm-setup): sampling temperature, 0–2. |
+| `llm_max_tokens` | integer | `8192` | [llm plugin](#llm-setup): longest reply per request. |
+| `llm_timeout` | integer | `300` | [llm plugin](#llm-setup): seconds to wait for one request. |
+| `llm_cache` | boolean | `true` | [llm plugin](#llm-generation): save build-time generations in `.md-doc/ai-cache/`. |
+| `llm_agent_max_steps` | integer | `30` | [llm plugin](#llm-commands): most tool rounds the agent takes before stopping. |
 
 Details and examples for each group are in the sections above, the [authoring guide](#authoring), the [theming guide](#themes), the [slides guide](#slides), the [PDF forms guide](#forms) and the [export guide](#exporting).
 
@@ -6678,6 +6693,7 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 | [`workspaces`](#commands-workspaces) | List named remote workspaces. |
 | [`doctor`](#commands-doctor) | Check that the environment can build documents. |
 | [`editor-state`](#commands-editor-state) | Inspect, prune and migrate the browser editor's state database. |
+| [`ai`](#commands-ai) | LLM-assisted authoring: draft, review, fix, ask, agent. From the [llm plugin](#llm); needs `llm: true`. |
 
 Installed [plugins](#plugins-cli-commands) can add commands of their own (for example
 `md-doc ai …`); `md-doc --help` lists them after the core commands. A plugin cannot replace a
@@ -6732,6 +6748,10 @@ PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` bec
 **Plugin options.** Installed plugins can add options to `build` (and most of them to
 `export`), for example `--ai-refresh`; `md-doc build --help` lists them after the core
 options. See [build options](#plugins-build-options).
+
+| Plugin option | Description |
+|--------|-------------|
+| `--ai-refresh` | ([llm plugin](#llm)) Regenerate every `<!-- ai: … -->` directive and `{{ ai() }}` call instead of reusing [cached results](#llm-generation) (needs `llm: true`). Implies `--force`. Also on `export`. |
 
 <a id="commands-build-stages"></a>
 
@@ -6841,6 +6861,46 @@ md-doc fields [DIRECTORY] [-w NAME]
 
 Lists every `[[merge field]]` available at `DIRECTORY` (default: current folder), grouped by the
 `_merge_fields.yml` file that defines it, shallowest first. Deeper files add to their parents.
+
+<a id="commands-ai"></a>
+
+### ai
+
+```
+md-doc ai ping [PATH]
+md-doc ai agent [PATH] [INSTRUCTION] [--read-only]
+md-doc ai draft SOURCE… -o FILE.md [--as report|letter|deck|form|template] [-i TEXT]
+md-doc ai review DOCUMENT [-o FILE.md] [--focus TEXT]
+md-doc ai fix [PATH] [-i TEXT]
+md-doc ai ask PATH QUESTION
+md-doc ai cache list [PATH]
+md-doc ai cache clear [PATH] [--yes]
+```
+
+The [LLM integration](#llm) commands, added by the `llm` plugin (`uv sync` installs it). All
+but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
+[brief](#llm-brief) that applies at `PATH`.
+
+| Command | What it does |
+|---|---|
+| `ai ping` | Prints the resolved provider, model, endpoint and whether the key variable is set, then sends one short request. |
+| `ai agent` | Runs the authoring agent on `PATH` with `INSTRUCTION`; with no instruction it starts an interactive session (`exit` to leave). `--read-only` offers no tools that change files. |
+| `ai draft` | Turns `SOURCE` files (notes, `.docx`, `.pdf`, `.pptx`, …) into a new document at `-o, --output` (required), shaped by `--as` (default `report`); `-i, --instructions` adds guidance. Sources outside the project are read by md-doc and passed to the model. |
+| `ai review` | Proofreads `DOCUMENT` and writes CriticMarkup suggestions into it, or into `-o, --output`. `--focus` names what to look at. |
+| `ai fix` | Lints `PATH` (default: current folder), fixes the issues and lints again until clean. `-i, --instructions` adds guidance. |
+| `ai ask` | Answers `QUESTION` about the documents or settings at `PATH`. Read-only. |
+| `ai cache list` | Lists cached build-time generations for documents under `PATH`. |
+| `ai cache clear` | Deletes them (they regenerate at the next build); `-y, --yes` skips the confirmation. |
+
+Options shared by the commands that talk to the model:
+
+| Option | Description |
+|---|---|
+| `--provider [openai\|anthropic\|claude-code\|codex]` | Provider for this run, overriding `llm_provider`. |
+| `-m, --model NAME` | Model for this run, overriding `llm_model`. |
+| `--base-url URL` | Endpoint for this run, overriding `llm_base_url`. |
+| `-y, --yes` | (`agent`, `draft`, `review`, `fix`) Write changes without asking. |
+| `--dry-run` | (`agent`, `draft`, `review`, `fix`) Show the proposed changes; write nothing. |
 
 <a id="commands-new"></a>
 
@@ -7008,7 +7068,9 @@ plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_
 first-party plugins that are not installed with the command that installs them. Each entry
 also names the plugin's commands, build options, Jinja functions, directives and editor
 extension, and a plugin can add its own lines and sections (see
-[doctor checks](#plugins-doctor-checks)). Plugin problems never fail `doctor`. Exits non-zero if
+[doctor checks](#plugins-doctor-checks)); the [llm plugin](#llm-setup), for example, adds an
+**LLM** section (off, or the provider, endpoint and whether its key variable or CLI is present)
+without making a request. Plugin problems never fail `doctor`. Exits non-zero if
 a required check fails, so it can gate CI.
 
 <a id="commands-editor-state"></a>
@@ -7089,6 +7151,10 @@ workspace*: `md-doc build -w acme products/nova`.
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |
 | anything you name | `sync_config` | Referenced as `"${NAME}"`. |
+| `MD_DOC_LLM_CONFIG` | [llm plugin](#llm-setup) | Path of the user LLM settings file (default `~/.config/md-doc/llm.yml`). |
+| `MD_DOC_LLM`, `MD_DOC_LLM_PROVIDER`, `MD_DOC_LLM_MODEL`, `MD_DOC_LLM_BASE_URL`, `MD_DOC_LLM_API_KEY_ENV`, `MD_DOC_LLM_TEMPERATURE`, `MD_DOC_LLM_MAX_TOKENS`, `MD_DOC_LLM_TIMEOUT`, `MD_DOC_LLM_CACHE`, `MD_DOC_LLM_AGENT_MAX_STEPS` | [llm plugin](#llm-setup) | Same as the `llm*` keys; win over every config file. |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (or the name in `llm_api_key_env`) | [llm plugin](#llm-setup) | The API key, sent only to the configured endpoint. |
+| `MD_DOC_HANDBOOK` | [llm plugin](#llm-commands) | Another copy of `docs/handbook.md` for the agent to read (default: the checkout the plugin is installed from). |
 
 <a id="commands-exit-codes"></a>
 
@@ -7713,6 +7779,7 @@ included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
 | `mermaid` | `mermaid` | `uv sync` or `uv sync --group mermaid` | [Mermaid diagrams](#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need `uv sync --extra mermaid` (cairosvg). |
 | `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](#markdown-charts-vega). Still part of the core package. |
 | `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
+| `llm` | — | `uv sync` or `uv sync --group llm` | [LLM integration](#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. |
 
 **The released wheel is core only.** The wheel attached to a GitHub release names no plugin
 distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
@@ -7836,7 +7903,7 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 |------|-------|
 | Plugin contract | `Plugin`, `Figure`, `RenderContext`, `ConfigKey`, `LintContext`, `LintMessage`, `FenceRenderer`, `LintRule`, `API_VERSION` |
 | Extension points | `BuildOption`, `DocumentContext`, `JinjaFunction`, `Directive`, `DirectiveCall`, `DirectiveExpander`, `DirectiveError`, `find_directives`, `RenderMode`, `DoctorReport`, `DoctorHook`, `EditorExtension`, `EditorContext` |
-| Rendering | `render_document(doc_path, mode=, options=, plugin_state=)` (Jinja and plugin directives), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints) |
+| Rendering | `render_document(doc_path, mode=, options=, plugin_state=)` (Jinja and plugin directives), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints), `build_document(doc_path, repo_root=, fmt=, options=)` (one document as `md-doc build --force` builds it; returns `{"errored", "events"}`), `extract_markdown(path)` (what `md-doc extract` makes of a `.docx`, `.pdf`, `.pptx`, …) |
 | Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `dark_surface`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK`, `EDGE_COLOUR`, `OTHER_COLOUR`, `CRITICAL_COLOUR` |
 | Text measurement | `text_width(text, size, weight, font=)`, `register_fonts`, `font_generation`, `svg_natural_width`, `FONT_SIZE`, `FONT_SIZE_SMALL`, `FONT_SIZE_TITLE` |
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
@@ -8074,7 +8141,7 @@ editor = EditorExtension(
 
 | Field | What the editor does with it |
 |-------|------------------------------|
-| `routes(ctx)` | Calls it once per workspace and mounts the returned FastAPI `APIRouter` at `/api/plugins/<name>/`. `ctx` is an `EditorContext`: `plugin`, `workspace`, `project_root`, `prefix`, `resolve(path)` and `write_lock` (hold it while writing files). |
+| `routes(ctx)` | Calls it once per workspace and mounts the returned FastAPI `APIRouter` at `/api/plugins/<name>/`. `ctx` is an `EditorContext`: `plugin`, `workspace`, `project_root`, `prefix`, `resolve(path)`, `write_lock` (hold it while writing files) and `snapshot(destination, buffers)` (copy the project, with the browser's unsaved buffers `{path: text}` applied, into the empty folder `destination` and return the copy's project root — for work that must not touch the author's files). |
 | `static_dir` | Serves the folder at `/static/plugins/<name>/`. |
 | `scripts`, `styles` | Files in `static_dir` the editor page loads, after it connects and before it restores the panel layout. |
 | `preview_files` | Glob patterns, relative to the project root, copied into preview snapshots, hidden folders included (for example a result cache). |
@@ -8114,13 +8181,241 @@ MdDocEditor.plugin("notes", (host) => {
 | `registerPanel({ id, title, element, placement, size })` | Adds a dock panel (`placement`: `right`, the default, `left` or `bottom`), closed until shown, and a **Show *title*** command. Returns `{ show, hide, isShown }`. An open panel is restored with the saved layout. |
 | `registerCommand({ title, run })` | Adds an entry to the command palette (**F1**, or **Ctrl+Shift+P**). |
 | `addTokens({ rules, colors })` | Monarch tokenizer rules for Markdown files (tried before the built-in ones) and theme colours for their tokens (light theme). |
-| `on("file" \| "preview", handler)` | Called with the path when another file becomes active, and with `{ path }` after each preview update. |
+| `on("file" \| "preview" \| "editor", handler)` | Called with the path when another file becomes active, with `{ path }` after each preview update, and with the Monaco source editor once it exists (at once if it already does: add editor actions here). |
 | `activeFile()`, `source()` | The open file's path and its current (possibly unsaved) text. |
+| `editor()`, `buffers()`, `lintIssues()` | The Monaco source editor (or `null`), every unsaved file as `{ path: text }`, and the last **Check workspace** results. |
+| `readFile(path)`, `openFile(path)` | A file's text (its unsaved buffer, else the saved file; `null` if there is none), and opening a file in the editor. |
+| `replaceSource(path, text)`, `createFile(path, text)` | Open a file and replace its text as one undoable, unsaved edit; create a new workspace file and open it. |
+| `dialog(title, body, actions, wide)`, `refreshPreview()` | The editor's modal dialog (`actions`: `{ label, run(dialog), primary, danger }`; returns the `<dialog>`), and re-rendering the preview now. |
 | `toast(message, isError)`, `el(tag, className, text)`, `icon(name)` | The editor's notification and DOM helpers. |
 
 A script that throws, or fails to load, is reported in a toast; the editor carries on.
 `md-doc-web-editor/tests/demo_plugin` is a complete example, exercised by
 `tests/browser/plugins.cjs`.
+
+<a id="llm"></a>
+
+## LLM integration
+
+The `llm` [plugin](#plugins) lets md-doc use a language model to draft, review and fix
+documents, answer questions about them, and fill parts of a document at build time. It is
+**off by default**: nothing is sent anywhere until `llm: true` is set, and builds without it
+behave exactly as before.
+
+It is part of the default install (`uv sync`); `uv sync --group llm` adds it to a custom one.
+It needs no extra dependency. Without the plugin, `md-doc ai` does not exist, an
+`<!-- ai: … -->` directive is an ordinary HTML comment, `{{ ai("…") }}` is an undefined
+variable, and the `llm*` and `brief` keys are unvalidated values like any other unknown key.
+
+Four kinds of endpoint are supported:
+
+| `llm_provider` | Talks to | Credentials |
+|---|---|---|
+| `openai` | `POST {llm_base_url}/chat/completions`: OpenAI, OpenRouter, Azure OpenAI, or any self-hosted server with the same API | key in the variable named by `llm_api_key_env` (default `OPENAI_API_KEY`); optional for servers that need none |
+| `anthropic` | the Anthropic Messages API (`{llm_base_url}/v1/messages`) | `ANTHROPIC_API_KEY` (or `llm_api_key_env`) |
+| `claude-code` | your installed `claude` command | your existing Claude Code login; no key in md-doc |
+| `codex` | your installed `codex` command | your existing Codex login; no key in md-doc |
+
+<a id="llm-setup"></a>
+
+### Setup
+
+Put the connection in your **user** settings file, `~/.config/md-doc/llm.yml`
+(`$XDG_CONFIG_HOME/md-doc/llm.yml`; another path with `MD_DOC_LLM_CONFIG`). It uses the same
+keys as `_meta.yml`:
+
+```yaml
+# OpenAI
+llm: true
+llm_provider: openai
+llm_model: <model id>
+```
+
+```yaml
+# Any OpenAI-compatible server (self-hosted or a gateway)
+llm: true
+llm_provider: openai
+llm_base_url: http://gpu-box.internal:8000/v1
+llm_model: my-model
+llm_api_key_env: GATEWAY_TOKEN   # omit if the server needs no key
+```
+
+```yaml
+# Anthropic API
+llm: true
+llm_provider: anthropic
+llm_model: <model id>
+```
+
+```yaml
+# Your Claude Code or Codex login
+llm: true
+llm_provider: claude-code       # or: codex
+# llm_model: <model id>         # optional; the CLI's default otherwise
+```
+
+The `openai` and `anthropic` providers need `llm_model`; md-doc does not choose a model for
+you. Check the setup with `md-doc ai ping` (and `md-doc doctor`, which reports the settings
+without making a request).
+
+**Where settings come from** (later wins): built-in defaults → the user file → the project
+`_meta.yml` cascade and frontmatter → `MD_DOC_LLM_*` [environment variables](#commands-environment-variables)
+→ the `--provider`, `--model` and `--base-url` flags of an `md-doc ai` command.
+
+**Connection keys are user-level only.** `llm_provider`, `llm_base_url` and `llm_api_key_env`
+are ignored (with a warning, and a lint warning) when they appear in a `_meta.yml` or
+frontmatter. A workspace you cloned could otherwise send your API key to its own server, or
+make a build start a command-line agent. A project may set `llm`, `llm_model`, the generation
+limits and `llm_cache`. API keys are never written in any config file, only the *name* of the
+environment variable that holds one; a key named `api_key` or `…_api_key` is a lint error.
+
+<a id="llm-brief"></a>
+
+### The brief
+
+`brief` is a config key that says what the documents are for: who reads them, the tone,
+house rules, terminology, and what must never be said. Set it in any `_meta.yml` or in a
+document's frontmatter; like every key, the deepest one wins, so a client folder can replace
+its workspace's brief and a document can replace its folder's:
+
+```yaml
+# workspace/acme/_meta.yml
+brief: Acme is an insurance broker. UK English. Never quote premiums.
+```
+
+```yaml
+# workspace/acme/clients/stormfront/_meta.yml
+brief: |
+  Fleet insurance for Stormfront. The reader is their CFO: formal and brief.
+  Acme house rules apply: UK English, never quote premiums.
+```
+
+The brief never changes how a document builds. Every LLM request about a document or folder
+carries the brief that applies there (`md-doc ai`, build-time generation and the editor's
+assistant), and it is part of the cache key of [generated content](#llm-generation), so
+editing it regenerates. `md-doc lint` reports a brief that is not text. Keep it short: a
+paragraph or two.
+
+<a id="llm-commands"></a>
+
+### Commands
+
+All of them are under [`md-doc ai`](#commands-ai):
+
+```bash
+md-doc ai ping                                   # is the endpoint answering?
+md-doc ai draft notes.txt -o workspace/acme/q3-report.md           # notes → a finished document
+md-doc ai draft call.txt old.docx -o workspace/acme/kickoff.md --as deck
+md-doc ai review workspace/acme/proposal.md      # proofread → CriticMarkup suggestions
+md-doc ai fix workspace/acme/                    # fix what md-doc lint reports
+md-doc ai ask workspace/acme/contract.md "What are the termination terms?"
+md-doc ai agent workspace/acme "Write a renewal letter for Stormfront from notes/renewal.txt"
+md-doc ai agent workspace/acme/clients/stormfront   # interactive session
+```
+
+**The agent.** Every command above runs the same authoring agent with a different task. It
+reads the [brief](#llm-brief), the authoring rules at the top of this handbook and the
+sections of it that the task needs, then works through tools: list and read files (Word, PDF,
+PowerPoint, Excel and HTML are read as Markdown), read the merged config, the brief and merge
+fields, write or edit files, and run `lint` and `build` on what it wrote, fixing what lint
+reports. Its limits:
+
+- It reads anywhere in the project but **writes only inside the folder you name** (for `draft`,
+  the output's folder), only `.md`, `.yml`, `.yaml`, `.css`, `.txt`, `.csv` and `.json` files,
+  and never in hidden folders or `.env` files.
+- It shows a diff and **asks before every write** (`y`es, `n`o, `a`ll); `--yes` writes without
+  asking and `--dry-run` shows the diffs and writes nothing. `ask` and `agent --read-only` offer
+  no write tools at all.
+- It stops after `llm_agent_max_steps` tool rounds (default 30).
+
+With `claude-code` or `codex` the CLI is the agent: md-doc starts it in the target folder with
+the same rules and brief, allows edits there (Claude Code: `Read`, `Edit`, `Write`, `Glob`,
+`Grep` and `md-doc` shell commands only; Codex: its `workspace-write` sandbox, or `read-only`
+for `ask`, `--read-only` and `--dry-run`) and asks once before starting unless `--yes` is given.
+
+**Review.** `md-doc ai review` writes its suggestions as [CriticMarkup](#markdown-review-markup)
+(`{~~old~>new~~}`, `{++added++}`, `{--removed--}`, `{==text==}{>>comment<<}`) into the document,
+or into `--output`. Build with `--review show` to see them as coloured marks in the PDF and
+tracked changes in Word, or accept them all with a normal build.
+
+<a id="llm-generation"></a>
+
+### Generating content at build time
+
+A document can ask the model for part of its text. The result is generated during
+`md-doc build` and inserted before the Markdown is converted, so every format gets the same
+text.
+
+```markdown
+<!-- ai: Write a two-sentence executive summary of this document. -->
+
+<!-- ai context=section: List the three biggest risks in this section as bullets. -->
+
+<!-- ai: Rewrite for a non-technical reader, keeping every figure. -->
+The cohort exhibited a statistically significant 12% reduction in churn (p < 0.01) …
+<!-- /ai -->
+
+Tagline: {{ ai("A one-line tagline for " ~ product) }}
+```
+
+- A one-line directive is replaced by the result. `context=` chooses what the model sees with
+  the prompt: `document` (default: the whole rendered document), `section` (the heading section
+  the directive sits in) or `none`.
+- A **block** (a directive followed by text and `<!-- /ai -->`) sends the enclosed text and is
+  replaced by the result.
+- `{{ ai("…") }}` returns a short inline result; Jinja variables can build the prompt. An
+  optional second argument is literal context text. A config key named `ai` keeps its value
+  and hides the function.
+- The model also gets the [brief](#llm-brief) and the document's `title`, `product`,
+  `document_type`, `author` and `audience`. It is told to use only the facts it was given.
+- Directives inside code blocks are left alone. The prompt can span several lines inside the
+  comment. These are [plugin directives](#plugins-directives), expanded after Jinja and before
+  Markdown.
+
+**Cache.** Each result is saved in `.md-doc/ai-cache/` at the repo root, keyed on the prompt,
+its context, the brief and that metadata, not on the model. Rebuilding reuses it, so output is
+stable; change the prompt or the source text and that one directive regenerates. Commit the
+folder to let teammates without LLM access (or CI) build identical documents. `md-doc build
+--ai-refresh` (also on `export`) regenerates everything; `md-doc ai cache list` and
+`md-doc ai cache clear` inspect and remove entries; `llm_cache: false` stops saving new results.
+
+**When the LLM is off** (or unreachable from where you build), cached results are still used. A
+directive with nothing cached renders empty (a block keeps its original text), the build log
+warns, and `md-doc lint` warns about the document. A generation that *fails* while the LLM is on
+(bad key, endpoint down) fails that document's build with the provider's error. Only `build` and
+`export` call the model ([render mode](#plugins-render-modes) `build`); `md-doc lint`, the web
+editor's previews and `render_document()` only ever read the cache.
+
+<a id="llm-editor"></a>
+
+### In the web editor
+
+The [web editor](../md-doc-web-editor/README.md#ai-assistant) gets an **AI assistant** panel
+(command palette: *Show AI assistant*) with the same settings. It shows where requests go, the
+connection status with **Test connection**, the [brief](#llm-brief) for the open document (also
+with AI off), and the status of the document's build-time `ai` parts with **Generate**. With AI
+on it adds a conversation (ask, draft, review, fix lint) and inline actions on a selection
+(shorten, proofread as suggestions, rewrite, explain). The editor never lets the model write
+your files: each request runs in a snapshot that includes your unsaved buffers, and its changes
+come back as diffs you accept into the editor and then save as usual.
+
+<a id="llm-python"></a>
+
+### From Python
+
+```python
+from pathlib import Path
+
+from md_doc import api
+from md_doc_llm.providers import get_provider
+from md_doc_llm.settings import resolve_settings
+
+settings = resolve_settings(api.load_config(Path("report.md")))  # user file + project + env
+reply = get_provider(settings.require_enabled()).complete(
+    "You are terse.", [{"role": "user", "content": "Say hello"}]
+)
+markdown = api.render_document(Path("report.md"), mode="build")  # generate ai parts
+```
 
 <a id="workspace-setup"></a>
 

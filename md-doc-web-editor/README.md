@@ -211,9 +211,65 @@ Installed md-doc plugins can extend the studio through `Plugin.editor`
 styles served from the plugin package at `/static/plugins/<name>/`, and extra files copied
 into preview snapshots. Plugin scripts use `window.MdDocEditor` (`static/plugin-host.js`) to
 add dock panels, command palette entries and syntax colouring, and are loaded before the saved
-panel layout is restored. Previews render plugin directives in `preview` mode (cached results,
+panel layout is restored. They can also read and replace editor buffers (as one undoable,
+unsaved edit), open and create files, show the editor's dialog, add Monaco actions and ask
+the server for a snapshot of the project with the unsaved buffers. A plugin panel is not part
+of the default layout: it is added the first time it is shown. Previews render plugin directives in `preview` mode (cached results,
 no network calls). Guide: [Editor extensions](../docs/handbook.md#plugins-editor-extensions);
 example: `tests/demo_plugin`.
+
+## AI assistant
+
+The `llm` plugin (installed by `uv sync`) adds the optional
+[LLM integration](../docs/handbook.md#llm) to the studio through the extension API above. It is
+off until `llm: true` and an endpoint are set in your own `~/.config/md-doc/llm.yml`
+(OpenAI-compatible API, Anthropic API, or your Claude Code / Codex login); the studio only
+*shows* those settings. Open it with **Show AI assistant** in the command palette (**F1**).
+
+The **AI assistant** panel shows, top to bottom:
+
+- **Status**: whether AI is on, the provider and model, and where requests go (a host name, or
+  "stay on this machine"). *Connection* lists the endpoint, whether the key variable is set
+  (never the key) and the settings file, with **Test connection** and **Reload settings**.
+- **Brief**: the [`brief`](../docs/handbook.md#llm-brief) that applies to the open document
+  (from its frontmatter or the nearest `_meta.yml`). Shown with AI off too.
+- **AI parts in this document**: whether the document's `<!-- ai: … -->` directives and
+  `{{ ai() }}` calls are cached, and **Generate** / **Regenerate**, which produce them, save the
+  results to `.md-doc/ai-cache/` and refresh the preview. Previews only read that cache; they
+  never call the model. `ai` directives are highlighted in the source.
+- **Assistant** (AI on): a conversation with the authoring agent. *Ask* answers questions
+  without changing anything, *Draft* starts a new document in the folder, *Review* proofreads
+  the open document as CriticMarkup suggestions, and *Fix lint* repairs what **Check workspace**
+  reports. Each step is listed as it happens; **Stop** cancels. The scope menu limits changes to
+  *This folder* or the *Whole workspace*; the assistant can read the whole project either way.
+  **+** starts a new conversation.
+
+**Inline actions** (AI on): select text and right-click (or use the command palette) for
+**AI: Shorten**, **Proofread as suggestions**, **Rewrite…**, **Explain** and **Ask AI about
+selection…**. The result opens as a diff; **Apply** replaces the selection as one undo step.
+Explain only answers. The palette also has **AI: Review this document**, **AI: Fix lint
+issues** and **AI: Generate** / **Regenerate AI content**.
+
+**Nothing the assistant does is written to disk.** Every request runs in an isolated snapshot
+of the project that includes your unsaved buffers. The files it changes there come back as
+proposals: **Review AI changes** shows each as a diff against your current text, with *Accept
+this file*, *Accept all* and *Reject*. Accepting applies the text to the editor buffer as a
+single undoable edit and leaves it unsaved, so the normal Save (with its revision check and
+history) is the only write. A proposal is refused if you edited that file after asking; ask
+again. New files are created only for `.md`, `.yml` and `.css`. The one thing written directly
+is the generation cache.
+
+AI requests send the files the assistant reads, and the brief, to the configured endpoint.
+Limits: four AI requests at a time, 100 unsaved buffers, conversations kept in memory for the
+session, results kept 30 minutes.
+
+| Route (under `/api/plugins/llm/`) | Purpose |
+|---|---|
+| GET `status`, POST `ping` | AI settings (never the key) and a connection test |
+| GET `brief?path=…` | The `brief` that applies to a document or folder |
+| POST `jobs`, GET/DELETE `jobs/{id}?after=N` | Run the assistant in a snapshot (`preset` agent/ask/review/fix, `scope`, `buffers`, `conversation`, `lint_issues`); poll steps, answer and file proposals; cancel |
+| POST `inline` | Shorten, proofread, rewrite, explain or a custom action on selected text |
+| POST `directives`, POST `generate` | Cached/missing status of a document's AI parts; generate them into `.md-doc/ai-cache/` |
 
 ## Verification
 
@@ -222,6 +278,7 @@ example: `tests/demo_plugin`.
 npm ci --prefix tests/browser
 node tests/browser/offline.cjs   # studio.cjs, remote.cjs and explorer.cjs
 node tests/browser/plugins.cjs   # editor extensions (the demo plugin)
+node tests/browser/assistant.cjs # the llm plugin's AI assistant, against a local mock endpoint
 ```
 
 The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, panel docking, resizing, layout persistence and reset, the problems panel, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts; `explorer.cjs` covers the Files panel (inline create and rename of files and folders, tree-only keys, context menus, file and folder trash with Undo, the trash view, Undo for Discard, dialog close rules). Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.

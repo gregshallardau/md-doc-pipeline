@@ -33,6 +33,7 @@ included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
 | `mermaid` | `mermaid` | `uv sync` or `uv sync --group mermaid` | [Mermaid diagrams](../../md-doc-charts-diagrams/references/mermaid.md#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need `uv sync --extra mermaid` (cairosvg). |
 | `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega). Still part of the core package. |
 | `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
+| `llm` | — | `uv sync` or `uv sync --group llm` | [LLM integration](llm.md#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. |
 
 **The released wheel is core only.** The wheel attached to a GitHub release names no plugin
 distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
@@ -156,7 +157,7 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 |------|-------|
 | Plugin contract | `Plugin`, `Figure`, `RenderContext`, `ConfigKey`, `LintContext`, `LintMessage`, `FenceRenderer`, `LintRule`, `API_VERSION` |
 | Extension points | `BuildOption`, `DocumentContext`, `JinjaFunction`, `Directive`, `DirectiveCall`, `DirectiveExpander`, `DirectiveError`, `find_directives`, `RenderMode`, `DoctorReport`, `DoctorHook`, `EditorExtension`, `EditorContext` |
-| Rendering | `render_document(doc_path, mode=, options=, plugin_state=)` (Jinja and plugin directives), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints) |
+| Rendering | `render_document(doc_path, mode=, options=, plugin_state=)` (Jinja and plugin directives), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints), `build_document(doc_path, repo_root=, fmt=, options=)` (one document as `md-doc build --force` builds it; returns `{"errored", "events"}`), `extract_markdown(path)` (what `md-doc extract` makes of a `.docx`, `.pdf`, `.pptx`, …) |
 | Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `dark_surface`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK`, `EDGE_COLOUR`, `OTHER_COLOUR`, `CRITICAL_COLOUR` |
 | Text measurement | `text_width(text, size, weight, font=)`, `register_fonts`, `font_generation`, `svg_natural_width`, `FONT_SIZE`, `FONT_SIZE_SMALL`, `FONT_SIZE_TITLE` |
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
@@ -394,7 +395,7 @@ editor = EditorExtension(
 
 | Field | What the editor does with it |
 |-------|------------------------------|
-| `routes(ctx)` | Calls it once per workspace and mounts the returned FastAPI `APIRouter` at `/api/plugins/<name>/`. `ctx` is an `EditorContext`: `plugin`, `workspace`, `project_root`, `prefix`, `resolve(path)` and `write_lock` (hold it while writing files). |
+| `routes(ctx)` | Calls it once per workspace and mounts the returned FastAPI `APIRouter` at `/api/plugins/<name>/`. `ctx` is an `EditorContext`: `plugin`, `workspace`, `project_root`, `prefix`, `resolve(path)`, `write_lock` (hold it while writing files) and `snapshot(destination, buffers)` (copy the project, with the browser's unsaved buffers `{path: text}` applied, into the empty folder `destination` and return the copy's project root — for work that must not touch the author's files). |
 | `static_dir` | Serves the folder at `/static/plugins/<name>/`. |
 | `scripts`, `styles` | Files in `static_dir` the editor page loads, after it connects and before it restores the panel layout. |
 | `preview_files` | Glob patterns, relative to the project root, copied into preview snapshots, hidden folders included (for example a result cache). |
@@ -434,8 +435,12 @@ MdDocEditor.plugin("notes", (host) => {
 | `registerPanel({ id, title, element, placement, size })` | Adds a dock panel (`placement`: `right`, the default, `left` or `bottom`), closed until shown, and a **Show *title*** command. Returns `{ show, hide, isShown }`. An open panel is restored with the saved layout. |
 | `registerCommand({ title, run })` | Adds an entry to the command palette (**F1**, or **Ctrl+Shift+P**). |
 | `addTokens({ rules, colors })` | Monarch tokenizer rules for Markdown files (tried before the built-in ones) and theme colours for their tokens (light theme). |
-| `on("file" \| "preview", handler)` | Called with the path when another file becomes active, and with `{ path }` after each preview update. |
+| `on("file" \| "preview" \| "editor", handler)` | Called with the path when another file becomes active, with `{ path }` after each preview update, and with the Monaco source editor once it exists (at once if it already does: add editor actions here). |
 | `activeFile()`, `source()` | The open file's path and its current (possibly unsaved) text. |
+| `editor()`, `buffers()`, `lintIssues()` | The Monaco source editor (or `null`), every unsaved file as `{ path: text }`, and the last **Check workspace** results. |
+| `readFile(path)`, `openFile(path)` | A file's text (its unsaved buffer, else the saved file; `null` if there is none), and opening a file in the editor. |
+| `replaceSource(path, text)`, `createFile(path, text)` | Open a file and replace its text as one undoable, unsaved edit; create a new workspace file and open it. |
+| `dialog(title, body, actions, wide)`, `refreshPreview()` | The editor's modal dialog (`actions`: `{ label, run(dialog), primary, danger }`; returns the `<dialog>`), and re-rendering the preview now. |
 | `toast(message, isError)`, `el(tag, className, text)`, `icon(name)` | The editor's notification and DOM helpers. |
 
 A script that throws, or fails to load, is reported in a toast; the editor carries on.
