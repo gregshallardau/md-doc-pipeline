@@ -69,6 +69,32 @@ def test_ui_state_api_round_trip(project):
         assert client.get("/api/ui-state").json()["values"] == {}
 
 
+def test_ui_state_keeps_the_newest_write_from_each_browser(project):
+    """A browser's writes can arrive out of order; an older one must not win (#134)."""
+    with TestClient(create_app(project)) as client:
+
+        def put(values, who, seq):
+            body = {"values": values, "client": who, "seq": seq}
+            return client.put("/api/ui-state", json=body).json()
+
+        assert put({"layout": "reset", "delay": 1}, "a", 20) == {"ok": True, "stale": []}
+        # Sent earlier, landed later: its layout is stale, its new key still applies.
+        assert put({"layout": "stacked", "theme": "dark"}, "a", 10)["stale"] == ["layout"]
+        # The same write again (a resend from the journal) is accepted.
+        assert put({"layout": "reset"}, "a", 20)["stale"] == []
+        # Another browser's write is ordered by arrival, as before.
+        assert put({"layout": "other"}, "b", 5)["stale"] == []
+        # Writes without a client keep the old last-write-wins behaviour.
+        assert client.put("/api/ui-state", json={"values": {"delay": 2}}).json()["stale"] == []
+        assert client.get("/api/ui-state").json() == {
+            "values": {"layout": "other", "delay": 2, "theme": "dark"}
+        }
+        # The browser learns which of its writes landed, to clear its journal.
+        state = client.get("/api/ui-state", params={"client": "a"}).json()
+        assert state["seqs"] == {"layout": 20, "delay": 20, "theme": 10}
+        assert client.get("/api/ui-state", params={"client": "new"}).json()["seqs"] == {}
+
+
 def test_history_api_follows_renames_and_rejects_bad_hashes(project):
     with TestClient(create_app(project / "docs")) as client:
         save(client, "a.md", "# a\n\nv2\n")
@@ -122,6 +148,76 @@ def test_trash_list_restore_and_purge_never_touch_the_workspace(project):
             json={"action": "restore", "path": "b.md", "destination": item["id"]},
         )
         assert gone.status_code == 404
+
+
+def test_folder_trash_restores_every_file_folder_and_mode(project):
+    docs = project / "docs"
+    (docs / "clients/acme/empty").mkdir(parents=True)
+    (docs / "clients/acme/brief.md").write_text("# Brief\n")
+    (docs / "clients/_meta.yml").write_text("product: Clients\n")
+    (docs / "clients/.hidden").write_text("kept too\n")
+    (docs / "clients/logo.png").write_bytes(bytes(range(256)))
+    (docs / "clients/run.sh").write_text("#!/bin/sh\n")
+    (docs / "clients/run.sh").chmod(0o750)
+    before = tree(docs / "clients")
+    with TestClient(create_app(docs)) as client:
+        result = client.post("/api/files/action", json={"action": "trash", "path": "clients"})
+        assert result.status_code == 200, result.text
+        assert not (docs / "clients").exists()
+        assert not [p.name for p in docs.iterdir() if p.name.startswith(".editor")]
+        [item] = client.get("/api/trash").json()["items"]
+        assert item == {**item, "path": "clients", "kind": "folder", "id": result.json()["restore"]}
+        (docs / "clients").mkdir()
+        occupied = client.post(
+            "/api/files/action",
+            json={"action": "restore", "path": "clients", "destination": item["id"]},
+        )
+        assert occupied.status_code == 409
+        (docs / "clients").rmdir()
+        restored = client.post(
+            "/api/files/action",
+            json={"action": "restore", "path": "clients", "destination": item["id"]},
+        )
+        assert restored.status_code == 200, restored.text
+        assert tree(docs / "clients") == before
+        assert (docs / "clients/acme/empty").is_dir()
+        assert (docs / "clients/run.sh").stat().st_mode & 0o777 == 0o750
+        assert not [p.name for p in docs.iterdir() if p.name.startswith(".editor-restore")]
+        assert client.get("/api/trash").json()["items"] == []
+
+
+def test_folder_trash_refuses_links_and_keeps_the_folder(project):
+    docs = project / "docs"
+    (docs / "linked").mkdir()
+    (docs / "linked/a.md").symlink_to(docs / "a.md")
+    (docs / "pointer").symlink_to(docs / "linked")
+    with TestClient(create_app(docs)) as client:
+        inner = client.post("/api/files/action", json={"action": "trash", "path": "linked"})
+        assert inner.status_code == 400 and "links" in inner.json()["detail"]
+        assert (docs / "linked/a.md").is_symlink()
+        link = client.post("/api/files/action", json={"action": "trash", "path": "pointer"})
+        assert link.status_code == 400
+        assert (docs / "linked").is_dir() and (docs / "pointer").is_symlink()
+        missing = client.post("/api/files/action", json={"action": "trash", "path": "nope"})
+        assert missing.status_code == 404
+        assert client.get("/api/trash").json()["items"] == []
+
+
+def test_folder_rename_moves_the_history_of_the_files_inside(project):
+    docs = project / "docs"
+    (docs / "clients").mkdir()
+    (docs / "clients/brief.md").write_text("# Brief\n")
+    with TestClient(create_app(docs)) as client:
+        save(client, "clients/brief.md", "# Brief\n\nv2\n")
+        moved = client.post(
+            "/api/files/action",
+            json={"action": "rename", "path": "clients", "destination": "customers"},
+        )
+        assert moved.json() == {"ok": True, "path": "customers"}
+        assert (docs / "customers/brief.md").read_text() == "# Brief\n\nv2\n"
+        listed = client.get("/api/history", params={"path": "customers/brief.md"}).json()
+        assert len(listed["revisions"]) == 2
+        assert client.get("/api/history?path=clients/brief.md").json()["revisions"] == []
 
 
 def _write_legacy(docs: Path) -> None:

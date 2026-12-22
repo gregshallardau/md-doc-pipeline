@@ -2500,3 +2500,33 @@ kbd {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
+/* Trash view: one row per deleted file or folder, Restore at the end. */
+.trash-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.trash-item .button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.trash-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trash-name .icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.trash-item small {
+  color: var(--muted);
+  padding-left: 22px;
+}

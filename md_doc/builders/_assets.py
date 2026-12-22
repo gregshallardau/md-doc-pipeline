@@ -1,7 +1,7 @@
 """Shared helpers for the docx and pptx builders.
 
-Image asset resolution and Mermaid-diagram rasterization are identical across
-the Office builders, so they live here to be imported by both without coupling
+Image asset resolution and SVG rasterization (diagrams, charts and other plugin
+figures) are identical across the Office builders, so they live here to be imported by both without coupling
 one builder to the other.
 """
 
@@ -85,70 +85,6 @@ def _svg_to_png(svg: str, scale: float = 2.0) -> tuple[bytes, int, int] | None:
         logger.warning("Mermaid SVG rasterization failed: %s", exc)
         return None
     return png, int(vb_w), int(vb_h)
-
-
-_TOP_DOWN_RE = re.compile(r"^(\s*(?:flowchart|graph)\s+)(?:TD|TB)\b", re.MULTILINE)
-
-
-def _render_best_orientation(source: str, theme: dict[str, str] | None, aspect: float) -> list[str]:
-    """Render ``source``; a top-down flowchart that would be tiny in a frame ``aspect``
-    times wider than tall is also tried left-to-right, and the larger result wins."""
-    from ..mermaid import render_to_svgs
-
-    svgs = render_to_svgs(source, theme)
-    if len(svgs) != 1 or not _TOP_DOWN_RE.search(source):
-        return svgs
-    side = render_to_svgs(_TOP_DOWN_RE.sub(r"\1LR", source, count=1), theme)
-    if len(side) != 1:
-        return svgs
-
-    def fit(svg: str) -> float:
-        m = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
-        if not m:
-            return 0.0
-        w, h = float(m.group(1)), float(m.group(2))
-        return min(aspect / max(w, 1.0), 1.0 / max(h, 1.0))
-
-    return side if fit(side[0]) > fit(svgs[0]) * 1.15 else svgs
-
-
-def _render_mermaid_to_images(
-    html: str, theme: dict[str, str] | None, frame_aspect: float | None = None
-) -> tuple[str, list[tuple[bytes, int, int]]]:
-    """Replace mermaid code blocks in *html* with ``<img src="mermaid://N">``.
-
-    Returns the rewritten HTML and a list of ``(png_bytes, w_px, h_px)`` tuples
-    indexed by N. Diagrams that can't be rasterized (cairosvg missing or a parse
-    error) are left as-is so they still render as a code block.
-    """
-    from ..mermaid import _MERMAID_BLOCK_RE, _unescape_mermaid_source, render_to_svgs
-
-    images: list[tuple[bytes, int, int]] = []
-
-    def _replace(m: re.Match) -> str:
-        source = _unescape_mermaid_source(m.group(1))
-        try:
-            # A diagram too tall for a page comes back in parts, one picture each
-            svgs = (
-                _render_best_orientation(source, theme, frame_aspect)
-                if frame_aspect
-                else render_to_svgs(source, theme)
-            )
-            pngs = [_svg_to_png(svg) for svg in svgs]
-        except Exception as exc:
-            logger.warning("Mermaid render failed: %s", exc)
-            pngs = [None]
-        if not pngs or any(png is None for png in pngs):
-            return m.group(0)  # leave original code block
-        out = []
-        for png in pngs:
-            assert png is not None
-            images.append(png)
-            # Natural size, as in the PDF; the builder caps it at the text width.
-            out.append(f'<p><img src="mermaid://{len(images) - 1}" width="{int(png[1])}"></p>')
-        return "\n".join(out)
-
-    return _MERMAID_BLOCK_RE.sub(_replace, html), images
 
 
 def _resolve_asset(filename: str, doc_path: Path | None, repo_root: Path | None) -> Path | None:

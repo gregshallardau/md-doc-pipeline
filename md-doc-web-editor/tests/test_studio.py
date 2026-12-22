@@ -325,6 +325,31 @@ def test_rename_keeps_content_and_refuses_taken_names(project):
         assert not (project / "doc.md").exists()
 
 
+def test_folder_rename_refuses_taken_names_itself_and_links(project):
+    with TestClient(create_app(project)) as client:
+        (project / "clients/acme").mkdir(parents=True)
+        (project / "clients/acme/brief.md").write_text("# Brief\n")
+        (project / "archive").mkdir()
+        rename = lambda source, destination: client.post(  # noqa: E731
+            "/api/files/action",
+            json={"action": "rename", "path": source, "destination": destination},
+        )
+        assert rename("clients", "archive").status_code == 409
+        assert rename("clients", "clients/acme/inside").status_code == 400
+        assert rename("clients", "no/such/parent").status_code == 409
+        (project / "pointer").symlink_to(project / "clients")
+        assert rename("pointer", "renamed-link").status_code == 400
+        assert (project / "clients/acme/brief.md").exists()
+        # Moving a folder into another one is a rename too.
+        assert rename("clients", "archive/clients").json()["path"] == "archive/clients"
+        assert (project / "archive/clients/acme/brief.md").read_text() == "# Brief\n"
+        duplicate = client.post(
+            "/api/files/action",
+            json={"action": "duplicate", "path": "archive", "destination": "copy"},
+        )
+        assert duplicate.status_code == 409, "folders are renamed, never duplicated"
+
+
 def test_asset_upload_validation_and_collision(project):
     import base64
     from PIL import Image

@@ -11,6 +11,7 @@ under the umbrella #94.
 
 | Plugin | Status | Kind |
 |--------|--------|------|
+| [`mermaid/`](mermaid/README.md) | Available (default install) | Python, uv workspace member: ```` ```mermaid ```` diagrams, the `bpmn` type included |
 | [`swatches/`](swatches/README.md) | Available (example) | Python, uv workspace member: ```` ```swatches ```` colour strips |
 | [`mcp/`](mcp/README.md) | Planned | MCP server wrapping the CLI |
 | [`vscode/`](vscode/README.md) | Planned | VS Code extension |
@@ -19,6 +20,8 @@ Python plugins are uv workspace members listed explicitly in the root `pyproject
 (`[tool.uv.workspace] members`) and share its single `uv.lock`. Non-Python plugins (Neovim,
 VS Code) are not members.
 
-Planned moves into this folder: Mermaid (after #85), charts, BPMN, the PowerPoint builder, the
-LLM integration (`feature/llm-integration`), the web editor, the Neovim plugin and possibly the
-sync backends.
+Planned moves into this folder: charts, the PowerPoint builder, the LLM integration
+(`feature/llm-integration`), the web editor, the Neovim plugin and possibly the sync backends.
+The `bpmn` diagram type (#85) is part of the Mermaid renderer and moved with it; a separate
+BPMN plugin for modeler files (`.bpmn` XML) is still an open question in
+[ARCHITECTURE.md](ARCHITECTURE.md).

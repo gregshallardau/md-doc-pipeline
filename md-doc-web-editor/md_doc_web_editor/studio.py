@@ -817,6 +817,9 @@ def install_studio(app, workspace, build_root, builds, write_lock):
         destination = path(req.destination) if req.destination else None
         if source == workspace or source.name.startswith("."):
             raise HTTPException(400, "Select a document or folder")
+        # safe_path resolves links, so acting on a linked folder would rename or delete
+        # the folder it points at rather than the link.
+        linked = (workspace / req.path).is_symlink()
         with write_lock:
             if req.action in {"new", "folder"}:
                 if source.exists():
@@ -834,8 +837,15 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                         raise HTTPException(413, "File too large")
                     atomic_write(source, req.content)
             elif req.action in {"rename", "duplicate"}:
+                # Folders can be renamed (and moved), as in a file manager; only files
+                # can be duplicated.
+                folder = req.action == "rename" and source.is_dir()
+                if folder and linked:
+                    raise HTTPException(400, "Linked folders cannot be renamed in the editor")
+                if folder and destination and destination.is_relative_to(source):
+                    raise HTTPException(400, "A folder cannot be moved into itself")
                 if (
-                    not source.is_file()
+                    not (source.is_file() or folder)
                     or not destination
                     or destination.exists()
                     or not destination.parent.is_dir()
@@ -849,11 +859,14 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                 else:
                     shutil.copy2(source, destination)
             elif req.action == "trash":
-                if not source.is_file():
-                    raise HTTPException(400, "Only files can be moved to trash")
+                if not (source.is_file() or source.is_dir()):
+                    raise HTTPException(404, "Nothing to move to trash at this path")
+                if linked and source.is_dir():
+                    raise HTTPException(400, "Linked folders cannot be moved to trash")
                 from .state_db import trash
 
-                # The file's bytes move into the per-user state database.
+                # The file's bytes (or the folder, as one ZIP) move into the per-user
+                # state database.
                 return {"ok": True, "restore": trash(workspace, source)}
             elif req.action == "restore":
                 import re

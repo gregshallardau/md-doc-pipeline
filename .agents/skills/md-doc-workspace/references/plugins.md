@@ -18,7 +18,7 @@ They are not published, so a plugin is never an *extra* of the core package.
 
 ```bash
 uv sync                                    # core, the editor and every first-party plugin
-uv sync --group swatches                   # add one plugin to a custom install
+uv sync --group mermaid                    # add one plugin to a custom install
 uv sync --no-default-groups --group dev    # core only (no plugins, no editor)
 ```
 
@@ -27,14 +27,14 @@ included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
 
 | Plugin | Fences | Install | Notes |
 |--------|--------|---------|-------|
-| `mermaid` | `mermaid` | built in | [Mermaid diagrams](../../md-doc-charts-diagrams/references/mermaid.md#markdown-diagrams-mermaid). Still part of the core package; it moves to `plugins/mermaid` in a later release and stays in the default `uv sync`. |
+| `mermaid` | `mermaid` | `uv sync` or `uv sync --group mermaid` | [Mermaid diagrams](../../md-doc-charts-diagrams/references/mermaid.md#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need `uv sync --extra mermaid` (cairosvg). |
 | `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega). Still part of the core package. |
 | `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
 
 **The released wheel is core only.** The wheel attached to a GitHub release names no plugin
-distribution, so `pip install` of it works anywhere, but it has only the built-in plugins.
-Plugins that live under `plugins/` (and, once it moves, Mermaid) need a repository checkout
-and `uv sync` until plugins are published.
+distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
+(charts): Mermaid diagrams stay code blocks. Plugins that live under `plugins/`, Mermaid
+included, need a repository checkout and `uv sync` until plugins are published.
 
 **When a plugin is missing**, a fence that needs it is printed as a plain code block, the
 build log warns once per fence language, and `md-doc lint` reports each such fence with the
@@ -149,7 +149,7 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 |------|-------|
 | Plugin contract | `Plugin`, `Figure`, `RenderContext`, `ConfigKey`, `LintContext`, `LintMessage`, `FenceRenderer`, `LintRule`, `API_VERSION` |
 | Rendering | `render_document(doc_path)` (Jinja), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints) |
-| Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK` |
+| Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `dark_surface`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK`, `EDGE_COLOUR`, `OTHER_COLOUR`, `CRITICAL_COLOUR` |
 | Text measurement | `text_width(text, size, weight, font=)`, `register_fonts`, `font_generation`, `svg_natural_width`, `FONT_SIZE`, `FONT_SIZE_SMALL`, `FONT_SIZE_TITLE` |
 | Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
 | Config | `load_config`, `find_repo_root`, `coerce_bool`, `load_merge_fields` |
@@ -160,4 +160,6 @@ for; any other version is refused at load time. Everything else in `md_doc` is p
 `md_doc.api` (import-linter contracts in `pyproject.toml`, run as `uv run lint-imports`, and
 `tests/test_plugin_boundary.py`). The core test suite runs with no plugin installed, and each
 plugin's own tests run in a job of their own. Put a plugin's tests in `plugins/<name>/tests/`
-and run them with `uv run pytest plugins/<name>/tests`.
+and run them with `uv run pytest plugins/<name>/tests`. `plugins/mermaid` is the large,
+real-world example: a 13,000-line renderer that reaches the theme, the type scale and text
+measurement only through `md_doc.api`.

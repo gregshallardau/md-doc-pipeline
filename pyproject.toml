@@ -40,8 +40,9 @@ dependencies = [
 [project.optional-dependencies]
 azure = ["azure-storage-file-share>=12.0"]
 s3 = ["boto3>=1.34"]
-# Rasterizes Mermaid diagrams to PNG for embedding in .docx/.dotx output so
-# Word documents show diagrams (not source) like the PDF builder does.
+# Rasterizes SVG figures (Mermaid diagrams from the mermaid plugin, swatches ...) to PNG
+# for Word and PowerPoint output, so they show pictures (not source) like the PDF does.
+# The Mermaid plugin itself is a workspace member, installed by `uv sync` (default group).
 mermaid = ["cairosvg>=2.7"]
 # Excel (.xlsx) import in `md-doc extract` and the web editor (pulls in pandas).
 xlsx = ["markitdown[xlsx]>=0.1.0"]
@@ -88,8 +89,9 @@ editor = ["md-doc-web-editor", "httpx>=0.27"]
 # First-party plugins (workspace members under plugins/). They are installed from the
 # repository with `uv sync`, never listed as extras: the released core wheel must not
 # name distributions that only exist in this checkout (tests/test_core_wheel.py).
+mermaid = ["md-doc-mermaid"]
 swatches = ["md-doc-swatches"]
-plugins = [{ include-group = "swatches" }]
+plugins = [{ include-group = "mermaid" }, { include-group = "swatches" }]
 dev = [
     "pytest>=8.0",
     "pytest-cov",
@@ -107,34 +109,35 @@ dev = [
 ]
 
 # A plain `uv sync` keeps the browser editor and the first-party plugins installed
-# (they are otherwise removed). `uv sync --no-default-groups --group dev` is core only.
+# (they are otherwise removed), so Mermaid diagrams keep rendering by default. `uv sync --no-default-groups --group dev` is core only.
 [tool.uv]
 default-groups = ["dev", "editor", "plugins"]
 
 # Python plugins are workspace members sharing this uv.lock. List each one explicitly:
 # plugins/ also holds non-Python plugins (nvim, vscode, mcp) that have no pyproject.toml.
 [tool.uv.workspace]
-members = ["plugins/swatches"]
+members = ["plugins/mermaid", "plugins/swatches"]
 
 [tool.uv.sources]
 md-doc-web-editor = { path = "md-doc-web-editor", editable = true }
+md-doc-mermaid = { workspace = true }
 md-doc-swatches = { workspace = true }
 
 # The plugin boundary (CI runs `lint-imports` with every plugin installed).
 [tool.importlinter]
-root_packages = ["md_doc", "md_doc_swatches"]
+root_packages = ["md_doc", "md_doc_mermaid", "md_doc_swatches"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
 name = "Core never imports a plugin"
 type = "forbidden"
 source_modules = ["md_doc"]
-forbidden_modules = ["md_doc_swatches"]
+forbidden_modules = ["md_doc_mermaid", "md_doc_swatches"]
 
 [[tool.importlinter.contracts]]
 name = "Plugins import only md_doc.api"
 type = "forbidden"
-source_modules = ["md_doc_swatches"]
+source_modules = ["md_doc_mermaid", "md_doc_swatches"]
 forbidden_modules = [
     "md_doc.builders",
     "md_doc.bullets",

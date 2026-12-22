@@ -16,6 +16,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "md-doc-mermaid",
     "md-doc-pipeline",
     "md-doc-swatches",
 ]
@@ -1403,6 +1404,17 @@ wheels = [
 ]
 
 [[package]]
+name = "md-doc-mermaid"
+version = "0.4.0"
+source = { editable = "plugins/mermaid" }
+dependencies = [
+    { name = "md-doc-pipeline" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "md-doc-pipeline", editable = "." }]
+
+[[package]]
 name = "md-doc-pipeline"
 version = "0.4.0"
 source = { editable = "." }
@@ -1459,6 +1471,9 @@ editor = [
     { name = "httpx" },
     { name = "md-doc-web-editor" },
 ]
+mermaid = [
+    { name = "md-doc-mermaid" },
+]
 parity = [
     { name = "numpy" },
     { name = "pdfplumber" },
@@ -1466,6 +1481,7 @@ parity = [
     { name = "pypdfium2" },
 ]
 plugins = [
+    { name = "md-doc-mermaid" },
     { name = "md-doc-swatches" },
 ]
 swatches = [
@@ -1515,13 +1531,17 @@ editor = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "md-doc-web-editor", editable = "md-doc-web-editor" },
 ]
+mermaid = [{ name = "md-doc-mermaid", editable = "plugins/mermaid" }]
 parity = [
     { name = "numpy", specifier = ">=2.0" },
     { name = "pdfplumber", specifier = ">=0.11" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pypdfium2", specifier = ">=4.30" },
 ]
-plugins = [{ name = "md-doc-swatches", editable = "plugins/swatches" }]
+plugins = [
+    { name = "md-doc-mermaid", editable = "plugins/mermaid" },
+    { name = "md-doc-swatches", editable = "plugins/swatches" },
+]
 swatches = [{ name = "md-doc-swatches", editable = "plugins/swatches" }]
 
 [[package]]

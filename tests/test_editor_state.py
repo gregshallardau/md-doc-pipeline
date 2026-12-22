@@ -49,7 +49,8 @@ def test_schema_wal_and_version(db):
     db.set_meta("probe", "1")
     conn = sqlite3.connect(db.path)
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == 1
+    version = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+    assert version == editor_state.SCHEMA_VERSION
     if os.name == "posix":
         assert db.path.stat().st_mode & 0o777 == 0o600
     conn.execute("INSERT INTO schema_version VALUES (99, 0)")
@@ -116,6 +117,47 @@ def test_trash_put_get_delete(db, project):
     assert db.trash_get(project / "other", identifier) is None
     db.trash_delete(identifier)
     assert db.trash_items(project) == []
+
+
+def test_trash_keeps_folders_as_their_own_kind(db, project):
+    db.trash_put(project, "docs/a.md", b"# A\n")
+    folder = db.trash_put(project, "clients", b"PK-archive", mode=0o755, kind="folder")
+    kinds = {item["path"]: item["kind"] for item in db.trash_items(project)}
+    assert kinds == {"docs/a.md": "file", "clients": "folder"}
+    assert db.trash_get(project, folder)["kind"] == "folder"
+    with pytest.raises(ValueError, match="kind"):
+        db.trash_put(project, "x", b"", kind="link")
+
+
+def test_schema_1_databases_upgrade_and_keep_their_trash(tmp_path, project):
+    path = tmp_path / "old.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at REAL NOT NULL)")
+    for statement in editor_state._MIGRATIONS[1]:
+        conn.execute(statement)
+    conn.execute("INSERT INTO schema_version VALUES (1, 0)")
+    conn.execute("INSERT INTO workspaces VALUES (1, ?, 0)", (str(project.resolve()),))
+    conn.execute("INSERT INTO blobs VALUES ('h', 3, ?)", (__import__("zlib").compress(b"old"),))
+    conn.execute("INSERT INTO trash VALUES ('a', 1, 'old.md', 'h', NULL, 0)")
+    conn.commit()
+    conn.close()
+    [item] = StateDB(path).trash_items(project)
+    assert item["path"] == "old.md" and item["kind"] == "file"
+
+
+def test_rename_path_moves_the_history_of_a_whole_folder(db, project):
+    for name in ("docs/a.md", "docs/sub/b.md", "docs.md", "docs-old/c.md"):
+        db.add_revision(project, name, name.encode())
+    db.rename_path(project, "docs", "archive/docs")
+    for old, new in (
+        ("docs/a.md", "archive/docs/a.md"),
+        ("docs/sub/b.md", "archive/docs/sub/b.md"),
+    ):
+        assert db.revisions(project, old) == []
+        assert db.revision_content(project, new, content_hash(old.encode())) == old.encode()
+    # Names that only start with the folder's name are someone else's history.
+    assert len(db.revisions(project, "docs.md")) == 1
+    assert len(db.revisions(project, "docs-old/c.md")) == 1
 
 
 def test_ignored_and_ui_state(db, project):

@@ -1,17 +1,12 @@
-"""Diagram colours follow the brand theme: how they are read and what they drive."""
+"""Diagram colours follow the brand theme: how core reads them (md_doc.diagram_theme).
 
-import re
+How the Mermaid plugin draws with them: plugins/mermaid/tests/test_mermaid_theme.py.
+"""
 
 import pytest
 
-from md_doc import mermaid as m
+from md_doc import diagram_theme as m
 from md_doc.docx_theme import _load_css_with_imports
-
-PIE = 'pie\n "A" : 5\n "B" : 4\n "C" : 3\n "D" : 2'
-
-
-def _fills(svg: str) -> list[str]:
-    return re.findall(r'<path d="[^"]+" fill="(#[0-9a-f]{6})"', svg)
 
 
 class TestColourFormats:
@@ -88,15 +83,6 @@ class TestExplicitDiagramProperties:
 
 
 class TestSeriesPalette:
-    def test_default_theme_keeps_the_validated_palette(self):
-        assert _fills(m.render_pie_svg(m.parse_pie(PIE)))[:4] == m._CATEGORICAL[:4]
-
-    def test_brand_leads_the_chart_series(self):
-        theme = m.extract_theme_from_css("h1{color:#c0392b} h2{color:#16a085}")
-        fills = _fills(m.render_pie_svg(m.parse_pie(PIE), theme))
-        assert fills[:2] == ["#c0392b", "#16a085"]
-        assert len(set(fills)) == len(fills)
-
     def test_brand_series_stay_distinguishable(self):
         theme = m.extract_theme_from_css("h1{color:#c0392b} h2{color:#c8402f}")
         series = m._tokens(theme)["series"].split(",")
@@ -106,18 +92,6 @@ class TestSeriesPalette:
         css = ":root{--mddoc-diagram-palette:#112233, rgb(200,10,10), teal}"
         series = m._tokens(m.extract_theme_from_css(css))["series"].split(",")
         assert series[:3] == ["#112233", "#c80a0a", "#008080"] and len(series) == 8
-
-    def test_default_keyword_opts_out(self):
-        css = "h1{color:#c0392b} :root{--mddoc-diagram-palette:default}"
-        theme = m.extract_theme_from_css(css)
-        assert _fills(m.render_pie_svg(m.parse_pie(PIE), theme))[:4] == m._CATEGORICAL[:4]
-
-    def test_charts_beyond_pie_use_the_brand(self):
-        theme = m.extract_theme_from_css("h1{color:#c0392b} h2{color:#16a085}")
-        bar = m.render_bar_svg(m.parse_bar("xychart-beta\n x-axis [a, b]\n bar [1, 2]"), theme)
-        assert "#c0392b" in bar
-        gantt = m.render_to_svg("gantt\n section S\n T :a, 2024-01-01, 3d", theme)
-        assert "#c0392b" in gantt
 
     def test_dark_theme_lifts_brand_colours_for_series(self):
         css = "body{background:#0d1117} h1{color:#1b4f72} h2{color:#2e86c1}"
@@ -162,3 +136,49 @@ def test_light_surface_property_tints_the_diagram():
     theme = m.extract_theme_from_css(":root{--mddoc-diagram-surface:#fff8e7}")
     assert theme["surface"] == "#fff8e7" and "mode" not in theme
     assert m._tokens(theme)["surface"] == "#fff8e7"
+
+
+# Text measurement (shared by Mermaid, charts and table layout)
+
+
+def test_text_is_measured_with_the_real_font():
+    m._ACTIVE_FONT.set("DejaVu Sans")
+    path = m._font_file("DejaVu Sans", 400)
+    if path is None:
+        pytest.skip("fontconfig/DejaVu not available")
+    real = m._text_w("Reject and notify customer")
+    m._ACTIVE_FONT.set("Liberation Sans, Arial")
+    narrower = m._text_w("Reject and notify customer")
+    assert real > narrower  # DejaVu is wider; boxes are sized from the face actually used
+
+
+def test_registered_fonts_are_used_for_measurement(tmp_path):
+    ziamath = pytest.importorskip("ziamath")
+    from pathlib import Path
+
+    font = Path(ziamath.__file__).parent / "fonts" / "STIXTwoMath-Regular.ttf"
+    if not font.is_file():
+        pytest.skip("test font missing")
+    m.register_fonts([("Diagram Test Face", font, "400")])
+    assert m._font_file("Diagram Test Face, sans-serif", 400) == font
+
+
+def test_fonts_registered_after_a_raster_still_apply():
+    ziamath = pytest.importorskip("ziamath")
+    from pathlib import Path
+
+    from md_doc.builders._assets import _svg_to_png
+
+    font = Path(ziamath.__file__).parent / "fonts" / "STIXTwoMath-Regular.ttf"
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 300 40">'
+        '<text x="4" y="28" font-family="Late Face Test" font-size="22">Late</text></svg>'
+    )
+    before = _svg_to_png(svg)
+    if before is None or not font.is_file():
+        pytest.skip("cairosvg or test font missing")
+    generation = m.font_generation()
+    copy = Path(str(font))  # a path not yet registered under this family
+    m._FC_ADDED.discard(copy)
+    m.register_fonts([("Late Face Test", copy, "400")])
+    assert m.font_generation() > generation

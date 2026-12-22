@@ -16,6 +16,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--no-lint` is now the same as `--skip lint`. The new `build_stages` config key toggles stages
   and cascades entry by entry. `--debug` per-document timing now comes from the same stream and
   adds a line per stage.
+- **Editor: rename and delete folders, a trash view, and Undo for Discard** (#88). The Files
+  panel now renames folders in place (**F2** or right-click → **Rename**); open files follow and
+  their history moves with them. **Delete** (or right-click → **Move to trash**) moves a folder
+  and everything in it to the editor trash as one item, with **Undo** in the toast. **Show
+  trash**, on every Files right-click menu, lists deleted files and folders and restores them
+  where they were. **Discard** on an unsaved tab and **Use disk version** after an external edit
+  can be undone from their toasts. The editor state database moves to schema 2 (trash items gain
+  a `kind`); an older md-doc refuses to open it once a newer one has upgraded it.
+
 - Mermaid flowcharts: fans of three or more lines leaving or entering one node share one trunk (drawn like any
   other line) that branches later; the trunk lines up with a branch so merges don't hook, and unrelated lines
   sharing a channel stay 14px apart (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
@@ -183,12 +192,38 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `md-doc lint` reports unclosed `columns` / `grid` blocks and config files (fonts, attachments,
   ICC profiles) that cannot be found.
 
+### Changed
+- **Mermaid is now a plugin** (#101). The renderer, BPMN included, moved from `md_doc/mermaid.py`
+  to `plugins/mermaid` (`md_doc_mermaid`), registered through the `md_doc.plugins` entry point and
+  reaching the theme and text measurement only through `md_doc.api` (which gained
+  `dark_surface`, `EDGE_COLOUR`, `OTHER_COLOUR` and `CRITICAL_COLOUR`). A plain `uv sync` still
+  installs it (it is in the default `plugins` group; `uv sync --group mermaid` adds it to a custom
+  install), and diagrams render exactly as before in PDF, Word and PowerPoint. Without it (core
+  only, or the released core wheel) a `mermaid` block stays a code block, the build warns once
+  and `md-doc lint` names `uv sync --group mermaid`. `md-doc doctor` lists it as a plugin rather
+  than a built-in. Its tests run in their own CI job.
+
+### Deprecated
+- **`md_doc.mermaid`.** The old import path still works for one minor release and emits a
+  `DeprecationWarning`: theme and text-measurement names (`diagram_theme`,
+  `extract_theme_from_css`, `register_fonts`, `_text_w`, ...) resolve from core (use
+  `md_doc.api`), the renderer names (`render_to_svg`, `render_to_svgs`, `process_html`, ...)
+  from the plugin (use `md_doc_mermaid.render`), with an `ImportError` naming the install command
+  when the plugin is missing. The private `md_doc.builders._assets._render_mermaid_to_images`
+  helper is gone; builders use the fence dispatcher (`md_doc.fences`).
+
 ### Removed
 - **Built-in `::: must` / `should` / `may` callouts.** They were specific to one kind of
   document. To keep them, declare them in your `_meta.yml`:
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- Editor: a layout or preference changed just before a reload or close is what the next load
+  shows (#134). The reloaded page's read could overtake the write sent on unload, and that write
+  could overtake an older one still in flight, so the old layout came back. Unconfirmed UI-state
+  writes are now journaled in local storage, laid over the server's values and resent on the next
+  load, and each write carries a per-browser sequence number so the server drops one that arrives
+  after a newer write.
 - PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
   and the version that fills the slide better is used.
 

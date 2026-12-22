@@ -96,25 +96,129 @@ def set_ignored(workspace: Path, key: str, value: bool, name: str = "") -> None:
     get_db().set_ignored(scope_of(workspace)[0], key, value, name)
 
 
+def entry_scope(path: Path) -> tuple[Path, str]:
+    """Like :func:`scope_of`, but a folder is placed by its parent.
+
+    A folder that holds its own ``.git`` or ``pyproject.toml`` would otherwise be its
+    own scope, and its trash item or history could not be found from the workspace.
+    """
+    path = Path(os.path.abspath(path))
+    root, parent = scope_of(path.parent)
+    return root, path.name if parent == "." else f"{parent}/{path.name}"
+
+
 def rename(source: Path, destination: Path) -> None:
-    """Move a file's history with it."""
-    old_root, old = scope_of(source)
-    new_root, new = scope_of(destination)
+    """Move a file's history with it, or the history of every file in a folder."""
+    old_root, old = entry_scope(source)
+    new_root, new = entry_scope(destination)
     if old_root == new_root:
         get_db().rename_path(old_root, old, new)
 
 
+# A trashed folder is stored whole, so it can only be as large as a preview snapshot.
+MAX_FOLDER_TRASH_BYTES = 128 * 1024 * 1024
+
+
+def folder_archive(folder: Path) -> bytes:
+    """Everything in *folder* (hidden files and empty folders too) as a ZIP.
+
+    Each entry keeps its permission bits. A folder holding links is refused, because a
+    restore could not put them back as they were.
+    """
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    total = 0
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        for directory, dirs, files in os.walk(folder, followlinks=False):
+            base = Path(directory)
+            for name in sorted(dirs + files):
+                item = base / name
+                if item.is_symlink():
+                    raise HTTPException(
+                        400, "This folder contains links, so it cannot be moved to trash"
+                    )
+                relative = item.relative_to(folder).as_posix()
+                stat = item.stat()
+                if item.is_dir():
+                    info = zipfile.ZipInfo(relative + "/")
+                    info.external_attr = ((stat.st_mode & 0o777) << 16) | 0x10
+                    archive.writestr(info, b"")
+                    continue
+                total += stat.st_size
+                if total > MAX_FOLDER_TRASH_BYTES:
+                    raise HTTPException(
+                        413, "This folder is larger than 128 MiB, too large for the editor trash"
+                    )
+                info = zipfile.ZipInfo(relative)
+                info.external_attr = (stat.st_mode & 0o777) << 16
+                archive.writestr(info, item.read_bytes())
+    return buffer.getvalue()
+
+
+def extract_folder(content: bytes, destination: Path, mode: int | None) -> None:
+    """Recreate a trashed folder at *destination*, which must not exist yet.
+
+    The folder is built under a hidden temporary name beside *destination* and renamed
+    into place, so the tree never shows a half-restored folder.
+    """
+    import io
+    import tempfile
+    import zipfile
+
+    staging = Path(tempfile.mkdtemp(prefix=".editor-restore-", dir=destination.parent))
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            for info in archive.infolist():
+                target = (staging / info.filename).resolve()
+                if (
+                    info.filename.startswith("/")
+                    or ".." in Path(info.filename).parts
+                    or not target.is_relative_to(staging.resolve())
+                ):
+                    raise HTTPException(400, "Trash item is damaged")
+                permissions = (info.external_attr >> 16) & 0o777
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(archive.read(info))
+                if permissions:
+                    os.chmod(target, permissions)
+        os.chmod(staging, mode if mode else 0o755)
+        staging.rename(destination)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
 def trash(workspace: Path, source: Path) -> str:
-    """Move *source* (a file) into the database trash and return the item id."""
+    """Move *source* (a file or a folder) into the database trash and return the item id."""
+    mode = source.stat().st_mode & 0o777
+    if source.is_dir():
+        root, relative = entry_scope(source)
+        identifier = get_db().trash_put(
+            root, relative, folder_archive(source), mode=mode, kind="folder"
+        )
+        shutil.rmtree(source)
+        return identifier
     root, relative = scope_of(source)
-    content = source.read_bytes()
-    identifier = get_db().trash_put(root, relative, content, mode=source.stat().st_mode & 0o777)
+    identifier = get_db().trash_put(root, relative, source.read_bytes(), mode=mode)
     source.unlink()
     return identifier
 
 
 class UiStateRequest(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
+    # Who sent the write and when, in that browser's own increasing order (#134). A
+    # browser's writes can arrive out of order; the server keeps the newest per key.
+    client: str = Field(default="", max_length=100)
+    seq: int = 0
+
+
+# The most clients whose write sequences are remembered (oldest forgotten first).
+_UI_CLIENTS = 200
 
 
 def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path]) -> None:
@@ -134,9 +238,19 @@ def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path
 
     # ── UI state: the seam for client-side loadUiState / saveUiState ─────────
 
+    # client -> key -> the newest sequence applied (or superseded) for that key. Kept in
+    # memory: it only has to order writes that are in flight at the same time.
+    ui_seqs: dict[str, dict[str, int]] = {}
+    ui_lock = threading.Lock()
+
     @app.get("/api/ui-state")
-    def get_ui_state():
-        return {"values": get_db().ui_state(workspace)}
+    def get_ui_state(client: str = ""):
+        with ui_lock:
+            values = get_db().ui_state(workspace)
+            if not client:
+                return {"values": values}
+            # Lets the browser tell which of its journaled writes have landed.
+            return {"values": values, "seqs": dict(ui_seqs.get(client, {}))}
 
     @app.put("/api/ui-state")
     def put_ui_state(req: UiStateRequest):
@@ -146,8 +260,19 @@ def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path
 
         if len(json.dumps(req.values)) > 2 * 1024 * 1024:
             raise HTTPException(413, "UI state is too large")
-        get_db().set_ui_state(workspace, req.values)
-        return {"ok": True}
+        with ui_lock:
+            values = req.values
+            if req.client:
+                seen = ui_seqs.pop(req.client, {})
+                ui_seqs[req.client] = seen
+                while len(ui_seqs) > _UI_CLIENTS:
+                    ui_seqs.pop(next(iter(ui_seqs)))
+                # A write that arrives after a newer one from the same browser is stale.
+                values = {k: v for k, v in values.items() if req.seq >= seen.get(k, req.seq)}
+                for k in values:
+                    seen[k] = req.seq
+            get_db().set_ui_state(workspace, values)
+        return {"ok": True, "stale": sorted(set(req.values) - set(values))}
 
     # ── History ─────────────────────────────────────────────────────────────
 
@@ -220,6 +345,7 @@ def install_state(app, workspace: Path, write_lock, locate: Callable[[str], Path
                         "path": path,
                         "deleted_at": folder.stat().st_mtime,
                         "size": None,
+                        "kind": "file",
                         "legacy": True,
                     }
                 )
@@ -262,9 +388,12 @@ def restore_from_trash(workspace: Path, identifier: str, resolve: Callable[[str]
             raise HTTPException(409, "Original filename is occupied")
         if not original.parent.is_dir():
             original.parent.mkdir(parents=True)
-        from .snapshots import atomic_write_bytes
+        if item["kind"] == "folder":
+            extract_folder(item["content"], original, item["mode"])
+        else:
+            from .snapshots import atomic_write_bytes
 
-        atomic_write_bytes(original, item["content"], item["mode"])
+            atomic_write_bytes(original, item["content"], item["mode"])
         db.trash_delete(identifier)
         return original
     # Fallback for one release: an item an older editor put in .editor-trash.

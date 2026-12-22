@@ -23,9 +23,9 @@ Plugins import only :mod:`md_doc.api`, which re-exports everything here. A
 plugin that fails to load, or targets another :data:`API_VERSION`, is skipped
 with one warning and listed by ``md-doc doctor``; the build carries on.
 
-Mermaid and charts are still part of the core package, so they are registered
-here as *built-in* plugins: the same code path a plugin uses, with no change in
-behaviour.
+Charts are still part of the core package, so they are registered here as a
+*built-in* plugin: the same code path a plugin uses, with no change in behaviour.
+Mermaid is the ``plugins/mermaid`` plugin, in the default install.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ KNOWN_FENCES: dict[str, str] = {
 
 #: How to install each first-party plugin from a repository checkout.
 INSTALL_HINTS: dict[str, str] = {
-    "mermaid": "uv sync",
+    "mermaid": "uv sync --group mermaid",
     "charts": "uv sync --extra charts",
     "swatches": "uv sync --group swatches",
 }

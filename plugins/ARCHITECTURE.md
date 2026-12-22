@@ -404,6 +404,16 @@ Every stage keeps `uv run pytest` green and changes no output (`tests/parity` as
 3. Independent and the quickest install win: make `markitdown` lazy, move it to `[extract]`, give `md-doc extract` a clear error, add a doctor line. The editor and LLM plugins declare `md-doc-pipeline[extract]`.
 
 ### Stage 1: registry, with Mermaid extracted to `plugins/mermaid` (owner's step 1)
+
+> **Status (#101):** done. The registry, `md_doc.api`, the uv workspace, the CI boundary and the
+> swatches example landed in #128; Mermaid moved to `plugins/mermaid` (`md_doc_mermaid`, BPMN
+> type included) afterwards. Differences from the plan below, following the owner's decisions:
+> the core wheel stays core-only, so Mermaid is installed by default through the `plugins`
+> dependency group (`uv sync`), not as a hard dependency or through the `[mermaid]` extra (which
+> still means cairosvg); the plugin reaches the theme only through `md_doc.api` (which gained
+> `dark_surface`, `EDGE_COLOUR`, `OTHER_COLOUR` and `CRITICAL_COLOUR`); and the
+> `md_doc.mermaid` shim raises `ImportError` naming `uv sync --group mermaid`. Charts stay a
+> built-in until stage 2. Integration tests skip with `pytest.importorskip("md_doc_mermaid")`.
 - `md_doc/plugins/`: `Plugin`, `KeySpec`, `FormatBuilder`, `FenceRenderer`, `RenderContext`, entry-point discovery, `API_VERSION`, isolation. Register core built-ins (pdf/docx/dotx formats, critic, forms, directives, components, local sync) through it. Add `md-doc plugins [--json] [--keys]`, doctor integration, computed config keys with `FLOAT_KEYS` and `scope`, the core secret-key rule, `KNOWN_*` tables, lint for missing plugins.
 - **Design the hook set against both Mermaid and the LLM branch now** (§7), so Stage 1b needs no API changes.
 - Convert the root to a uv workspace, initially with just `plugins/mermaid`.

@@ -1,10 +1,12 @@
-"""Mermaid and charts, registered through the plugin registry.
+"""Charts, registered through the plugin registry.
 
-Both renderers still live in the core package (``md_doc/mermaid.py`` and
-``md_doc/charts.py``) until they move to ``plugins/``. Registering them here sends
-their fences through the same dispatcher a plugin's fences use, with the
-behaviour they had before: the same markup, the same fallbacks, the same
-warnings. The renderers are imported on first use.
+The Vega-Lite renderer still lives in the core package (``md_doc/charts.py``) until it
+moves to ``plugins/``. Registering it here sends its fences through the same dispatcher
+a plugin's fences use, with the behaviour it had before: the same markup, the same
+fallbacks, the same warnings. The renderer is imported on first use.
+
+Mermaid used to be registered here too; it is now the ``plugins/mermaid`` plugin
+(``md_doc_mermaid``), found through its entry point like any other.
 """
 
 from __future__ import annotations
@@ -14,37 +16,7 @@ from collections.abc import Sequence
 
 from . import Figure, Plugin, RenderContext
 
-logger = logging.getLogger("md_doc.mermaid")
 _chart_logger = logging.getLogger("md_doc.charts")
-
-# Width / height of the body frame a pptx picture is fitted into.
-_SLIDE_FRAME_ASPECT = 2.0
-
-
-def _mermaid(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
-    from .. import mermaid
-
-    if ctx.fmt == "pdf":
-        try:
-            svgs = mermaid.render_to_svgs(source, ctx.theme)
-        except mermaid.UnsupportedDiagramError as exc:
-            logger.warning("Mermaid: %s; leaving the source as a code block", exc)
-            return None
-        return [Figure(html=mermaid._wrap_diagram(svg)) for svg in svgs]
-    try:
-        # A diagram too tall for a page comes back in parts, one picture each
-        if ctx.fmt == "pptx":
-            # A slide is about twice as wide as tall: a top-down flowchart that
-            # would be tiny there is also tried left-to-right, and the larger wins.
-            from ..builders._assets import _render_best_orientation
-
-            svgs = _render_best_orientation(source, ctx.theme, _SLIDE_FRAME_ASPECT)
-        else:
-            svgs = mermaid.render_to_svgs(source, ctx.theme)
-    except Exception as exc:
-        logger.warning("Mermaid render failed: %s", exc)
-        return None
-    return [Figure(svg=svg) for svg in svgs]
 
 
 def _chart(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
@@ -65,11 +37,6 @@ def _chart(source: str, ctx: RenderContext) -> Sequence[Figure] | None:
 def builtin_plugins() -> list[Plugin]:
     """The renderers that ship inside the core package today."""
     return [
-        Plugin(
-            name="mermaid",
-            description="Mermaid diagrams, drawn in pure Python",
-            fences={"mermaid": _mermaid},
-        ),
         Plugin(
             name="charts",
             description="Vega-Lite and Vega charts (needs the charts extra)",

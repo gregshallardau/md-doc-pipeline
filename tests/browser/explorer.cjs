@@ -1,5 +1,6 @@
-/* Files panel behaves like VS Code's Explorer: inline create and rename, tree-scoped
-   keys, a context menu, recoverable deletes and one set of dialog close rules (#88). */
+/* Files panel behaves like VS Code's Explorer: inline create and rename (files and
+   folders), tree-scoped keys, a context menu, recoverable deletes (files, folders, a
+   trash view, Undo for Discard) and one set of dialog close rules (#88). */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -17,6 +18,8 @@ function check(condition, message) {
 
 (async () => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "md-doc-explorer-"));
+  // The trash lives in the editor state database: keep it out of the real user folder.
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "md-doc-explorer-state-"));
   fs.mkdirSync(path.join(project, ".git"));
   const workspace = path.join(project, "documents");
   fs.mkdirSync(path.join(workspace, "reports"), { recursive: true });
@@ -40,7 +43,15 @@ function check(condition, message) {
       "--port",
       String(port),
     ],
-    { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        MD_DOC_DATA_DIR: path.join(state, "data"),
+        MD_DOC_CACHE_DIR: path.join(state, "cache"),
+      },
+    },
   );
   let output = "";
   for (const stream of [server.stdout, server.stderr])
@@ -318,10 +329,156 @@ function check(condition, message) {
       fs.readFileSync(path.join(workspace, "notes.md"), "utf8") === "# Notes\n\nKeep me.\n",
       "Undo restores the deleted file unchanged",
     );
+
+    // ── Folders rename in place, and open tabs follow ─────────────────────
+    const tabs = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("#document-tabs [role=tab]")].map((tab) => tab.title),
+      );
+    const editorText = () => page.evaluate(() => monaco.editor.getEditors()[0]?.getValue() ?? "");
+    const lastUndo = () => page.locator("#toast-stack").getByRole("button", { name: "Undo" }).last();
+    await row("reports/nested.md").click();
+    await page.waitForFunction(() => monaco.editor.getEditors()[0]?.getValue().includes("# Nested"));
+    await folderRow("reports").focus();
+    await page.keyboard.press("F2");
+    await inline.waitFor();
+    const [folderName, folderFrom, folderTo] = await selection();
+    check(
+      folderName === "reports" && folderFrom === 0 && folderTo === 7,
+      "F2 on a folder edits its name in place, all of it selected",
+    );
+    await inline.fill("notes.md");
+    check(
+      (await page.locator(".tree-inline-message").textContent()).includes("already exists"),
+      "A folder cannot take a name that is in use",
+    );
+    await inline.fill("archive");
+    await page.keyboard.press("Enter");
+    await focusedOn("archive");
+    check(exists("archive/nested.md") && !exists("reports"), "Enter renames the folder on disk");
+    check(await row("archive/nested.md").isVisible(), "The renamed folder stays open in the tree");
+    check(
+      (await tabs()).includes("archive/nested.md") && !(await tabs()).includes("reports/nested.md"),
+      "An open file in the folder follows the rename",
+    );
+    check((await editorText()).includes("# Nested"), "The editor still shows the moved file");
+    await folderRow("archive").click({ button: "right" });
+    await page.getByRole("menu", { name: "Folder actions" }).getByRole("menuitem", { name: /^Rename/ }).click();
+    await inline.waitFor();
+    await inline.fill("reports");
+    await page.keyboard.press("Enter");
+    await focusedOn("reports");
+    check(exists("reports/nested.md") && !exists("archive"), "Rename from the folder menu works too");
+
+    // ── Delete on a folder moves all of it to trash, and Undo restores ────
+    fs.mkdirSync(path.join(workspace, "reports", "drafts"));
+    fs.writeFileSync(path.join(workspace, "reports", "drafts", "draft.md"), "# Draft\n");
+    await row("reports/nested.md").click();
+    await page.waitForFunction(() => monaco.editor.getEditors()[0]?.getValue().includes("# Nested"));
     await folderRow("reports").focus();
     await page.keyboard.press("Delete");
-    await delay(200);
-    check(!(await dialogOpen()) && exists("reports/nested.md"), "Delete on a folder removes nothing");
+    await page.getByRole("heading", { name: "Move folder to trash?" }).waitFor();
+    await page.locator("#form-dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+    check(exists("reports/nested.md"), "Cancel keeps the folder");
+    await folderRow("reports").focus();
+    await page.keyboard.press("Delete");
+    await page.getByRole("heading", { name: "Move folder to trash?" }).waitFor();
+    await page.locator("#form-dialog").getByRole("button", { name: "Move to trash" }).click();
+    await folderRow("reports").waitFor({ state: "detached" });
+    check(!exists("reports"), "Delete moves the whole folder out of the workspace");
+    check(!(await tabs()).includes("reports/nested.md"), "Its open files close");
+    check(
+      await page.evaluate(() => !!document.activeElement.closest("#md-doc-tree")),
+      "Focus stays in the tree after deleting a folder",
+    );
+    await lastUndo().click();
+    await folderRow("reports").waitFor();
+    check(
+      fs.readFileSync(path.join(workspace, "reports", "nested.md"), "utf8") === "# Nested\n" &&
+        fs.readFileSync(path.join(workspace, "reports", "drafts", "draft.md"), "utf8") === "# Draft\n",
+      "Undo restores the folder and everything in it",
+    );
+
+    // ── The trash view restores files and folders after the toast is gone ─
+    await page.evaluate(() => document.querySelectorAll("#toast-stack .toast").forEach((t) => t.remove()));
+    await row("notes.md").focus();
+    await page.keyboard.press("Delete");
+    await page.locator("#form-dialog").getByRole("button", { name: "Move to trash" }).click();
+    await row("notes.md").waitFor({ state: "detached" });
+    await folderRow("reports").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Move to trash/ }).click();
+    await page.locator("#form-dialog").getByRole("button", { name: "Move to trash" }).click();
+    await folderRow("reports").waitFor({ state: "detached" });
+    await page.evaluate(() => document.querySelectorAll("#toast-stack .toast").forEach((t) => t.remove()));
+    await page.locator("#tree-root-toggle").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Show trash/ }).click();
+    await page.getByRole("heading", { name: "Trash" }).waitFor();
+    const trashed = page.locator("#form-dialog .trash-item");
+    await trashed.first().waitFor();
+    check(
+      JSON.stringify(await trashed.evaluateAll((rows) => rows.map((r) => r.dataset.trashPath))) ===
+        JSON.stringify(["reports", "notes.md"]),
+      "The trash lists deleted files and folders, newest first",
+    );
+    check(
+      (await page.locator('#form-dialog [data-trash-path="reports"]').textContent()).includes("Folder"),
+      "A trashed folder is marked as a folder",
+    );
+    fs.writeFileSync(path.join(workspace, "notes.md"), "# In the way\n");
+    await page.getByRole("button", { name: "Restore notes.md" }).click();
+    await page.locator("#toast-stack .toast.error").waitFor();
+    check(
+      (await page.locator("#toast-stack .toast.error").textContent()).includes("already exists") &&
+        (await trashed.count()) === 2,
+      "Restoring over an existing name is refused and the item stays in the trash",
+    );
+    fs.rmSync(path.join(workspace, "notes.md"));
+    await page.getByRole("button", { name: "Restore notes.md" }).click();
+    await page.getByRole("button", { name: "Restore reports" }).click();
+    await page.locator("#form-dialog").getByText("The trash is empty").waitFor();
+    check(
+      fs.readFileSync(path.join(workspace, "notes.md"), "utf8") === "# Notes\n\nKeep me.\n" &&
+        exists("reports/drafts/draft.md"),
+      "Restore puts each file and folder back where it was",
+    );
+    await row("notes.md").waitFor();
+    await folderRow("reports").waitFor();
+    check(true, "Restored items reappear in the tree");
+    await page.keyboard.press("Escape");
+    check(!(await dialogOpen()), "Escape closes the trash");
+
+    // ── Discarding unsaved changes can be undone ──────────────────────────
+    await row("notes.md").click();
+    await page.waitForFunction(() => monaco.editor.getEditors()[0]?.getValue().includes("Keep me"));
+    await page.evaluate(() => {
+      const editor = monaco.editor.getEditors()[0];
+      const model = editor.getModel();
+      editor.executeEdits("test", [
+        { range: model.getFullModelRange(), text: model.getValue() + "A draft worth keeping.\n" },
+      ]);
+    });
+    await page.locator('#document-tabs button[title="Close notes.md"]').click();
+    await page.getByRole("heading", { name: "Close unsaved document?" }).waitFor();
+    await page.locator("#form-dialog").getByRole("button", { name: "Discard" }).click();
+    await page.waitForFunction(
+      () => ![...document.querySelectorAll("#document-tabs [role=tab]")].some((t) => t.title === "notes.md"),
+    );
+    check(
+      fs.readFileSync(path.join(workspace, "notes.md"), "utf8") === "# Notes\n\nKeep me.\n",
+      "Discard leaves the file on disk unchanged",
+    );
+    await lastUndo().click();
+    await page.waitForFunction(() =>
+      monaco.editor.getEditors()[0]?.getValue().includes("A draft worth keeping."),
+    );
+    check((await tabs()).includes("notes.md"), "Undo reopens the discarded file");
+    check(
+      (await page.locator("#save-status").textContent()) === "1 unsaved file",
+      "The discarded text comes back as an unsaved change",
+    );
+    await page.locator('#document-tabs button[title="Close notes.md"]').click();
+    await page.locator("#form-dialog").getByRole("button", { name: "Discard" }).click();
+    await page.evaluate(() => document.querySelectorAll("#toast-stack .toast").forEach((t) => t.remove()));
 
     // ── Changes on disk always reach the tree, even while it has focus ────
     // Force the race behind a flaky "deleted file stays in the tree" failure: a file
@@ -358,7 +515,7 @@ function check(condition, message) {
 
     check(!errors.length, "No page errors:\n" + errors.join("\n"));
     console.log(
-      `${checks} explorer browser checks passed (inline create and rename, tree keys, context menus, trash, dialogs, changes on disk)`,
+      `${checks} explorer browser checks passed (inline create and rename, folders, tree keys, context menus, trash and trash view, undo discard, dialogs, changes on disk)`,
     );
   } catch (error) {
     if (page) await page.screenshot({ path: path.join(os.tmpdir(), "md-doc-explorer-failure.png") });
@@ -371,6 +528,7 @@ function check(condition, message) {
       server.exitCode !== null ? resolve() : server.once("exit", resolve),
     );
     fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(state, { recursive: true, force: true });
   }
 })().catch((error) => {
   console.error(error);

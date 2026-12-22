@@ -41,7 +41,7 @@ from typing import Any
 ENV_DATA_DIR = "MD_DOC_DATA_DIR"
 ENV_CACHE_DIR = "MD_DOC_CACHE_DIR"
 DB_NAME = "editor-state.sqlite3"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Names older editors wrote into workspaces. Still skipped everywhere, and read as a
 # fallback, for one release after the move to SQLite.
@@ -120,6 +120,8 @@ _MIGRATIONS: dict[int, list[str]] = {
         )""",
         "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ],
+    # A trashed folder is one item: its blob is a ZIP of everything inside it.
+    2: ["ALTER TABLE trash ADD COLUMN kind TEXT NOT NULL DEFAULT 'file'"],
 }
 
 
@@ -401,13 +403,14 @@ class StateDB:
             return self._blob(conn, digest) if row else None
 
     def rename_path(self, root: Path, old: str, new: str) -> None:
-        """Move a file's history with it."""
+        """Move a file's history with it; for a folder, the history of every file inside."""
         with self._tx() as conn:
             scope = self._scope(conn, root, create=False)
             if scope is not None:
                 conn.execute(
-                    "UPDATE revisions SET path = ? WHERE workspace_id = ? AND path = ?",
-                    (new, scope, old),
+                    "UPDATE revisions SET path = ? || substr(path, ?) WHERE workspace_id = ? "
+                    "AND (path = ? OR substr(path, 1, ?) = ?)",
+                    (new, len(old) + 1, scope, old, len(old) + 1, old + "/"),
                 )
 
     # ── trash ───────────────────────────────────────────────────────────────
@@ -421,17 +424,21 @@ class StateDB:
         mode: int | None = None,
         identifier: str | None = None,
         at: float | None = None,
+        kind: str = "file",
     ) -> str:
+        """Keep *content* in the trash. *kind* is ``file``, or ``folder`` for a ZIP of one."""
         import secrets
 
+        if kind not in {"file", "folder"}:
+            raise ValueError(f"Unknown trash item kind: {kind}")
         identifier = identifier or secrets.token_hex(12)
         with self._tx() as conn:
             scope = self._scope(conn, root)
             digest = self._put_blob(conn, content)
             conn.execute(
-                "INSERT INTO trash (id, workspace_id, path, hash, mode, deleted_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (identifier, scope, path, digest, mode, _now() if at is None else at),
+                "INSERT INTO trash (id, workspace_id, path, hash, mode, deleted_at, kind) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (identifier, scope, path, digest, mode, _now() if at is None else at, kind),
             )
         return identifier
 
@@ -441,24 +448,33 @@ class StateDB:
             if scope is None:
                 return []
             rows = conn.execute(
-                "SELECT t.id, t.path, t.deleted_at, b.size FROM trash t "
+                "SELECT t.id, t.path, t.deleted_at, b.size, t.kind FROM trash t "
                 "JOIN blobs b ON b.hash = t.hash WHERE t.workspace_id = ? "
                 "ORDER BY t.deleted_at DESC",
                 (scope,),
             ).fetchall()
-        return [{"id": r[0], "path": r[1], "deleted_at": r[2], "size": r[3]} for r in rows]
+        return [
+            {"id": r[0], "path": r[1], "deleted_at": r[2], "size": r[3], "kind": r[4]} for r in rows
+        ]
 
     def trash_get(self, root: Path, identifier: str) -> dict[str, Any] | None:
         with self._tx(write=False) as conn:
             scope = self._scope(conn, root, create=False)
             row = conn.execute(
-                "SELECT path, hash, mode, deleted_at FROM trash WHERE id = ? AND workspace_id = ?",
+                "SELECT path, hash, mode, deleted_at, kind FROM trash "
+                "WHERE id = ? AND workspace_id = ?",
                 (identifier, scope),
             ).fetchone()
             if not row:
                 return None
             content = self._blob(conn, row[1])
-        return {"id": identifier, "path": row[0], "content": content, "mode": row[2]}
+        return {
+            "id": identifier,
+            "path": row[0],
+            "content": content,
+            "mode": row[2],
+            "kind": row[4],
+        }
 
     def trash_delete(self, identifier: str) -> None:
         with self._tx() as conn:
