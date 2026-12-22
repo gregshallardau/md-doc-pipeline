@@ -43,6 +43,10 @@ md-doc build -w acme                               # a named remote workspace
 PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` becomes
 `intake-form.pdf`.
 
+**Plugin options.** Installed plugins can add options to `build` (and most of them to
+`export`), for example `--ai-refresh`; `md-doc build --help` lists them after the core
+options. See [build options](../../md-doc-workspace/references/plugins.md#plugins-build-options).
+
 <a id="commands-lint"></a>
 
 ### lint

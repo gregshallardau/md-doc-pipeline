@@ -575,6 +575,16 @@ def _run_plugin_rules(
             )
 
 
+def _check_plugin_directives(
+    body: str, first_line: int, doc_path: Path, issues: list[LintIssue]
+) -> None:
+    """Syntax of plugin comment directives (``<!-- ai: … -->``); no plugin code runs."""
+    from .plugins.source import directive_problems
+
+    for line, message in directive_problems(body, first_line):
+        issues.append(LintIssue(path=doc_path, message=f"line {line}: {message}", severity="error"))
+
+
 def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     """
     Lint a single Markdown document and return all found issues.
@@ -679,7 +689,10 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
 
     # Undefined variables
     undeclared = _unguarded_undeclared(ast)
-    known_vars = set(config.keys())
+    from .plugins import registry as _plugin_registry
+
+    # Plugin Jinja functions ({{ ai("…") }}) are defined in every document.
+    known_vars = set(config.keys()) | set(_plugin_registry().jinja_globals)
     for var in sorted(undeclared - known_vars):
         issues.append(
             LintIssue(
@@ -738,6 +751,7 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     _check_chart_data_paths(body, doc_path, repo_root, issues)
     _check_plugin_fences(body, body_start, doc_path, issues)
     _run_plugin_rules(doc_path, repo_root, body, body_start, config, frontmatter, issues)
+    _check_plugin_directives(body, body_start, doc_path, issues)
     _check_review_markup_outside_code(body, config, doc_path, issues)
 
     # ------------------------------------------------------------------

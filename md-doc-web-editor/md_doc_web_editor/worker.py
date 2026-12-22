@@ -113,6 +113,8 @@ def build(document, root, output, format_name, document_date=None) -> int:
         force=True,
         strict=True,
         verbose=True,
+        # Previews and in-editor exports: plugins use cached results, no network calls.
+        render_mode="preview",
     )
     print(json.dumps(result, default=str))
     return 1 if result["errored"] else 0

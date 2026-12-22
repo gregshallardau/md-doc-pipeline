@@ -192,6 +192,8 @@ Limits: 128 MiB / 10,000 snapshot inputs, 20 MiB text files, 100 unsaved buffers
 | GET `/api/refactor/scan`, POST `/api/refactor/apply`, POST `/api/refactor/ignore` | Find text repeated across documents; extract a chosen run into a template (revision-checked, verified, rolled back on any output change) |
 | GET `/api/git/status`, `/api/git/diff` | Workspace source control inspection |
 | POST `/api/git/action` | Explicit stage, unstage, commit, branch or pull |
+| GET `/api/plugins` | Editor extensions from installed md-doc plugins: route prefix, scripts, styles, load error |
+| any `/api/plugins/<name>/…` | A plugin's own routes; the session token is required on every method |
 
 Snapshot job responses include effective configuration, provenance, theme, fields and includes. Editable inherited resources use scoped `project:` handles. Legacy config/CSS/includes and saved-file `/api/build` endpoints remain available for existing integrations. Browser mutations send `X-Editor-Token` from capabilities; cross-origin requests are rejected.
 
@@ -202,12 +204,24 @@ Completed jobs include `render_stats` with the render mode, fallback reason,
 reused/rebuilt page counts and composed block-to-page mapping. Page artifacts use
 the existing artifact endpoint; the final `artifact` is the complete document.
 
+## Plugin extensions
+
+Installed md-doc plugins can extend the studio through `Plugin.editor`
+(`md_doc.api.EditorExtension`): server routes under `/api/plugins/<name>/`, scripts and
+styles served from the plugin package at `/static/plugins/<name>/`, and extra files copied
+into preview snapshots. Plugin scripts use `window.MdDocEditor` (`static/plugin-host.js`) to
+add dock panels, command palette entries and syntax colouring, and are loaded before the saved
+panel layout is restored. Previews render plugin directives in `preview` mode (cached results,
+no network calls). Guide: [Editor extensions](../docs/handbook.md#plugins-editor-extensions);
+example: `tests/demo_plugin`.
+
 ## Verification
 
 ```bash
 .venv/bin/pytest md-doc-web-editor/tests --no-cov
 npm ci --prefix tests/browser
 node tests/browser/offline.cjs   # studio.cjs, remote.cjs and explorer.cjs
+node tests/browser/plugins.cjs   # editor extensions (the demo plugin)
 ```
 
 The browser suite uses a disposable Git project and blocks all nonlocal browser requests. It exercises real Monaco, PDF rendering, panel docking, resizing, layout persistence and reset, the problems panel, drafts, conflicts, visual editing, inspector dependencies, Git and responsive layouts; `explorer.cjs` covers the Files panel (inline create and rename of files and folders, tree-only keys, context menus, file and folder trash with Undo, the trash view, Undo for Discard, dialog close rules). Set `MD_DOC_TEST_BROWSER` for a locally installed Chromium executable and `MD_DOC_TEST_PYTHON` for a packaged editor environment.

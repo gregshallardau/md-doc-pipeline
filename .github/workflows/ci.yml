@@ -182,6 +182,8 @@ jobs:
         run: uv sync --group editor
       - name: Offline editor with bundled Monaco and blocked external requests
         run: node tests/browser/offline.cjs
+      - name: Editor extensions from plugins (panel, route, command, tokens)
+        run: node tests/browser/plugins.cjs
 
   export-parity:
     name: Rendered Word/PDF parity

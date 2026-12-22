@@ -7,6 +7,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Plugin extension points** (#142, part 1 of #141). Plugins can now add `md-doc` commands
+  and groups (`Plugin.commands`), options on `md-doc build` and `md-doc export`
+  (`BuildOption`, e.g. `--ai-refresh`; `forces_rebuild` rebuilds up-to-date documents), Jinja
+  functions available in every document (`Plugin.jinja_globals`; a config key of the same name
+  keeps its value), Markdown comment directives such as `<!-- todo: … -->` expanded after Jinja
+  and before Markdown (`Directive`, with an optional `<!-- /todo -->` block form), and lines and
+  sections in `md-doc doctor` (`DoctorReport`). Functions and directives get a
+  `DocumentContext` that says whether the render may make network calls (`build`) or must use
+  cached results (`preview`, `lint`), plus the build option values. A name that clashes with
+  the core (or with another plugin) is refused with a warning and the core keeps it. The
+  browser editor gains a general extension API: a plugin's `EditorExtension` adds server routes
+  under `/api/plugins/<name>/` (session token required on every request), scripts and styles
+  served from the plugin package, and files previews need; scripts use `window.MdDocEditor` to
+  add dock panels, command palette entries and syntax colouring. `md_doc.api.render_document`
+  gains `mode`, `options` and `plugin_state`. All additive to plugin API 1; the swatches and
+  Mermaid plugins are unchanged. Guide: docs/handbook.md#plugins-extension-points.
 - **Accessible output by default** (#98). Every picture, diagram and chart now has a text
   alternative in every format: Markdown alt text, an `<!-- alt: … -->` comment before a fence,
   Mermaid's `accTitle`/`accDescr`, a chart's `title`/`description`, a component's new `alt:`

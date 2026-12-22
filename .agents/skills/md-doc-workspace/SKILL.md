@@ -55,6 +55,11 @@ Follow [workspace-setup.md](references/workspace-setup.md) exactly. In short:
 3. Writing a plugin: copy `plugins/swatches`, import only `md_doc.api`, and follow
    "Writing a plugin" in [plugins.md](references/plugins.md). Never import a plugin from
    `md_doc/`.
+4. A plugin that needs more than fences, keys and lint rules (an `md-doc` subcommand, a
+   `build` option, a Jinja function, a `<!-- name: … -->` directive, `doctor` lines or a
+   browser editor panel) uses the optional `Plugin` fields in "Extension points" in
+   [plugins.md](references/plugins.md). Network calls belong only in `build` mode
+   (`ctx.allow_side_effects`); previews and lint use cached results.
 
 ## Recipe: build, export and publish
 
@@ -83,4 +88,4 @@ Follow [workspace-setup.md](references/workspace-setup.md) exactly. In short:
 | [exporting.md](references/exporting.md) | `md-doc export` and `export:` frontmatter |
 | [troubleshooting.md](references/troubleshooting.md) | Build failures, stale outputs, ignored config |
 | [python-api.md](references/python-api.md) | Calling md-doc from Python |
-| [plugins.md](references/plugins.md) | Installing plugins, plugin config keys, writing a plugin against `md_doc.api` |
+| [plugins.md](references/plugins.md) | Installing plugins, plugin config keys, writing a plugin against `md_doc.api`, extension points (commands, build options, Jinja functions, directives, doctor, editor) |
