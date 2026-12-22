@@ -309,6 +309,26 @@ value is passed where the include is used:
 Copies only count as near-duplicates when they differ in a few short spans (a name, a date, an
 amount), never a whole sentence or a list marker.
 
+**Scope.** `DIRECTORY` is compared with every document in the project (or `--within`), so text
+it shares with a sibling folder is found too; a match is reported when at least one copy is under
+`DIRECTORY`, and its template goes to the `templates/` folder of the closest folder all the copies
+share.
+
+**Reviewing and applying.** Matches are listed largest first (characters times copies), each with
+an id in brackets, its score, where each copy is (file and lines), the values each copy passes,
+and why it cannot be applied if it cannot. `--preview` adds the template that would be written and
+a diff of every file that would change, and for near-duplicates how each copy differs from the
+first. `--match ID` limits the report, the preview and `--apply` to chosen matches, and `--name
+ID=NAME` names the template (the suggestion comes from its first heading).
+
+**Undo and inline.** `--apply` records the change in your per-user state database (the same one
+the editor uses, never the workspace) and prints `md-doc refactor --undo <id>`. Undo puts every
+file back and deletes the templates it created; it refuses if any of those files changed since,
+unless you add `--force`. `--inline FILE` replaces an include in one document with the template's
+text, so that document can diverge on purpose; values passed with `{% with %}` are written in,
+variables read from config stay `{{ variables }}`, and the output must not change. It can be
+undone the same way. Recorded refactors are kept for 30 days.
+
 **Frontmatter.** A frontmatter key with the same value in every document under a folder is
 suggested for that folder's `_meta.yml` (the highest folder where it holds). When at least 75% of
 the documents agree and the others set their own value, it moves *with overrides*: those documents
@@ -322,13 +342,32 @@ different heading levels or list numbering) is reported with the reason but neve
 See [`{% include %}`](../../md-doc-authoring/references/authoring.md#authoring--include----template-fragments).
 The web editor has the same tool in its **Shared content** panel. There you can also pick a higher `templates/` folder for the template, and hide matches you don't want to be shown again.
 
+```
+md-doc refactor workspace/acme/                       # report
+md-doc refactor workspace/acme/ --preview --match 1a2b3c4d
+md-doc refactor workspace/acme/ --apply --match 1a2b3c4d --name 1a2b3c4d=about-us
+md-doc refactor --undo last
+md-doc refactor --inline workspace/acme/proposal.md --fragment about-us.md
+```
+
 | Option | Description |
 |--------|-------------|
 | `-w, --workspace NAME` | Scan a named remote workspace. Overrides `DIRECTORY`. |
+| `--within DIRECTORY` | Compare with every document under this folder. Default: the project root (with `-w`, the workspace). |
 | `--min-docs N` | Only report text found in at least `N` documents. Default: 2. |
 | `--min-chars N` | Ignore shared text shorter than `N` characters. Default: 80. |
+| `--similarity S` | Lowest score (0.5 to 1) for near-duplicates. Default: 0.9; `1` matches identical text only. |
+| `--heading-levels` | Match headings of any level. Such matches are reported but never applied, since the output differs. |
+| `--no-frontmatter` | Don't suggest frontmatter keys for a folder's `_meta.yml`. |
 | `--templates-dir DIRECTORY` | Write fragments here instead of a `templates/` folder beside the documents. |
-| `--apply` | Write the fragments and replace the repeated text. |
+| `--match ID` | Only this match (the id in brackets); repeat for several. |
+| `--name ID=NAME` | Name the new template of match `ID` (a second part gets `NAME-2`). |
+| `--preview` | Show each template that would be written and a diff of every file that would change. |
+| `--apply` | Write the templates and replace the repeated text. |
+| `--undo ID` | Undo an applied refactor: the id `--apply` printed, or `last`. |
+| `--force` | With `--undo`, also restore files that changed since the refactor. |
+| `--inline FILE` | Replace an include in `FILE` with the template's text (the reverse refactor). |
+| `--fragment NAME` | With `--inline`, the template to inline when `FILE` includes several. |
 
 <a id="commands-sync"></a>
 

@@ -45,10 +45,15 @@ Full behaviour: [review-markup.md](references/review-markup.md).
 
 ## Recipe: de-duplicate shared wording
 
-1. `md-doc refactor <dir>` — report only. Make varying parts `{{ variables }}` first;
-   only identical text matches.
-2. `md-doc refactor <dir> --apply` — writes `templates/*.md` and replaces each copy with
-   `{% include %}`; it restores everything if any rendered output would change.
+1. `md-doc refactor <dir>` — report only. Each match has an id, a score and where each copy is;
+   near-duplicates (a client name, an amount) become one template with `{{ variables }}`.
+2. `md-doc refactor <dir> --preview --match <id>` — the template and a diff of every file.
+3. `md-doc refactor <dir> --apply --match <id> --name <id>=<name>` — writes `templates/*.md`
+   (or moves a frontmatter key to `_meta.yml`) and replaces each copy with `{% include %}`; it
+   restores everything if any rendered output would change. Matches reported as "not applied"
+   would change the output: leave them or edit the copies by hand.
+4. `md-doc refactor --undo <id>` (or `last`) reverses it; `--inline <file>` turns one include
+   back into text in one document.
 
 ## Recipe: fix a failing build
 

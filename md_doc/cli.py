@@ -2118,6 +2118,12 @@ def fields(directory: Path, workspace: str | None) -> None:
     help="Scan a named remote workspace from workspace/remote-workspaces.yml.",
 )
 @click.option(
+    "--within",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Compare with every document under this folder (default: the project root).",
+)
+@click.option(
     "--min-docs",
     default=2,
     show_default=True,
@@ -2127,50 +2133,132 @@ def fields(directory: Path, workspace: str | None) -> None:
     "--min-chars", default=80, show_default=True, help="Ignore shared text shorter than this."
 )
 @click.option(
+    "--similarity",
+    type=click.FloatRange(0.5, 1.0),
+    default=0.9,
+    show_default=True,
+    help="Lowest score for near-duplicates; 1 matches identical text only.",
+)
+@click.option(
+    "--heading-levels",
+    is_flag=True,
+    help="Match headings of any level (such matches are reported, never applied).",
+)
+@click.option(
+    "--no-frontmatter",
+    is_flag=True,
+    help="Don't suggest frontmatter keys for a folder's _meta.yml.",
+)
+@click.option(
     "--templates-dir",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
     help="Write fragments here instead of a templates/ folder next to the shared documents.",
 )
 @click.option(
+    "--match",
+    "only",
+    multiple=True,
+    metavar="ID",
+    help="Only this match (its id in brackets); repeat for several.",
+)
+@click.option(
+    "--name",
+    "names",
+    multiple=True,
+    metavar="ID=NAME",
+    help="Name the new template of a match; repeat for several.",
+)
+@click.option(
+    "--preview",
+    is_flag=True,
+    help="Show each template and a diff of every file that would change.",
+)
+@click.option(
     "--apply",
     "apply_changes",
     is_flag=True,
-    help="Write the fragments and replace the repeated text with {% include %} lines.",
+    help="Write the templates and replace the repeated text with {% include %} lines.",
+)
+@click.option(
+    "--undo",
+    "undo_id",
+    default=None,
+    metavar="ID",
+    help="Undo a refactor: the id --apply printed, or 'last'.",
+)
+@click.option(
+    "--force", is_flag=True, help="With --undo: also restore files changed since the refactor."
+)
+@click.option(
+    "--inline",
+    "inline_doc",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="Replace an include in this document with the template's text.",
+)
+@click.option(
+    "--fragment",
+    default=None,
+    metavar="NAME",
+    help="With --inline: the template to inline, when the document includes several.",
 )
 def refactor(
     directory: Path,
     workspace: str | None,
+    within: Path | None,
     min_docs: int,
     min_chars: int,
+    similarity: float,
+    heading_levels: bool,
+    no_frontmatter: bool,
     templates_dir: Path | None,
+    only: tuple[str, ...],
+    names: tuple[str, ...],
+    preview: bool,
     apply_changes: bool,
+    undo_id: str | None,
+    force: bool,
+    inline_doc: Path | None,
+    fragment: str | None,
 ) -> None:
     """Find text repeated across documents and move it to a template.
 
-    Reports sections (paragraphs, lists, tables, ...) that appear verbatim in
-    several documents under DIRECTORY, and text that duplicates a template that
-    already exists. Without --apply nothing is changed. With --apply each new
-    section is saved as a fragment in a templates/ folder and
-    replaced by an {% include %}; the documents are re-rendered first and last
-    and everything is rolled back if the output would differ.
+    Reports text repeated in several documents under DIRECTORY (whole sections,
+    list items, table rows, sentences, near-duplicates that differ in a name or
+    an amount), text that duplicates an existing template, and frontmatter keys a
+    folder's documents share. Each match has an id in brackets. Without --apply
+    nothing is changed; --preview shows the diffs. With --apply each match is
+    saved as a template and replaced by an {% include %} (frontmatter keys move
+    to _meta.yml); the documents are rendered to HTML first and last and
+    everything is rolled back if the output would differ. --undo reverses an
+    applied refactor and --inline reverses one include.
 
     \b
     Examples:
       md-doc refactor workspace/acme/
-      md-doc refactor workspace/acme/ --min-docs 3 --apply
+      md-doc refactor workspace/acme/ --preview --match 1a2b3c4d
+      md-doc refactor workspace/acme/ --apply --match 1a2b3c4d --name 1a2b3c4d=about-us
+      md-doc refactor --undo last
+      md-doc refactor --inline workspace/acme/proposal.md --fragment about-us.md
     """
-    from .refactor import apply_groups, find_shared_sections
+    import re
+
+    from .refactor import (
+        UndoConflict,
+        apply_refactor,
+        find_shared_sections,
+        inline_include,
+        undo_refactor,
+    )
+    from .refactor._report import describe
+    from .refactor._report import preview as preview_lines
 
     if workspace is not None:
         directory = _resolve_workspace_root(workspace, directory, _find_repo_root(Path.cwd()))
+        within = within or directory
     directory = Path(directory).resolve()
     repo_root = _find_repo_root(directory)
-
-    groups = find_shared_sections(directory, min_docs, min_chars, templates_dir)
-    if not groups:
-        click.echo(_dim("No repeated sections found."))
-        return
 
     def rel(p: Path) -> str:
         try:
@@ -2178,32 +2266,95 @@ def refactor(
         except ValueError:
             return str(p)
 
-    for g in groups:
-        copies = len(g.occurrences)
-        kind = "matches existing template" if g.existing else f"{copies} copies"
-        click.echo(f"\n{_bold(g.name)}  —  {kind} in {len(g.docs)} documents, {g.chars} characters")
-        preview = [ln for ln in g.text.splitlines() if ln.strip()][:2]
-        for ln in preview:
-            click.echo(_dim(f"    {ln[:90]}"))
-        click.echo(f"  → {'uses ' if g.existing else ''}{rel(g.target)}")
-        for doc in g.docs:
-            click.echo(f"    {rel(doc)}")
-
-    if not apply_changes:
-        click.echo(_dim("\nDry run — re-run with --apply to create the templates."))
+    if undo_id is not None:
+        try:
+            restored = undo_refactor(undo_id, directory, force=force)
+        except UndoConflict as exc:
+            raise click.ClickException(
+                "Not undone; these files changed since the refactor: "
+                + ", ".join(rel(p) for p in exc.paths)
+                + ". Re-run with --force to overwrite them."
+            ) from exc
+        except (LookupError, ValueError) as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(_info(f"Undone: {len(restored)} file(s) restored."))
         return
 
+    if inline_doc is not None:
+        try:
+            inline_doc = Path(inline_doc).resolve()
+            done = inline_include(inline_doc, fragment, _find_repo_root(inline_doc.parent))
+        except Exception as exc:
+            raise click.ClickException(f"Not inlined, no files changed: {exc}") from exc
+        click.echo(_info(f"Inlined into {rel(inline_doc)}; output is unchanged."))
+        if done.id:
+            click.echo(_dim(f"Undo with: md-doc refactor --undo {done.id}"))
+        return
+
+    groups = find_shared_sections(
+        directory,
+        min_docs,
+        min_chars,
+        templates_dir,
+        within=(within or repo_root).resolve(),
+        similarity=similarity,
+        heading_levels=heading_levels,
+        frontmatter=not no_frontmatter,
+    )
+    if only:
+        unknown = [i for i in only if not any(g.key.startswith(i) for g in groups)]
+        if unknown:
+            raise click.ClickException("No match with id " + ", ".join(unknown))
+        groups = [g for g in groups if any(g.key.startswith(i) for i in only)]
+    for entry in names:
+        ident, _, new_name = entry.partition("=")
+        target = [g for g in groups if g.key.startswith(ident)] if ident else []
+        if not new_name or len(target) != 1:
+            raise click.ClickException(f"--name {entry}: expected ID=NAME for one match")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,60}", new_name.removesuffix(".md")):
+            raise click.ClickException(
+                f"--name {entry}: use lowercase letters, digits, '-', '_' and '.'"
+            )
+        target[0].rename(new_name.removesuffix(".md"))
+    if not groups:
+        click.echo(_dim("No repeated sections found."))
+        return
+
+    for g in groups:
+        click.echo("")
+        for line in describe(g, lambda p: rel(p), _bold, _dim):
+            click.echo(line)
+
+    if preview:
+        for line in preview_lines(groups, lambda p: rel(p)):
+            click.echo(line)
+
+    if not apply_changes:
+        click.echo(
+            _dim(
+                "\nDry run — re-run with --apply (and --match ID for one match) to make the changes."
+            )
+        )
+        return
+
+    ready = [g for g in groups if g.applicable]
+    skipped = [g for g in groups if not g.applicable]
+    if not ready:
+        raise click.ClickException("Nothing to apply: no match can be applied unchanged.")
     try:
-        written = apply_groups(groups, repo_root)
+        done = apply_refactor(ready, repo_root)
     except Exception as exc:
         raise click.ClickException(f"Refactor rolled back, no files changed: {exc}") from exc
-    updated = len({d for g in groups for d in g.docs})
     click.echo(
         _info(
-            f"\n{len(written)} new template(s), {updated} document(s) updated; "
+            f"\n{len(done.created)} new file(s), {len(done.changed)} file(s) updated; "
             "output of every document is unchanged."
         )
     )
+    if skipped:
+        click.echo(_dim(f"{len(skipped)} match(es) skipped because the output would change."))
+    if done.id:
+        click.echo(_dim(f"Undo with: md-doc refactor --undo {done.id}"))
 
 
 # ---------------------------------------------------------------------------

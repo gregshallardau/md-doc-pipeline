@@ -505,6 +505,8 @@ def _build_group(
             elif units[-1].sub < count - 1:
                 inline = "start"
         occurrences.append(Occurrence(docs[units[0].doc], pieces, inline))
+    # The fragment is written from a copy in the scanned folder, in its own style.
+    occurrences.sort(key=lambda o: (o.units[0][0].doc not in search.focus, str(o.doc.path)))
     ref = occurrences[0]
 
     # Near-duplicates: line every copy up with the first, position by position.

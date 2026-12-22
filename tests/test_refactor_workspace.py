@@ -148,3 +148,83 @@ def test_applying_every_match_keeps_the_rendered_output(ws):
     contract = (ws / "clients/northwind/contract.md").read_text()
     assert '{% with days = "30" %}{% include "confidentiality.md" %}{% endwith %}' in contract
     assert "Northwind Traders each agree" not in contract
+
+
+def _cli(*args):
+    from click.testing import CliRunner
+
+    from md_doc.cli import main
+
+    return CliRunner().invoke(main, ["refactor", *map(str, args)])
+
+
+def _id(ws, needle, *scan):
+    return _find(find_shared_sections(ws, *scan), needle).id
+
+
+def test_cli_preview_shows_fragment_and_diffs_without_writing(ws):
+    before = {p: p.read_text() for p in ws.rglob("*.md")}
+    ident = _id(ws, "confidential information secret")
+    result = _cli(ws, "--preview", "--match", ident)
+    assert result.exit_code == 0, result.output
+    assert f"[{ident}]" in result.output and "93% similar" in result.output
+    assert "+Blueshift and {{ client_name }} each agree" in result.output
+    assert '+{% with days = "30" %}{% include "confidentiality.md" %}{% endwith %}' in result.output
+    assert "{{ days }}: 14 | 30" in result.output or "{{ days }}: 30 | 14" in result.output
+    assert {p: p.read_text() for p in ws.rglob("*.md")} == before
+
+
+def test_cli_applies_one_named_match_and_undoes_it(ws):
+    contract = ws / "clients/northwind/contract.md"
+    original = contract.read_text()
+    ident = _id(ws, "confidential information secret")
+    result = _cli(ws, "--apply", "--match", ident, "--name", f"{ident}=contract-terms")
+    assert result.exit_code == 0, result.output
+    fragment = ws / "clients/templates/contract-terms.md"
+    assert fragment.is_file() and '{% include "contract-terms.md" %}' in contract.read_text()
+    assert (ws / "clients/northwind/proposal.md").read_text().count("{% include") == 0
+    undo = result.output.split("--undo ")[1].split()[0]
+    assert _cli("--undo", undo).exit_code == 0
+    assert contract.read_text() == original
+    assert not (ws / "clients/templates").exists()
+    again = _cli("--undo", undo)
+    assert again.exit_code != 0 and "already undone" in again.output
+
+
+def test_cli_undo_refuses_changed_files_unless_forced(ws):
+    ident = _id(ws, "encrypted repositories")
+    assert _cli(ws, "--apply", "--match", ident).exit_code == 0
+    privacy = ws / "policies/privacy.md"
+    privacy.write_text(privacy.read_text() + "\nA later edit.\n")
+    result = _cli(ws, "--undo", "last")
+    assert result.exit_code != 0 and "policies/privacy.md" in result.output
+    assert _cli(ws, "--undo", "last", "--force").exit_code == 0
+    assert "encrypted repositories" in privacy.read_text()
+
+
+def test_cli_scans_a_folder_against_the_whole_project(ws):
+    result = _cli(ws / "clients" / "northwind")
+    assert result.exit_code == 0, result.output
+    assert "templates/data-handling.md" in result.output and "policies/privacy.md" in result.output
+    narrow = _cli(ws / "clients" / "northwind", "--within", ws / "clients")
+    assert "policies/privacy.md" not in narrow.output
+
+
+def test_cli_inline_reverses_one_include(ws):
+    ident = _id(ws, "confidential information secret")
+    assert _cli(ws, "--apply", "--match", ident).exit_code == 0
+    contract = ws / "clients/contoso/contract.md"
+    html = rendered_html(contract)
+    result = _cli("--inline", contract)
+    assert result.exit_code == 0, result.output
+    text = contract.read_text()
+    assert "{% include" not in text and "payable within 14 days" in text
+    assert "Blueshift and {{ client_name }} each agree" in text  # config values stay variables
+    assert rendered_html(contract) == html
+
+
+def test_cli_rejects_unknown_ids_and_bad_names(ws):
+    assert "No match with id" in _cli(ws, "--match", "ffffffff").output
+    ident = _id(ws, "encrypted repositories")
+    assert "expected ID=NAME" in _cli(ws, "--name", ident).output
+    assert "lowercase" in _cli(ws, "--name", f"{ident}=Bad Name").output

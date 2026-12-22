@@ -19,21 +19,45 @@ every copy with an ``{% include %}``, then renders the affected documents to HTM
 to prove the output did not change, rolling back if it did. A match whose copies
 would render differently is reported (``applicable`` is ``False``) and never
 applied.
+
+:func:`apply_refactor` does the same and records the change in the per-user
+state database; :func:`undo_refactor` reverses it. :func:`inline_include` is the
+reverse refactor for one document: it replaces an include with the template's
+text.
 """
 
 from __future__ import annotations
 
-from ._apply import apply_groups, rendered_html
+from ._apply import Plan, apply_groups, include_tag, plan, rendered_html
 from ._detect import Group, Occurrence, Part, Variable, find_shared_sections
+from ._history import (
+    Applied,
+    UndoConflict,
+    apply_refactor,
+    includes_in,
+    inline_include,
+    refactor_history,
+    undo_refactor,
+)
 from ._text import discover as _discover
 
 __all__ = [
+    "Applied",
     "Group",
+    "Plan",
+    "UndoConflict",
     "Occurrence",
     "Part",
     "Variable",
     "_discover",
     "apply_groups",
+    "apply_refactor",
     "find_shared_sections",
+    "include_tag",
+    "includes_in",
+    "inline_include",
+    "plan",
+    "refactor_history",
     "rendered_html",
+    "undo_refactor",
 ]
