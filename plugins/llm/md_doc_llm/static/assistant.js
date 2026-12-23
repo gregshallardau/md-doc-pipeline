@@ -513,6 +513,28 @@ MdDocEditor.plugin("llm", async (host) => {
     await host.replaceSource(p.path, p.content); // one undoable edit; the buffer stays unsaved
   }
 
+  /** Dispose a diff editor and its models once its diff is computed: disposing it while
+   * Monaco's worker is still diffing rejects a promise ("no diff result available"). */
+  function disposeDiff(diff, models) {
+    const list = [...models];
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      diff?.dispose();
+      list.forEach((m) => m.dispose());
+    };
+    if (!diff || diff.getLineChanges() !== null) return finish();
+    const sub = diff.onDidUpdateDiff(() => {
+      sub.dispose();
+      finish();
+    });
+    setTimeout(() => {
+      sub.dispose();
+      finish();
+    }, 10000);
+  }
+
   const diffTheme = () => (document.documentElement.dataset.theme === "dark" ? "vs-dark" : "mddoc-light");
   const language = (path) =>
     /\.ya?ml$/.test(path) ? "mddoc-yaml" : /\.css$/.test(path) ? "css" : "mddoc-markdown";
@@ -546,9 +568,8 @@ MdDocEditor.plugin("llm", async (host) => {
       const p = pending[index];
       if (!p) return;
       const original = p.status === "added" ? "" : ((await host.readFile(p.path)) ?? p.base);
-      models.forEach((m) => m.dispose());
-      models.length = 0;
       if (window.monaco) {
+        const previous = models.splice(0);
         models.push(
           monaco.editor.createModel(original, language(p.path)),
           monaco.editor.createModel(p.content, language(p.path)),
@@ -564,6 +585,7 @@ MdDocEditor.plugin("llm", async (host) => {
           theme: diffTheme(),
         });
         diff.setModel({ original: models[0], modified: models[1] });
+        previous.forEach((m) => m.dispose()); // no longer shown
       } else pane.replaceChildren(h("pre", null, p.content));
     }
 
@@ -614,14 +636,7 @@ MdDocEditor.plugin("llm", async (host) => {
       ],
       true,
     );
-    node.addEventListener(
-      "close",
-      () => {
-        diff?.dispose();
-        models.forEach((m) => m.dispose());
-      },
-      { once: true },
-    );
+    node.addEventListener("close", () => disposeDiff(diff, models), { once: true });
     show();
   }
 
@@ -704,14 +719,7 @@ MdDocEditor.plugin("llm", async (host) => {
       });
       diff.setModel({ original: models[0], modified: models[1] });
     } else pane.append(h("pre", null, after));
-    node.addEventListener(
-      "close",
-      () => {
-        diff?.dispose();
-        models.forEach((m) => m.dispose());
-      },
-      { once: true },
-    );
+    node.addEventListener("close", () => disposeDiff(diff, models), { once: true });
   }
 
   function ask(title, placeholder) {
