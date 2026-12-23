@@ -151,7 +151,12 @@ All `_` prefixed files (`_meta.yml`, `_theme.css`, `_merge_fields.yml`) are pipe
 **Author a draft with an agent:** paste the entire [handbook](docs/handbook.md)
 into your agent with your draft and the output you want. It includes the rules for documents,
 forms, Word templates and decks in one file; project config is optional. Save the returned
-Markdown in your project folder, then lint and build it. Agents with skills support can use
+Markdown in your project folder, then lint and build it. Or let md-doc drive the model
+itself: with the `llm` plugin (in the default `uv sync`), `llm: true` and an endpoint
+(OpenAI-compatible, Anthropic, or your Claude Code / Codex login), `md-doc ai draft`, `review`,
+`fix`, `ask` and `agent` read your project, write the document, then lint and build it
+([LLM integration](docs/handbook.md#llm)). A `brief:` key in `_meta.yml` tells people and the
+model what each folder's documents are for. Agents with skills support can use
 the [agent skills pack](.agents/skills/README.md) instead: the same handbook split into task
 recipes (workspaces, authoring, editing, charts and diagrams, forms and templates, slides,
 theming) that load only the part a task needs.

@@ -140,6 +140,20 @@ client: Stormfront Inc
 account_manager: Jane Smith
 ```
 
+**`brief:`** (with the `llm` plugin, in the default install) says what the documents at this
+level are for: audience, tone, house rules, terms to use or avoid. Like any key, the deepest
+one wins, so a client folder that sets it replaces the workspace's brief (repeat the house
+rules that still apply). **Before writing in a folder, read the `brief` that applies there and
+follow it** (`md-doc ai` and the editor's assistant send it with every request). It changes
+nothing in the build.
+
+```yaml
+# workspace/acme/clients/stormfront/_meta.yml
+brief: |
+  Fleet insurance for Stormfront. The reader is their CFO: formal and brief.
+  UK English; never quote premiums.
+```
+
 ### `_merge_fields.yml`
 Documents the `[[fields]]` available for mail merge at this level. Cascades additively — deeper levels add to parent fields.
 

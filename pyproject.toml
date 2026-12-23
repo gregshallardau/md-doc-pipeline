@@ -91,7 +91,14 @@ editor = ["md-doc-web-editor", "httpx>=0.27"]
 # name distributions that only exist in this checkout (tests/test_core_wheel.py).
 mermaid = ["md-doc-mermaid"]
 swatches = ["md-doc-swatches"]
-plugins = [{ include-group = "mermaid" }, { include-group = "swatches" }]
+# LLM-assisted authoring (md-doc ai, <!-- ai: --> generation, the editor's assistant).
+# Off unless `llm: true`; it adds no dependency (stdlib HTTP and subprocess).
+llm = ["md-doc-llm"]
+plugins = [
+    { include-group = "mermaid" },
+    { include-group = "swatches" },
+    { include-group = "llm" },
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov",
@@ -116,28 +123,29 @@ default-groups = ["dev", "editor", "plugins"]
 # Python plugins are workspace members sharing this uv.lock. List each one explicitly:
 # plugins/ also holds non-Python plugins (nvim, vscode, mcp) that have no pyproject.toml.
 [tool.uv.workspace]
-members = ["plugins/mermaid", "plugins/swatches"]
+members = ["plugins/mermaid", "plugins/swatches", "plugins/llm"]
 
 [tool.uv.sources]
 md-doc-web-editor = { path = "md-doc-web-editor", editable = true }
 md-doc-mermaid = { workspace = true }
 md-doc-swatches = { workspace = true }
+md-doc-llm = { workspace = true }
 
 # The plugin boundary (CI runs `lint-imports` with every plugin installed).
 [tool.importlinter]
-root_packages = ["md_doc", "md_doc_mermaid", "md_doc_swatches"]
+root_packages = ["md_doc", "md_doc_mermaid", "md_doc_swatches", "md_doc_llm"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
 name = "Core never imports a plugin"
 type = "forbidden"
 source_modules = ["md_doc"]
-forbidden_modules = ["md_doc_mermaid", "md_doc_swatches"]
+forbidden_modules = ["md_doc_mermaid", "md_doc_swatches", "md_doc_llm"]
 
 [[tool.importlinter.contracts]]
 name = "Plugins import only md_doc.api"
 type = "forbidden"
-source_modules = ["md_doc_mermaid", "md_doc_swatches"]
+source_modules = ["md_doc_mermaid", "md_doc_swatches", "md_doc_llm"]
 forbidden_modules = [
     "md_doc.accessibility",
     "md_doc.builders",
