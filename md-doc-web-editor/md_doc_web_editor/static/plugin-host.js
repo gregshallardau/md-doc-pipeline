@@ -81,7 +81,9 @@
             id: panelId,
             title: title || id,
             element,
-            hiddenByDefault: true,
+            // Not in the default layout: adding a panel there and hiding it would
+            // resize its neighbours. It is added the first time it is shown.
+            inDefault: false,
             size: size || (placement === "bottom" ? { height: 220 } : { width: 320 }),
             placement: placements[placement] || placements.right,
           });

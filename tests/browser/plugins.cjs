@@ -152,6 +152,31 @@ function check(condition, message) {
     await page.locator("#demo-count").waitFor({ state: "visible" });
     check(true, "A plugin panel that was open is restored with the layout");
 
+    // ── Reset layout is not disturbed by a registered plugin panel ────────
+    // A plugin panel kept hidden in the default layout still took a share of the
+    // dock, so the reset arrangement changed whenever any plugin added a panel.
+    await page.getByRole("button", { name: "Change layout", exact: true }).click();
+    await page.getByRole("button", { name: "Reset layout", exact: false }).click();
+    await page.locator(".demo-panel").waitFor({ state: "hidden" });
+    await page.waitForTimeout(300);
+    const editorBox = await page.locator("#editor-pane").boundingBox();
+    const previewBox = await page.locator("#preview-pane").boundingBox();
+    const sidebarBox = await page.locator("#sidebar").boundingBox();
+    check(
+      previewBox.x >= editorBox.x + editorBox.width - 2 &&
+        Math.abs(previewBox.y - editorBox.y) < 2 &&
+        Math.abs(editorBox.width - previewBox.width) < 4 &&
+        Math.abs(sidebarBox.width - 240) < 2,
+      "Reset layout gives the default arrangement with a plugin panel registered: " +
+        JSON.stringify({ editorBox, previewBox, sidebar: sidebarBox.width }),
+    );
+    await page.keyboard.press("F1");
+    await page.locator("#command-query").fill(">Count words");
+    await page.locator("#command-results").getByText("Count words in this document").waitFor();
+    await page.keyboard.press("Enter");
+    await page.locator("#demo-result").waitFor({ state: "visible" });
+    check(true, "The plugin panel opens again after a reset");
+
     check(!errors.length, "No page errors:\n" + errors.join("\n"));
     console.log(
       `${checks} plugin browser checks passed (scripts and styles, token-protected route, panel, command, tokens, layout)`,
