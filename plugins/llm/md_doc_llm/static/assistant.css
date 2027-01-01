@@ -1,0 +1,227 @@
+/* The llm plugin's AI assistant panel (assistant.js). Uses the editor's theme variables. */
+.ai-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+}
+.ai-section h3,
+.ai-chat h3 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ai-section {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.ai-head,
+.ai-presets,
+.ai-compose-row,
+.ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ai-head h3 {
+  margin: 0;
+  flex: 1;
+}
+.ai-model {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-where {
+  font-weight: 600;
+}
+.ai-scope {
+  width: auto;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.ai-presets .text-button {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 2px 9px;
+}
+.ai-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ai-transcript {
+  max-height: 50vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 1.5;
+}
+.ai-note {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  margin: 4px 0;
+}
+.ai-note.error {
+  color: var(--danger);
+}
+.ai-message {
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.ai-message.user {
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.ai-message.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.ai-role {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.ai-body p {
+  margin: 0 0 6px;
+}
+.ai-body pre {
+  overflow: auto;
+  font-size: 11px;
+}
+.ai-step {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ai-step .icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--success);
+}
+.ai-step.error .icon {
+  color: var(--danger);
+}
+.ai-proposals {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--accent-soft);
+}
+.ai-proposals ul {
+  margin: 6px 0 8px;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+.ai-compose textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 54px;
+  font: inherit;
+  font-size: 12px;
+}
+.ai-compose-row {
+  justify-content: flex-end;
+  margin-top: 5px;
+}
+.ai-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ai-review-files {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ai-file-tab {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ai-file-tab.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ai-diff {
+  height: min(60vh, 520px);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.ai-diff.small {
+  height: min(40vh, 320px);
+}
+.ai-status {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 12px;
+  margin: 6px 0;
+}
+.ai-status dt {
+  color: var(--muted);
+}
+.ai-status dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ai-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ai-example {
+  font-size: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.ai-test-result {
+  font-size: 11px;
+  color: var(--muted);
+}
+.brief-text {
+  white-space: pre-wrap;
+  line-height: 1.5;
+  margin: 2px 0;
+  color: var(--text);
+}
+.ai-parts-state.missing {
+  color: var(--danger);
+}
+.ai-parts-list {
+  margin: 4px 0 6px;
+  padding-left: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ai-parts-list li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

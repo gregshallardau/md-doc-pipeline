@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +67,13 @@ def install_extensions(
 
     from .static_assets import EditorStaticFiles
 
+    def snapshot(destination: Path, buffers: Mapping[str, str]) -> Path:
+        """Copy the project (unsaved *buffers* included) into *destination*, its root."""
+        from .snapshots import make_snapshot
+
+        make_snapshot(workspace, Path(destination), dict(buffers))
+        return Path(destination)
+
     def safe_resolve(path: str) -> Path:
         try:
             return resolve(path)
@@ -96,6 +103,7 @@ def install_extensions(
                 prefix=prefix,
                 resolve=safe_resolve,
                 write_lock=write_lock,
+                snapshot=snapshot,
             )
             try:
                 router = extension.routes(ctx)

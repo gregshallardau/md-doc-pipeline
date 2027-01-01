@@ -616,6 +616,7 @@
             window.ChartWizard?.bindEditor(state.editor, () =>
               current() ? chartHost() : null,
             );
+            state.plugins?.emit("editor", state.editor);
             state.editor.addAction({
               id: "md-doc.edit-include",
               label: "Edit included template inline",
@@ -5976,6 +5977,37 @@
         const buffer = current();
         return buffer ? (buffer.model ? buffer.model.getValue() : buffer.content) : null;
       },
+      editor: () => state.editor || null,
+      buffers,
+      async readFile(path) {
+        const open = state.buffers.get(path);
+        if (open) return open.model ? open.model.getValue() : open.content;
+        try {
+          return (await api("/api/file?path=" + encodeURIComponent(path))).content;
+        } catch (error) {
+          if (error.status === 404) return null;
+          throw error;
+        }
+      },
+      openFile: (path) => openFile(path),
+      async replaceSource(path, text) {
+        await openFile(path);
+        if (state.active !== path) throw new Error(`Could not open ${path}`);
+        if (state.editor) state.editor.pushUndoStop();
+        sourceValue(text); // one undoable edit; the buffer stays unsaved
+        if (state.editor) state.editor.pushUndoStop();
+      },
+      async createFile(path, text) {
+        await api("/api/files/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "new", path, content: text }),
+        });
+        await loadTree();
+        await openFile(path);
+      },
+      dialog,
+      refreshPreview: () => schedulePreview(0, true),
+      lintIssues: () => state.lintIssues || [],
     });
   }
   document.readyState === "loading"

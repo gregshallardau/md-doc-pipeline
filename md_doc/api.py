@@ -15,7 +15,8 @@ Groups:
   :func:`find_directives` and the ``JinjaFunction`` / ``DirectiveExpander`` /
   ``DoctorHook`` / ``RenderMode`` types.
 - **Rendering** -- :func:`render_document` (Jinja), :func:`render_html` (the HTML
-  the PDF builder prints).
+  the PDF builder prints), :func:`build_document` (one document's outputs) and
+  :func:`extract_markdown` (Word, PDF, PowerPoint … to Markdown).
 - **Theme and diagram colours** -- :func:`resolve_theme_css`,
   :func:`diagram_theme`, :func:`extract_theme_from_css`, :func:`theme_tokens`,
   :func:`dark_surface`, :func:`series_colours`, :func:`css_color_to_hex`,
@@ -93,6 +94,47 @@ def render_document(
         options=options,
         plugin_state=plugin_state,
     )
+
+
+def build_document(
+    doc_path: Path,
+    repo_root: Path | None = None,
+    *,
+    fmt: str = "all",
+    options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build one document as ``md-doc build --force`` does, next to its source.
+
+    *fmt* is ``"all"`` (the document's ``outputs``) or one of ``pdf``, ``docx``, ``dotx``,
+    ``pptx``. Plugins render in ``build`` mode; *options* are build option values. Returns
+    ``{"errored": bool, "events": [(level, text), ...]}``, level being ``wrote``, ``skip``,
+    ``warn`` or ``error``. Nothing is printed.
+    """
+    from .cli import _build_document
+    from .config import _find_repo_root
+
+    doc = Path(doc_path).resolve()
+    root = Path(repo_root) if repo_root is not None else _find_repo_root(doc.parent)
+    result = _build_document(
+        doc,
+        root=doc.parent,
+        cascade_root=root,
+        output=None,
+        theme=None,
+        fmt=fmt,
+        strict=False,
+        force=True,
+        verbose=False,
+        plugin_options=options,
+    )
+    return {"errored": bool(result["errored"]), "events": list(result["events"])}
+
+
+def extract_markdown(path: Path) -> str:
+    """The Markdown ``md-doc extract`` makes from a ``.docx``, ``.pdf``, ``.pptx``, ``.html`` …"""
+    from .extractors import extract_file
+
+    return extract_file(str(path))
 
 
 def render_html(
@@ -342,9 +384,11 @@ __all__ = [
     "RenderContext",
     "RenderMode",
     "coerce_bool",
+    "build_document",
     "css_color_to_hex",
     "dark_surface",
     "diagram_theme",
+    "extract_markdown",
     "extract_theme_from_css",
     "find_directives",
     "find_repo_root",
