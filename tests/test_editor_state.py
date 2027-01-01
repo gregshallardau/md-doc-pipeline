@@ -349,3 +349,20 @@ def test_cli_migrate_asks_before_deleting(project):
     assert "deleted docs/.editor-history" in result.output
     assert not list(project.rglob(".editor-*"))
     assert "No old editor state files" in _run("editor-state", "migrate", str(project)).output
+
+
+def test_refactor_history_round_trip_and_retention(db, project):
+    db.add_refactor(project, "0123abcd", "about-us (2 documents)", [("a.md", b"old", b"new")])
+    db.add_refactor(project, "4567ef01", "terms (1 document)", [("t/x.md", None, b"frag")])
+    assert [r["id"] for r in db.refactors(project)] == ["4567ef01", "0123abcd"]
+    record = db.refactor("0123abcd")
+    assert record["root"] == str(project.resolve())
+    assert record["files"] == [{"path": "a.md", "before": b"old", "after": content_hash(b"new")}]
+    db.set_refactor_undone("0123abcd")
+    assert db.refactor("0123abcd")["undone_at"]
+    # Retention keeps the blobs a recent refactor needs, and drops old refactors.
+    db.prune(now=db.refactor("4567ef01")["created_at"] + 31 * DAY)
+    assert db.refactor("4567ef01") is None
+    db.add_refactor(project, "89abcdef", "x", [("b.md", b"before", b"after")])
+    db.prune()
+    assert db.refactor("89abcdef")["files"][0]["before"] == b"before"

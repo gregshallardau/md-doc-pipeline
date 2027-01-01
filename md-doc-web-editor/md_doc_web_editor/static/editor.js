@@ -2907,7 +2907,14 @@
         control.prepend(icon("file"));
         control.disabled = !item.path;
         control.onclick = () => openDependency(item.path);
-        includes.append(control);
+        const row = el("div", "include-row");
+        const inline = el("button", "text-button", "Inline");
+        inline.title = "Replace the include with the template's text in this document";
+        inline.disabled = !item.found;
+        inline.onclick = () =>
+          inlineInclude(item.name).catch((e) => toast(e.message, true));
+        row.append(control, inline);
+        includes.append(row);
       }
       if (!(data.includes || []).length)
         includes.append(el("p", "inspector-note", "No included templates."));
@@ -4939,7 +4946,11 @@
     scope: "workspace",
     minDocs: 2,
     minChars: 80,
+    similarity: 90,
+    headingLevels: false,
+    sort: "size",
     result: null,
+    history: [],
     busy: false,
     error: "",
     hiddenOpen: false,
@@ -4951,27 +4962,58 @@
   function sharedScanPath() {
     return shared.scope === "folder" ? sharedFolder() : "";
   }
+  function sharedQuery() {
+    return {
+      path: sharedScanPath(),
+      min_docs: shared.minDocs,
+      min_chars: shared.minChars,
+      similarity: shared.similarity / 100,
+      heading_levels: shared.headingLevels,
+    };
+  }
   function openShared() {
     if (!shared.result && !shared.busy) scanShared();
     else renderShared();
+  }
+  async function loadSharedHistory() {
+    try {
+      shared.history = (await api("/api/refactor/history")).refactors;
+    } catch {
+      shared.history = [];
+    }
   }
   async function scanShared() {
     shared.busy = true;
     shared.error = "";
     renderShared();
     try {
-      const query = new URLSearchParams({
-        path: sharedScanPath(),
-        min_docs: shared.minDocs,
-        min_chars: shared.minChars,
-      });
-      shared.result = await api("/api/refactor/scan?" + query);
+      shared.result = await api(
+        "/api/refactor/scan?" + new URLSearchParams(sharedQuery()),
+      );
+      await loadSharedHistory();
     } catch (error) {
       shared.error = error.message;
     } finally {
       shared.busy = false;
       renderShared();
     }
+  }
+  function sharedKind(group) {
+    const docs = new Set(group.occurrences.map((o) => o.path)).size;
+    const label = {
+      existing: "existing template",
+      frontmatter: "frontmatter key",
+      item: "list items",
+      row: "table rows",
+      sentence: "sentences",
+      block: `${group.copies} copies`,
+    }[group.kind];
+    return { label, docs };
+  }
+  function sharedScore(group) {
+    return group.score >= 1
+      ? "identical"
+      : `${Math.round(group.score * 100)}% similar`;
   }
   function renderShared() {
     const container = $("shared-panel");
@@ -4980,7 +5022,7 @@
       el(
         "p",
         "inspector-note",
-        "Find text that appears word for word in several documents and move it into one shared template.",
+        "Find text repeated across documents, including copies that differ only in a name or an amount, and move it into shared templates.",
       ),
     );
     const scope = el("select", "input");
@@ -5002,6 +5044,7 @@
     for (const [key, label, min, max] of [
       ["minDocs", "Documents at least", 2, 100],
       ["minChars", "Characters at least", 10, 10000],
+      ["similarity", "Similarity at least (%)", 50, 100],
     ]) {
       const wrap = el("label", null, label);
       const input = el("input", "input");
@@ -5017,8 +5060,30 @@
       wrap.append(input);
       row.append(wrap);
     }
+    const levels = el("label", "shared-check");
+    const levelsBox = el("input");
+    levelsBox.type = "checkbox";
+    levelsBox.checked = shared.headingLevels;
+    levelsBox.onchange = () => {
+      shared.headingLevels = levelsBox.checked;
+      scanShared();
+    };
+    levels.append(levelsBox, el("span", null, "Match headings at any level"));
+    row.append(levels);
     advanced.append(row);
     container.append(advanced);
+    const sort = el("select", "input");
+    sort.setAttribute("aria-label", "Sort matches");
+    sort.append(
+      new Option("Largest first", "size"),
+      new Option("Most copies first", "copies"),
+    );
+    sort.value = shared.sort;
+    sort.onchange = () => {
+      shared.sort = sort.value;
+      renderShared();
+    };
+    container.append(el("label", "field-label", "SORT"), sort);
     const rescan = el(
       "button",
       "button wide",
@@ -5032,12 +5097,30 @@
       return;
     }
     if (!shared.result) return;
-    const { groups, scanned } = shared.result;
+    const { scanned } = shared.result;
+    const groups = [...shared.result.groups].sort((a, b) =>
+      shared.sort === "copies"
+        ? b.copies - a.copies || b.chars - a.chars
+        : b.chars * (b.copies - 1) - a.chars * (a.copies - 1),
+    );
     const visible = groups.filter((g) => !g.ignored);
-    const matches = visible.filter((g) => g.existing);
-    const repeated = visible.filter((g) => !g.existing);
     const hidden = groups.filter((g) => g.ignored);
-    const heading = (label) => container.append(el("label", "field-label", label));
+    const sections = [
+      ["MATCHES AN EXISTING TEMPLATE", (g) => g.applicable && g.kind === "existing"],
+      [
+        "REPEATED TEXT",
+        (g) =>
+          g.applicable &&
+          !["existing", "frontmatter"].includes(g.kind) &&
+          g.score >= 1,
+      ],
+      [
+        "SIMILAR TEXT · WITH VALUES",
+        (g) => g.applicable && g.kind !== "frontmatter" && g.score < 1,
+      ],
+      ["FRONTMATTER → _META.YML", (g) => g.applicable && g.kind === "frontmatter"],
+      ["OUTPUT WOULD CHANGE · REVIEW ONLY", (g) => !g.applicable],
+    ];
     if (!visible.length)
       container.append(
         el(
@@ -5048,20 +5131,16 @@
         el(
           "p",
           "inspector-note",
-          "No text repeats across documents or duplicates an existing template. Lower the sensitivity to catch shorter passages. Text that differs by a name or date is not matched until the varying part is a {{ variable }}.",
+          "No text repeats across documents or duplicates an existing template. Lower the sensitivity to catch shorter or less similar passages.",
         ),
       );
-    if (matches.length) {
-      heading(
-        `MATCHES AN EXISTING TEMPLATE · ${matches.length}`,
+    for (const [label, test] of sections) {
+      const list = visible.filter(test);
+      if (!list.length) continue;
+      container.append(
+        el("label", "field-label", `${label} · ${list.length}`),
       );
-      for (const group of matches) container.append(sharedCard(group));
-    }
-    if (repeated.length) {
-      heading(
-        `REPEATED TEXT · ${repeated.length} · ${scanned} DOCUMENTS`,
-      );
-      for (const group of repeated) container.append(sharedCard(group));
+      for (const group of list) container.append(sharedCard(group));
     }
     if (hidden.length) {
       const details = el("details", "shared-hidden");
@@ -5073,19 +5152,41 @@
         const label = el("div");
         label.append(
           el("strong", null, group.name),
-          el(
-            "small",
-            null,
-            group.existing
-              ? `existing template · ${group.copies} copies`
-              : `${group.copies} copies`,
-          ),
+          el("small", null, `${sharedKind(group).label} · ${sharedScore(group)}`),
         );
         const review = el("button", "text-button", "Review");
         review.onclick = () => reviewShared(group);
         const restore = el("button", "text-button", "Restore");
         restore.onclick = () => hideShared(group, false);
         row.append(label, review, restore);
+        details.append(row);
+      }
+      container.append(details);
+    }
+    if (shared.history.length) {
+      const details = el("details", "shared-hidden shared-history");
+      details.append(
+        el("summary", null, `Recent refactors · ${shared.history.length}`),
+      );
+      for (const item of shared.history) {
+        const row = el("div", "shared-hidden-row");
+        const label = el("div");
+        label.append(
+          el("strong", null, item.summary),
+          el(
+            "small",
+            null,
+            `${new Date(item.created_at * 1000).toLocaleString()} · ${item.files} files` +
+              (item.undone_at ? " · undone" : ""),
+          ),
+        );
+        row.append(label);
+        if (!item.undone_at) {
+          const undo = el("button", "text-button", "Undo");
+          undo.onclick = () =>
+            undoRefactor(item.id).catch((e) => toast(e.message, true));
+          row.append(undo);
+        }
         details.append(row);
       }
       container.append(details);
@@ -5112,31 +5213,46 @@
   function sharedCard(group) {
     const card = el("div", "shared-card");
     const head = el("div", "shared-card-head");
+    const { label, docs } = sharedKind(group);
     head.append(
       el("strong", null, group.name),
       el(
         "span",
-        "shared-badge" + (group.existing ? " existing" : ""),
-        group.existing ? "existing template" : `${group.copies} copies`,
+        "shared-badge" +
+          (group.existing ? " existing" : "") +
+          (group.applicable ? "" : " blocked"),
+        group.kind === "block" ? sharedScore(group) : label,
       ),
     );
-    const documents = new Set(group.occurrences.map((o) => o.path)).size;
     card.append(
       head,
       el(
         "p",
         "shared-meta",
-        group.existing
-          ? `Same text as ${group.target} · found in ${documents} document${documents === 1 ? "" : "s"}`
-          : `${documents} documents · ${group.lines} lines`,
+        group.kind === "frontmatter"
+          ? `${docs} documents → ${group.target}` +
+              (group.overrides.length
+                ? ` · ${group.overrides.length} keep their own value`
+                : "")
+          : group.existing
+            ? `Same text as ${group.target} · found in ${docs} document${docs === 1 ? "" : "s"}`
+            : `${label} · ${docs} documents · ${group.lines} lines · ${sharedScore(group)}`,
       ),
       el("pre", "shared-preview", group.preview),
     );
+    if (!group.applicable)
+      card.append(el("p", "shared-reason", "Not applied: " + group.reason));
     const actions = el("div", "shared-card-actions");
     const review = el(
       "button",
       "button primary",
-      group.existing ? "Review and replace…" : "Review and extract…",
+      !group.applicable
+        ? "Review…"
+        : group.kind === "frontmatter"
+          ? "Review and move…"
+          : group.existing
+            ? "Review and replace…"
+            : "Review and extract…",
     );
     review.onclick = () => reviewShared(group);
     const hide = el("button", "button", "Hide");
@@ -5146,17 +5262,95 @@
     card.append(actions);
     return card;
   }
+  function sharedCopy(occurrence, box) {
+    const column = el("div", "shared-copy");
+    const head = el("div", "shared-copy-head");
+    const label = el("label");
+    label.append(
+      box,
+      el("span", null, occurrence.path),
+      el(
+        "small",
+        null,
+        box.disabled
+          ? "unsaved changes — save first"
+          : `lines ${occurrence.line}–${occurrence.endLine}`,
+      ),
+    );
+    const open = el("button", "text-button", "Open");
+    open.type = "button";
+    open.onclick = () => {
+      $("form-dialog").close();
+      openFile(occurrence.path, occurrence.line);
+    };
+    head.append(label, open);
+    const text = el("pre", "shared-text");
+    for (const [piece, changed] of occurrence.segments)
+      text.append(changed ? el("mark", null, piece) : document.createTextNode(piece));
+    column.append(head, text);
+    const values = Object.entries(occurrence.values || {});
+    if (values.length)
+      column.append(
+        el(
+          "p",
+          "shared-values",
+          values.map(([name, value]) => `${name} = ${value}`).join(" · "),
+        ),
+      );
+    return column;
+  }
+  function renderSharedPreview(target, files) {
+    target.replaceChildren();
+    for (const file of files) {
+      target.append(
+        el(
+          "label",
+          null,
+          (file.new ? "New file · " : "Changes · ") + file.path,
+        ),
+      );
+      const pre = el("pre", "shared-text shared-diff");
+      const lines = file.new
+        ? file.text.split("\n").map((line) => "+" + line)
+        : file.diff.split("\n").slice(2);
+      for (const line of lines) {
+        const kind = line.startsWith("+")
+          ? "add"
+          : line.startsWith("-")
+            ? "del"
+            : line.startsWith("@@")
+              ? "hunk"
+              : "";
+        pre.append(el("span", kind ? "diff-" + kind : null, line + "\n"));
+      }
+      target.append(pre);
+    }
+  }
   function reviewShared(group) {
+    const fm = group.kind === "frontmatter";
+    const newTemplate = !group.existing && !fm;
     const body = el("div", "shared-review");
     body.append(
       el(
         "p",
         null,
-        group.existing
-          ? "This text is already a template. Replace each copy with an include of it; the rendered output stays the same."
-          : "This text appears in several documents. Choose where to replace it with an include of one shared template.",
+        fm
+          ? `These documents all set ${group.name}. Move it to ${group.target} so they inherit it; documents with a different value keep their own.`
+          : group.existing
+            ? "This text is already a template. Replace each copy with an include of it; the rendered output stays the same."
+            : group.score < 1
+              ? "These copies differ only in the highlighted words. They become one template with a variable for each difference; each document keeps its own values."
+              : "This text appears in several documents. Choose where to replace it with an include of one shared template.",
       ),
     );
+    if (!group.applicable)
+      body.append(
+        el(
+          "p",
+          "shared-reason",
+          `Not applied: ${group.reason}. Matches like this are shown for review only; edit the copies by hand if they should be the same.`,
+        ),
+      );
     const nameInput = el("input", "input");
     nameInput.value = group.name;
     nameInput.setAttribute("aria-label", "Template name");
@@ -5196,20 +5390,29 @@
     };
     const where = el("p", "shared-where");
     const syncWhere = () => {
+      const name = nameInput.value.trim();
       where.textContent =
-        "Saved as " + place.value + "/" + nameInput.value.trim() + ".md";
+        "Saved as " +
+        group.parts
+          .map((_, n) => `${place.value}/${n ? `${name}-${n + 1}` : name}.md`)
+          .join(" and ");
     };
     nameInput.oninput = syncWhere;
     place.onchange = () => {
       placeTouched = true;
       syncWhere();
     };
-    if (group.existing)
+    if (fm)
+      body.append(
+        el("label", null, "Moves to"),
+        el("p", "shared-where", `${group.target} · ${group.name}: ${group.value}`),
+      );
+    else if (group.existing)
       body.append(
         el("label", null, "Existing template"),
         el("p", "shared-where", group.target),
       );
-    else
+    else if (group.applicable)
       body.append(
         el("label", null, "Template name"),
         nameRow,
@@ -5217,18 +5420,41 @@
         place,
         where,
       );
-    body.append(el("label", null, "Shared text"));
-    body.append(el("pre", "shared-text", group.text));
-    body.append(el("label", null, "Replace in"));
-    const list = el("div", "shared-docs");
+    if (group.parts.length > 1 && newTemplate)
+      body.append(
+        el(
+          "p",
+          "shared-note",
+          "Some copies have an extra paragraph in the middle, so the text is split into two templates around it and that paragraph stays where it is.",
+        ),
+      );
+    if (group.variables.length)
+      body.append(
+        el("label", null, "Values"),
+        el(
+          "p",
+          "shared-note",
+          group.variables
+            .map((v) =>
+              v.config
+                ? `{{ ${v.name} }} reads each document's ${v.name} setting`
+                : `{{ ${v.name} }} is passed where the template is included`,
+            )
+            .join(". ") + ".",
+        ),
+      );
+    body.append(el("label", null, fm ? "Documents" : "Copies side by side"));
+    const grid = el("div", "shared-copies");
     const boxes = [];
     const update = () => {
       const count = boxes.filter((box) => box.checked).length;
-      const button = $("dialog-actions").lastElementChild;
-      button.disabled = count < (group.existing ? 1 : 2);
-      button.textContent = `${group.existing ? "Replace in" : "Extract from"} ${count} document${count === 1 ? "" : "s"}`;
+      const button = group.applicable ? $("dialog-actions").lastElementChild : null;
+      if (button) {
+        button.disabled = count < (newTemplate ? 2 : 1);
+        button.textContent = `${fm ? "Move from" : group.existing ? "Replace in" : "Extract from"} ${count} document${count === 1 ? "" : "s"}`;
+      }
       const picked = boxes.filter((box) => box.checked).map((box) => box.dataset.path);
-      if (picked.length && !group.existing) {
+      if (picked.length && newTemplate) {
         syncPlace(picked);
         syncWhere();
       }
@@ -5236,81 +5462,97 @@
     for (const occurrence of group.occurrences) {
       const buffer = state.buffers.get(occurrence.path);
       const unsaved = buffer && dirty(buffer);
-      const row = el("div", "shared-doc");
-      const label = el("label");
       const box = el("input");
       box.type = "checkbox";
-      box.checked = !unsaved;
-      box.disabled = Boolean(unsaved);
+      box.checked = !unsaved && group.applicable;
+      box.disabled = Boolean(unsaved) || !group.applicable;
       box.dataset.path = occurrence.path;
       box.onchange = update;
       boxes.push(box);
-      label.append(
-        box,
-        el("span", null, occurrence.path),
+      grid.append(sharedCopy(occurrence, box));
+    }
+    body.append(grid);
+    if (group.overrides?.length)
+      body.append(
         el(
-          "small",
-          null,
-          unsaved
-            ? "unsaved changes — save first"
-            : `lines ${occurrence.line}–${occurrence.endLine}`,
+          "p",
+          "shared-note",
+          "Keep their own value: " + group.overrides.join(", "),
         ),
       );
-      const open = el("button", "text-button", "Open");
-      open.type = "button";
-      open.onclick = () => {
-        $("form-dialog").close();
-        openFile(occurrence.path, occurrence.line);
+    const previewArea = el("div", "shared-review");
+    const chosen = () =>
+      group.occurrences.filter((o) =>
+        boxes.some((box) => box.checked && box.dataset.path === o.path),
+      );
+    const request = () => {
+      const picked = chosen();
+      const blocked = picked.find((o) => {
+        const buffer = state.buffers.get(o.path);
+        return buffer && dirty(buffer);
+      });
+      if (blocked) throw new Error("Save or discard changes in " + blocked.path);
+      return JSON.stringify({
+        ...sharedQuery(),
+        key: group.key,
+        name: newTemplate ? nameInput.value : "",
+        folder: newTemplate ? place.value : undefined,
+        documents: picked.map((o) => o.path),
+        revisions: Object.fromEntries(picked.map((o) => [o.path, o.revision])),
+      });
+    };
+    if (group.applicable) {
+      const previewButton = el("button", "button", "Preview changes");
+      previewButton.type = "button";
+      previewButton.onclick = async () => {
+        previewButton.disabled = true;
+        try {
+          const data = await api("/api/refactor/preview", {
+            method: "POST",
+            body: request(),
+          });
+          renderSharedPreview(previewArea, data.files);
+        } catch (error) {
+          toast(error.message, true);
+        } finally {
+          previewButton.disabled = false;
+        }
       };
-      row.append(label, open);
-      list.append(row);
+      body.append(previewButton, previewArea);
+      body.append(
+        el(
+          "p",
+          "shared-note",
+          fm
+            ? "Every document under the folder is checked before and after; nothing is written if any output or setting would change. Undo it from Recent refactors."
+            : 'Each copy becomes {% include "name.md" %}. Every document is rendered before and after, and nothing is written if any output would change. Undo it from Recent refactors; earlier versions also stay in the file history.',
+        ),
+      );
     }
-    body.append(list);
-    body.append(
-      el(
-        "p",
-        "shared-note",
-        'Each copy becomes {% include "name.md" %}. Every document is rendered before and after, and nothing is written if any output would change. Earlier versions stay in the editor’s file history.',
-      ),
-    );
-    dialog(
-      group.existing ? "Replace with existing template" : "Extract shared text",
-      body,
-      [
-        { label: "Cancel", run: (node) => node.close() },
-        {
-          label: "Extract",
-          primary: true,
-          run: async (node) => {
-            const chosen = group.occurrences.filter((o) =>
-              boxes.some((box) => box.checked && box.dataset.path === o.path),
-            );
-            const blocked = chosen.find((o) => {
-              const buffer = state.buffers.get(o.path);
-              return buffer && dirty(buffer);
-            });
-            if (blocked)
-              throw new Error("Save or discard changes in " + blocked.path);
-            const result = await api("/api/refactor/apply", {
-              method: "POST",
-              body: JSON.stringify({
-                path: sharedScanPath(),
-                min_docs: shared.minDocs,
-                min_chars: shared.minChars,
-                key: group.key,
-                name: group.existing ? "" : nameInput.value,
-                folder: group.existing ? undefined : place.value,
-                documents: chosen.map((o) => o.path),
-                revisions: Object.fromEntries(
-                  chosen.map((o) => [o.path, o.revision]),
-                ),
-              }),
-            });
-            node.close();
-            await finishShared(result);
-          },
+    const actions = [{ label: group.applicable ? "Cancel" : "Close", run: (node) => node.close() }];
+    if (group.applicable)
+      actions.push({
+        label: "Extract",
+        primary: true,
+        run: async (node) => {
+          const result = await api("/api/refactor/apply", {
+            method: "POST",
+            body: request(),
+          });
+          node.close();
+          await finishShared(result);
         },
-      ],
+      });
+    dialog(
+      fm
+        ? "Move frontmatter to _meta.yml"
+        : group.existing
+          ? "Replace with existing template"
+          : group.applicable
+            ? "Extract shared text"
+            : "Review repeated text",
+      body,
+      actions,
       true,
     );
     update();
@@ -5333,21 +5575,85 @@
       schedulePreview(0);
     }
   }
-  async function finishShared(result) {
-    for (const change of result.changed) {
-      const buffer = state.buffers.get(change.path);
+  async function reloadChanged(paths) {
+    for (const path of paths) {
+      const buffer = state.buffers.get(path);
       if (buffer) await reloadBuffer(buffer);
     }
     persist();
     await loadTree();
+  }
+  function undoAction(id) {
+    return id
+      ? {
+          label: "Undo",
+          run: () => undoRefactor(id).catch((e) => toast(e.message, true)),
+        }
+      : null;
+  }
+  async function finishShared(result) {
+    await reloadChanged(result.changed.map((change) => change.path));
     toast(
-      result.existing
-        ? `Linked ${result.changed.length} document${result.changed.length === 1 ? "" : "s"} to ${result.template}`
-        : `Moved the text into ${result.template} and linked ${result.changed.length} documents`,
+      result.kind === "frontmatter"
+        ? `Moved the key into ${result.template} for ${result.changed.length} documents`
+        : result.existing
+          ? `Linked ${result.changed.length} document${result.changed.length === 1 ? "" : "s"} to ${result.template}`
+          : `Moved the text into ${result.template} and linked ${result.changed.length} documents`,
       false,
-      { label: "Open template", run: () => openFile(result.template) },
+      undoAction(result.undo) || {
+        label: "Open template",
+        run: () => openFile(result.template),
+      },
     );
     scanShared();
+  }
+  async function undoRefactor(id, force = false) {
+    const dirtyPaths = [...state.buffers.values()].filter(dirty).map((b) => b.path);
+    let result;
+    try {
+      result = await api("/api/refactor/undo", {
+        method: "POST",
+        body: JSON.stringify({ path: sharedScanPath(), id, force }),
+      });
+    } catch (error) {
+      if (error.status === 409 && error.detail?.paths && !force) {
+        const choice = await confirmDialog(
+          "Files changed since the refactor",
+          `${error.detail.paths.join(", ")} changed after the refactor. Undo anyway and lose those changes? They stay in the file history.`,
+          [
+            { label: "Cancel", value: null },
+            { label: "Undo anyway", value: "force", danger: true },
+          ],
+        );
+        if (choice === "force") return undoRefactor(id, true);
+        return;
+      }
+      throw error;
+    }
+    const restored = result.restored.map((item) => item.path);
+    await reloadChanged(restored.filter((path) => !dirtyPaths.includes(path)));
+    toast(`Undone: ${restored.length} file${restored.length === 1 ? "" : "s"} restored`);
+    if (shared.result) scanShared();
+  }
+  async function inlineInclude(name) {
+    const buffer = current();
+    if (!buffer) return;
+    if (dirty(buffer)) throw new Error("Save or discard your changes first");
+    const choice = await confirmDialog(
+      "Inline the template",
+      `Replace {% include "${name}" %} in ${buffer.path} with the template's text, so this document can differ from the shared copy? The output stays the same and you can undo it.`,
+      [
+        { label: "Cancel", value: null },
+        { label: "Inline", value: "inline", primary: true },
+      ],
+    );
+    if (choice !== "inline") return;
+    const result = await api("/api/refactor/inline", {
+      method: "POST",
+      body: JSON.stringify({ path: buffer.path, name, revision: buffer.revision }),
+    });
+    await reloadChanged([buffer.path]);
+    toast(`Inlined ${name}`, false, undoAction(result.undo));
   }
   async function loadGit() {
     const data = await api("/api/git/status");

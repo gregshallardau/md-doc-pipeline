@@ -180,7 +180,10 @@ the component, the key and its line; see [Component options](../../md-doc-charts
 [Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega)); accessibility: images without alt text, skipped heading
 levels, empty or vague link text, tables without a header row, a missing `lang` and low-contrast
 theme colours (warning, or error with `accessibility: strict`; see
-[Lint checks](../../md-doc-authoring/references/accessibility.md#accessibility-lint)).
+[Lint checks](../../md-doc-authoring/references/accessibility.md#accessibility-lint)); a paragraph, list or quote of 80 characters or more that
+repeats, or is at least 90% similar to, a paragraph of a template the document can include (a
+`templates/` folder on its include path) is named with its line and the template (warning:
+include the template instead, or see [refactor](#commands-refactor)).
 Exits non-zero on errors; warnings do not affect the exit code.
 
 | Option | Description |
@@ -273,28 +276,105 @@ source name and a `.md` extension. `--force` overwrites without prompting. See t
 md-doc refactor [DIRECTORY] [options]
 ```
 
-Finds sections that appear word for word in several documents under `DIRECTORY` (a company
-profile, an "about us" blurb, legal wording) and moves them into a shared template. Text is
-compared block by block (paragraph, list, table, fenced code) after collapsing whitespace, and the
-longest shared run of blocks is claimed first. Files starting with `_` and `templates/` folders are
-skipped as sources, but their fragments are compared with the documents: text that duplicates an
-existing template (even in a single document) is reported as matching it, and `--apply` replaces
-it with an include of that template without creating a new file. Without `--apply` it only reports.
+Finds text repeated across the documents under `DIRECTORY` (a company profile, an "about us"
+blurb, legal wording) and moves it into shared templates. Without `--apply` it only reports.
 
-With `--apply`, each section is saved as a fragment in a `templates/` folder next to the
-documents' closest shared parent folder (named after its first heading) and every copy is replaced
-by `{% include "name.md" %}`. Every affected document is rendered before and after; if any output
-differs, all files are restored. Only identical text matches, so make the varying part a
-`{{ variable }}` first. See [`{% include %}`](../../md-doc-authoring/references/authoring.md#authoring--include----template-fragments).
+**What counts as a match.** Documents are compared as normalised Markdown, so copies that are
+written differently but render the same still match: `-`, `*` and `+` bullets, list numbers,
+`**` and `__`, curly and straight quotes, and soft line wraps inside a paragraph. A match can be:
+
+- a run of whole blocks (paragraphs, headings, lists, tables, fenced code), the longest shared run
+  first;
+- a run that is shared apart from one paragraph inserted in some copies. It is applied as two
+  fragments, the parts before and after the inserted paragraph, which stays where it is;
+- part of a block: consecutive list items, table rows (under any header), or sentences at the
+  start or end of a paragraph (a copy with one extra sentence still shares the rest);
+- a near-duplicate: copies that differ in a few words, such as a client name or an amount. Each
+  match has a score (1 is identical once normalised).
+
+Files starting with `_` and `templates/` folders are skipped as sources, but their fragments are
+compared with the documents: text that duplicates an existing template (even in a single document)
+is reported as matching it, and `--apply` replaces it with an include of that template without
+creating a new file.
+
+With `--apply`, each match is saved as a fragment in a `templates/` folder in the documents'
+closest shared parent folder (named after its first heading) and every copy is replaced by
+`{% include "name.md" %}`. Sentence fragments have no trailing newline and are included inline.
+A near-duplicate becomes one fragment with a `{{ variable }}` for each span where the copies
+differ. When every copy's value is exactly what an existing config key holds for that document
+(say `client_name` from each client's `_meta.yml`), the fragment reads that key. Otherwise the
+value is passed where the include is used:
+
+```markdown
+{% with days = "30" %}{% include "payment.md" %}{% endwith %}
+```
+
+Copies only count as near-duplicates when they differ in a few short spans (a name, a date, an
+amount), never a whole sentence or a list marker.
+
+**Scope.** `DIRECTORY` is compared with every document in the project (or `--within`), so text
+it shares with a sibling folder is found too; a match is reported when at least one copy is under
+`DIRECTORY`, and its template goes to the `templates/` folder of the closest folder all the copies
+share.
+
+**Reviewing and applying.** Matches are listed largest first (characters times copies), each with
+an id in brackets, its score, where each copy is (file and lines), the values each copy passes,
+and why it cannot be applied if it cannot. `--preview` adds the template that would be written and
+a diff of every file that would change, and for near-duplicates how each copy differs from the
+first. `--match ID` limits the report, the preview and `--apply` to chosen matches, and `--name
+ID=NAME` names the template (the suggestion comes from its first heading).
+
+**Undo and inline.** `--apply` records the change in your per-user state database (the same one
+the editor uses, never the workspace) and prints `md-doc refactor --undo <id>`. Undo puts every
+file back and deletes the templates it created; it refuses if any of those files changed since,
+unless you add `--force`. `--inline FILE` replaces an include in one document with the template's
+text, so that document can diverge on purpose; values passed with `{% with %}` are written in,
+variables read from config stay `{{ variables }}`, and the output must not change. It can be
+undone the same way. Recorded refactors are kept for 30 days.
+
+`md-doc lint` points at copies the scan would find one by one: a paragraph that repeats or is at
+least 90% similar to a paragraph of a template the document can already include is reported as a
+warning, for example `line 12: this paragraph is 93% similar to templates/about.md`.
+
+**Frontmatter.** A frontmatter key with the same value in every document under a folder is
+suggested for that folder's `_meta.yml` (the highest folder where it holds). When at least 75% of
+the documents agree and the others set their own value, it moves *with overrides*: those documents
+keep their key, which still wins over `_meta.yml`. A key that any document lacks is never
+suggested, and `export_path`, `export_filename` and `export_format` stay in frontmatter because
+`md-doc export` reads them there. Applying it also checks that the resolved config of every
+document under the folder is unchanged.
+Every affected document is rendered to HTML before and after; if any output differs, all files
+are restored. A match whose copies would render differently (curly against straight quotes,
+different heading levels or list numbering) is reported with the reason but never applied.
+See [`{% include %}`](../../md-doc-authoring/references/authoring.md#authoring--include----template-fragments).
 The web editor has the same tool in its **Shared content** panel. There you can also pick a higher `templates/` folder for the template, and hide matches you don't want to be shown again.
+
+```
+md-doc refactor workspace/acme/                       # report
+md-doc refactor workspace/acme/ --preview --match 1a2b3c4d
+md-doc refactor workspace/acme/ --apply --match 1a2b3c4d --name 1a2b3c4d=about-us
+md-doc refactor --undo last
+md-doc refactor --inline workspace/acme/proposal.md --fragment about-us.md
+```
 
 | Option | Description |
 |--------|-------------|
 | `-w, --workspace NAME` | Scan a named remote workspace. Overrides `DIRECTORY`. |
+| `--within DIRECTORY` | Compare with every document under this folder. Default: the project root (with `-w`, the workspace). |
 | `--min-docs N` | Only report text found in at least `N` documents. Default: 2. |
 | `--min-chars N` | Ignore shared text shorter than `N` characters. Default: 80. |
+| `--similarity S` | Lowest score (0.5 to 1) for near-duplicates. Default: 0.9; `1` matches identical text only. |
+| `--heading-levels` | Match headings of any level. Such matches are reported but never applied, since the output differs. |
+| `--no-frontmatter` | Don't suggest frontmatter keys for a folder's `_meta.yml`. |
 | `--templates-dir DIRECTORY` | Write fragments here instead of a `templates/` folder beside the documents. |
-| `--apply` | Write the fragments and replace the repeated text. |
+| `--match ID` | Only this match (the id in brackets); repeat for several. |
+| `--name ID=NAME` | Name the new template of match `ID` (a second part gets `NAME-2`). |
+| `--preview` | Show each template that would be written and a diff of every file that would change. |
+| `--apply` | Write the templates and replace the repeated text. |
+| `--undo ID` | Undo an applied refactor: the id `--apply` printed, or `last`. |
+| `--force` | With `--undo`, also restore files that changed since the refactor. |
+| `--inline FILE` | Replace an include in `FILE` with the template's text (the reverse refactor). |
+| `--fragment NAME` | With `--inline`, the template to inline when `FILE` includes several. |
 
 <a id="commands-sync"></a>
 
