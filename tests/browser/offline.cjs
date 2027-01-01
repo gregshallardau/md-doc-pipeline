@@ -2,3 +2,4 @@
 require("./studio.cjs");
 require("./remote.cjs");
 require("./explorer.cjs");
+require("./shared.cjs");
