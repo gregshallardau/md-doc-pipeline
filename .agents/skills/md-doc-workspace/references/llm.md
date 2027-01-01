@@ -9,7 +9,7 @@ documents, answer questions about them, and fill parts of a document at build ti
 **off by default**: nothing is sent anywhere until `llm: true` is set, and builds without it
 behave exactly as before.
 
-It is part of the default install (`uv sync`); `uv sync --group llm` adds it to a custom one.
+It is installed on request: `uv sync --group llm` (a plain `uv sync` leaves it out).
 It needs no extra dependency. Without the plugin, `md-doc ai` does not exist, an
 `<!-- ai: … -->` directive is an ordinary HTML comment, `{{ ai("…") }}` is an undefined
 variable, and the `llm*` and `brief` keys are unvalidated values like any other unknown key.

@@ -220,7 +220,7 @@ example: `tests/demo_plugin`.
 
 ## AI assistant
 
-The `llm` plugin (installed by `uv sync`) adds the optional
+The `llm` plugin (installed on request with `uv sync --group llm`) adds the optional
 [LLM integration](../docs/handbook.md#llm) to the studio through the extension API above. It is
 off until `llm: true` and an endpoint are set in your own `~/.config/md-doc/llm.yml`
 (OpenAI-compatible API, Anthropic API, or your Claude Code / Codex login); the studio only

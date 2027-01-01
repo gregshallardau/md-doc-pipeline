@@ -20,7 +20,8 @@ Python plugins are workspace members of the repository, installed from a checkou
 They are not published, so a plugin is never an *extra* of the core package.
 
 ```bash
-uv sync                                    # core, the editor and every first-party plugin
+uv sync                                    # core, the editor and the default plugins
+uv sync --group llm                        # also the opt-in llm plugin
 uv sync --group mermaid                    # add one plugin to a custom install
 uv sync --no-default-groups --group dev    # core only (no plugins, no editor)
 ```
@@ -33,7 +34,7 @@ included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
 | `mermaid` | `mermaid` | `uv sync` or `uv sync --group mermaid` | [Mermaid diagrams](../../md-doc-charts-diagrams/references/mermaid.md#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need `uv sync --extra mermaid` (cairosvg). |
 | `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega). Still part of the core package. |
 | `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
-| `llm` | — | `uv sync` or `uv sync --group llm` | [LLM integration](llm.md#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. |
+| `llm` | — | `uv sync --group llm` (opt-in) | [LLM integration](llm.md#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. Not in the default `uv sync`. |
 
 **The released wheel is core only.** The wheel attached to a GitHub release names no plugin
 distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
@@ -122,7 +123,7 @@ plugin = Plugin(
 ```
 
 Then list it in the root `pyproject.toml` (`[tool.uv.workspace] members`, a dependency group
-named after it, added to the `plugins` group, and a `[tool.uv.sources]` entry), add it to the
+named after it, added to the `plugins` group unless it should be opt-in, and a `[tool.uv.sources]` entry), add it to the
 import-linter contracts and the CI plugin matrix, and run `uv sync`. Discovery is lazy: the
 module that defines `plugin` is imported the first time md-doc looks up a fence, config key or
 lint rule, so keep it light.

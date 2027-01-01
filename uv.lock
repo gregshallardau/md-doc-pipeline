@@ -1504,7 +1504,6 @@ parity = [
     { name = "pypdfium2" },
 ]
 plugins = [
-    { name = "md-doc-llm" },
     { name = "md-doc-mermaid" },
     { name = "md-doc-swatches" },
 ]
@@ -1564,7 +1563,6 @@ parity = [
     { name = "pypdfium2", specifier = ">=4.30" },
 ]
 plugins = [
-    { name = "md-doc-llm", editable = "plugins/llm" },
     { name = "md-doc-mermaid", editable = "plugins/mermaid" },
     { name = "md-doc-swatches", editable = "plugins/swatches" },
 ]

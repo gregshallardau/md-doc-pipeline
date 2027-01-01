@@ -229,7 +229,7 @@ md-doc ai cache list [PATH]
 md-doc ai cache clear [PATH] [--yes]
 ```
 
-The [LLM integration](llm.md#llm) commands, added by the `llm` plugin (`uv sync` installs it). All
+The [LLM integration](llm.md#llm) commands, added by the `llm` plugin (install it with `uv sync --group llm`). All
 but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
 [brief](llm.md#llm-brief) that applies at `PATH`.
 

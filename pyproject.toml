@@ -92,12 +92,12 @@ editor = ["md-doc-web-editor", "httpx>=0.27"]
 mermaid = ["md-doc-mermaid"]
 swatches = ["md-doc-swatches"]
 # LLM-assisted authoring (md-doc ai, <!-- ai: --> generation, the editor's assistant).
-# Off unless `llm: true`; it adds no dependency (stdlib HTTP and subprocess).
+# Off unless `llm: true`; it adds no dependency (stdlib HTTP and subprocess). Installed on
+# request only (`uv sync --group llm`): it is not in the default `plugins` group.
 llm = ["md-doc-llm"]
 plugins = [
     { include-group = "mermaid" },
     { include-group = "swatches" },
-    { include-group = "llm" },
 ]
 dev = [
     "pytest>=8.0",
@@ -116,7 +116,8 @@ dev = [
 ]
 
 # A plain `uv sync` keeps the browser editor and the first-party plugins installed
-# (they are otherwise removed), so Mermaid diagrams keep rendering by default. `uv sync --no-default-groups --group dev` is core only.
+# (they are otherwise removed), so Mermaid diagrams keep rendering by default. The llm
+# plugin is opt-in: `uv sync --group llm` (contributors need it for lint-imports). `uv sync --no-default-groups --group dev` is core only.
 [tool.uv]
 default-groups = ["dev", "editor", "plugins"]
 
@@ -131,7 +132,8 @@ md-doc-mermaid = { workspace = true }
 md-doc-swatches = { workspace = true }
 md-doc-llm = { workspace = true }
 
-# The plugin boundary (CI runs `lint-imports` with every plugin installed).
+# The plugin boundary (CI runs `lint-imports` with every plugin installed, llm included:
+# locally, `uv sync --group llm` first).
 [tool.importlinter]
 root_packages = ["md_doc", "md_doc_mermaid", "md_doc_swatches", "md_doc_llm"]
 include_external_packages = false

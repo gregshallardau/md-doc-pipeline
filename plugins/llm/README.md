@@ -23,7 +23,7 @@ anywhere before that, and a build without it behaves exactly as md-doc without t
   **Generate**. Every change comes back as a diff you accept into an unsaved buffer.
 {% endraw %}
 
-Install: `uv sync` (it is in the default set) or `uv sync --group llm`. Check it with
+Install on request: `uv sync --group llm` (a plain `uv sync` leaves it out). Check it with
 `md-doc doctor` and `md-doc ai ping`.
 
 The full guide (setup, settings, security rules, commands, generation and the cache) is

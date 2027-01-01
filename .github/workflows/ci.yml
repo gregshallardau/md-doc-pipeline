@@ -31,9 +31,10 @@ jobs:
             libgdk-pixbuf2.0-0 libcairo2 libffi-dev shared-mime-info
 
       # The charts extra lets the chart tests and the golden Vega-Lite fixture run. The
-      # default groups add the editor and every first-party plugin (plugins/*).
+      # default groups add the editor and the default plugins; llm is opt-in, so it is
+      # named here to lint and type-check the boundary with every first-party plugin.
       - name: Install dependencies
-        run: uv sync --group dev --group editor --group plugins --extra charts
+        run: uv sync --group dev --group editor --group plugins --group llm --extra charts
 
       - name: Lint — ruff
         run: uv run --group editor ruff check .
@@ -183,7 +184,7 @@ jobs:
           npx playwright install --with-deps chromium
       - uses: astral-sh/setup-uv@v7
       - name: Install local editor for offline browser checks
-        run: uv sync --group editor
+        run: uv sync --group editor --group llm
       - name: Offline editor with bundled Monaco and blocked external requests
         run: node tests/browser/offline.cjs
       - name: Editor extensions from plugins (panel, route, command, tokens)

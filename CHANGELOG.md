@@ -7,8 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- **LLM integration, as the `llm` plugin** (#143, part 2 of #141; installed by `uv sync`, off
-  until `llm: true`). `llm: true` plus a connection in `~/.config/md-doc/llm.yml`
+- **LLM integration, as the `llm` plugin** (#143, part 2 of #141; installed on request with
+  `uv sync --group llm`, off until `llm: true`). `llm: true` plus a connection in `~/.config/md-doc/llm.yml`
   (OpenAI-compatible API, Anthropic API, or the `claude` / `codex` CLI login) enables
   `md-doc ai ping|draft|review|fix|ask|agent|cache`. The agent reads the project, writes files
   (diff and confirmation per write, writes confined to the target folder), then lints and
