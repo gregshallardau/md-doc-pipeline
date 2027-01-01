@@ -870,6 +870,17 @@ def main(log_level: str | None, debug: bool, quiet: bool) -> None:
     name = "debug" if debug else "error" if quiet else (log_level or "warning")
     level = getattr(logging, name.upper())
     pkg_logger = logging.getLogger("md_doc")
+    # Put the logger back when the command finishes, so in-process callers
+    # (CliRunner, the web editor) don't inherit a handler bound to this run's
+    # stderr or a logger that no longer propagates to theirs.
+    saved = pkg_logger.level, list(pkg_logger.handlers), pkg_logger.propagate
+
+    def _restore_logger() -> None:
+        pkg_logger.setLevel(saved[0])
+        pkg_logger.handlers[:] = saved[1]
+        pkg_logger.propagate = saved[2]
+
+    click.get_current_context().call_on_close(_restore_logger)
     pkg_logger.setLevel(level)
     if not any(getattr(h, "_md_doc", False) for h in pkg_logger.handlers):
         handler = logging.StreamHandler()
