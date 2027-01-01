@@ -12,6 +12,12 @@ ABOUT = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _state(tmp_path, monkeypatch):
+    """Keep history and refactor records out of the real per-user database."""
+    monkeypatch.setenv("MD_DOC_DATA_DIR", str(tmp_path / "state"))
+
+
 @pytest.fixture()
 def workspace(tmp_path):
     (tmp_path / ".git").mkdir()
@@ -59,7 +65,10 @@ def test_scan_reports_groups(client):
 
 
 def test_scan_folder_scope_and_validation(client):
-    assert scan(client, path="clients/a")["groups"] == []
+    # A folder is compared with the whole workspace: its copy and its siblings' are found.
+    [g] = scan(client, path="clients/a")["groups"]
+    assert g["copies"] == 3 and g["target"] == "clients/templates/about-blueshift.md"
+    assert client.get("/api/refactor/scan", params={"similarity": 0.2}).status_code == 400
     assert client.get("/api/refactor/scan", params={"min_docs": 1}).status_code == 400
     assert (
         client.get("/api/refactor/scan", params={"path": "clients/a/proposal.md"}).status_code
@@ -193,4 +202,115 @@ def test_ignore_and_restore_persist_across_scans(client, workspace):
     assert (
         client.post("/api/refactor/ignore", json={"key": "../x", "ignored": True}).status_code
         == 400
+    )
+
+
+CLAUSE = (
+    "Blueshift and {name} each agree to keep the other party's confidential information "
+    "secret and to use it only for this engagement, as set out in clause {n}."
+)
+
+
+def _near_duplicates(workspace):
+    for proposal in workspace.glob("clients/*/proposal.md"):
+        proposal.write_text("---\nauthor: Blueshift\n---\n\n" + proposal.read_text())
+    for c, name, n in (("a", "Acme Corp", 4), ("b", "Globex", 7)):
+        (workspace / f"clients/{c}/terms.md").write_text(
+            "---\nauthor: Blueshift\n---\n\n# Terms\n\n" + CLAUSE.format(name=name, n=n) + "\n",
+            encoding="utf-8",
+        )
+        (workspace / f"clients/{c}/_meta.yml").write_text(f"client: {name}\n", encoding="utf-8")
+
+
+def test_scan_reports_scores_variables_and_differences(client, workspace):
+    _near_duplicates(workspace)
+    groups = scan(client)["groups"]
+    g = next(g for g in groups if "confidential" in g["text"])
+    assert g["kind"] == "block" and 0.9 <= g["score"] < 1 and g["applicable"]
+    assert {v["name"]: v["config"] for v in g["variables"]} == {"client": True, "amount": False}
+    a, b = g["occurrences"]
+    assert a["values"] == {"client": "Acme Corp", "amount": "4"}
+    assert [p for p, changed in b["segments"] if changed] == ["Globex", "7"]
+    fm = next(g for g in groups if g["kind"] == "frontmatter")
+    assert fm["name"] == "author" and fm["target"] == "_meta.yml"
+
+
+def test_preview_apply_history_and_undo(client, workspace):
+    _near_duplicates(workspace)
+    g = next(g for g in scan(client)["groups"] if "confidential" in g["text"])
+    body = payload(g, name="nda")
+    preview = client.post("/api/refactor/preview", json=body).json()["files"]
+    assert {f["path"] for f in preview} == {
+        "clients/templates/nda.md",
+        "clients/a/terms.md",
+        "clients/b/terms.md",
+    }
+    fragment = next(f for f in preview if f["new"])
+    assert "{{ client }} each agree" in fragment["text"]
+    assert not (workspace / "clients/templates").exists()
+    done = client.post("/api/refactor/apply", json=body).json()
+    assert done["undo"]
+    text = (workspace / "clients/b/terms.md").read_text()
+    assert '{% with amount = "7" %}{% include "nda.md" %}{% endwith %}' in text
+    history = client.get("/api/refactor/history").json()["refactors"]
+    assert history[0]["id"] == done["undo"] and not history[0]["undone_at"]
+    r = client.post("/api/refactor/undo", json={"id": done["undo"]})
+    assert r.status_code == 200, r.text
+    assert "Acme Corp each agree" in (workspace / "clients/a/terms.md").read_text()
+    assert not (workspace / "clients/templates/nda.md").exists()
+    assert client.post("/api/refactor/undo", json={"id": done["undo"]}).status_code == 409
+    assert client.post("/api/refactor/undo", json={"id": "nothere1"}).status_code == 404
+
+
+def test_undo_refuses_changed_files_unless_forced(client, workspace):
+    [g] = scan(client)["groups"]
+    done = client.post("/api/refactor/apply", json=payload(g)).json()
+    target = workspace / "clients/a/proposal.md"
+    target.write_text(target.read_text() + "\nLater edit.\n")
+    r = client.post("/api/refactor/undo", json={"id": done["undo"]})
+    assert r.status_code == 409 and r.json()["detail"]["paths"] == ["clients/a/proposal.md"]
+    assert (
+        client.post("/api/refactor/undo", json={"id": done["undo"], "force": True}).status_code
+        == 200
+    )
+
+
+def test_frontmatter_match_moves_to_meta(client, workspace):
+    _near_duplicates(workspace)
+    fm = next(g for g in scan(client)["groups"] if g["kind"] == "frontmatter")
+    r = client.post("/api/refactor/apply", json=payload(fm, name=""))
+    assert r.status_code == 200, r.text
+    assert (workspace / "_meta.yml").read_text() == "author: Blueshift\n"
+    assert "author" not in (workspace / "clients/a/terms.md").read_text()
+
+
+def test_matches_that_would_change_the_output_are_refused(client, workspace):
+    for c in "ab":
+        quote = "\u201cfair use\u201d" if c == "a" else '"fair use"'
+        (workspace / f"clients/{c}/q.md").write_text(
+            f"# Q\n\nEvery quotation in our reports follows the {quote} rules and names its "
+            "source, its author and the year it was published.\n",
+            encoding="utf-8",
+        )
+    g = next(g for g in scan(client)["groups"] if "quotation" in g["text"])
+    assert not g["applicable"] and "would change" in g["reason"]
+    assert client.post("/api/refactor/apply", json=payload(g)).status_code == 422
+
+
+def test_inline_replaces_one_include(client, workspace):
+    [g] = scan(client)["groups"]
+    client.post("/api/refactor/apply", json=payload(g))
+    path = "clients/a/proposal.md"
+    r = client.post("/api/refactor/inline", json={"path": path, "name": "about-blueshift.md"})
+    assert r.status_code == 200, r.text
+    text = (workspace / path).read_text()
+    assert "{% include" not in text and "Blueshift is a consultancy" in text
+    assert (
+        client.post("/api/refactor/inline", json={"path": path, "name": "x.md"}).status_code == 422
+    )
+    assert (
+        client.post(
+            "/api/refactor/inline", json={"path": path, "name": "x.md", "revision": "0"}
+        ).status_code
+        == 409
     )
