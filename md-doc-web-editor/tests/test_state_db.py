@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from md_doc.editor_state import content_hash, get_db
+from md_doc.editor_state import DAY, content_hash, get_db
 from md_doc_web_editor.server import create_app
 from md_doc_web_editor.snapshots import revision
 
@@ -301,8 +301,13 @@ def test_ignored_matches_in_database_with_legacy_fallback(project):
 
 def test_state_maintenance_runs_from_the_sweeper(project):
     db = get_db()
-    db.add_revision(project, "docs/a.md", b"old", at=time.time() - 400 * 86400)
-    db.add_revision(project, "docs/a.md", b"older", at=time.time() - 401 * 86400)
+    # Both old revisions inside one epoch-aligned week (the pruner's weekly bucket), well
+    # past the daily window: "400 and 401 days ago" straddled a week boundary one day in
+    # seven (#152).
+    week = 7 * DAY
+    start = (time.time() - 400 * DAY) // week * week
+    db.add_revision(project, "docs/a.md", b"old", at=start + 2 * DAY)
+    db.add_revision(project, "docs/a.md", b"older", at=start + DAY)
     db.add_revision(project, "docs/a.md", b"new")
     assert db.prune_due()
     with TestClient(create_app(project)):
