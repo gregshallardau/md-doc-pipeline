@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "md-doc-llm"
+version = "0.4.0"
+description = "md-doc plugin: LLM-assisted authoring (md-doc ai), build-time <!-- ai: --> generation and the editor's AI assistant"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# Providers use the standard library (urllib, subprocess): no SDK dependency.
+dependencies = ["md-doc-pipeline", "pyyaml>=6.0", "click>=8.1", "jinja2>=3.1"]
+
+[project.entry-points."md_doc.plugins"]
+llm = "md_doc_llm:plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["md_doc_llm"]
+
+[tool.uv.sources]
+md-doc-pipeline = { workspace = true }

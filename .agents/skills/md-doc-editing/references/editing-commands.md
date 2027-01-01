@@ -49,6 +49,10 @@ PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` bec
 `export`), for example `--ai-refresh`; `md-doc build --help` lists them after the core
 options. See [build options](../../md-doc-workspace/references/plugins.md#plugins-build-options).
 
+| Plugin option | Description |
+|--------|-------------|
+| `--ai-refresh` | ([llm plugin](../../md-doc-workspace/references/llm.md#llm)) Regenerate every `<!-- ai: … -->` directive and `{{ ai() }}` call instead of reusing [cached results](../../md-doc-workspace/references/llm.md#llm-generation) (needs `llm: true`). Implies `--force`. Also on `export`. |
+
 <a id="commands-build-stages"></a>
 
 #### Build stages

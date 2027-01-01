@@ -46,6 +46,46 @@ md-doc fields [DIRECTORY] [-w NAME]
 Lists every `[[merge field]]` available at `DIRECTORY` (default: current folder), grouped by the
 `_merge_fields.yml` file that defines it, shallowest first. Deeper files add to their parents.
 
+<a id="commands-ai"></a>
+
+### ai
+
+```
+md-doc ai ping [PATH]
+md-doc ai agent [PATH] [INSTRUCTION] [--read-only]
+md-doc ai draft SOURCE… -o FILE.md [--as report|letter|deck|form|template] [-i TEXT]
+md-doc ai review DOCUMENT [-o FILE.md] [--focus TEXT]
+md-doc ai fix [PATH] [-i TEXT]
+md-doc ai ask PATH QUESTION
+md-doc ai cache list [PATH]
+md-doc ai cache clear [PATH] [--yes]
+```
+
+The [LLM integration](../../md-doc-workspace/references/llm.md#llm) commands, added by the `llm` plugin (`uv sync` installs it). All
+but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
+[brief](../../md-doc-workspace/references/llm.md#llm-brief) that applies at `PATH`.
+
+| Command | What it does |
+|---|---|
+| `ai ping` | Prints the resolved provider, model, endpoint and whether the key variable is set, then sends one short request. |
+| `ai agent` | Runs the authoring agent on `PATH` with `INSTRUCTION`; with no instruction it starts an interactive session (`exit` to leave). `--read-only` offers no tools that change files. |
+| `ai draft` | Turns `SOURCE` files (notes, `.docx`, `.pdf`, `.pptx`, …) into a new document at `-o, --output` (required), shaped by `--as` (default `report`); `-i, --instructions` adds guidance. Sources outside the project are read by md-doc and passed to the model. |
+| `ai review` | Proofreads `DOCUMENT` and writes CriticMarkup suggestions into it, or into `-o, --output`. `--focus` names what to look at. |
+| `ai fix` | Lints `PATH` (default: current folder), fixes the issues and lints again until clean. `-i, --instructions` adds guidance. |
+| `ai ask` | Answers `QUESTION` about the documents or settings at `PATH`. Read-only. |
+| `ai cache list` | Lists cached build-time generations for documents under `PATH`. |
+| `ai cache clear` | Deletes them (they regenerate at the next build); `-y, --yes` skips the confirmation. |
+
+Options shared by the commands that talk to the model:
+
+| Option | Description |
+|---|---|
+| `--provider [openai\|anthropic\|claude-code\|codex]` | Provider for this run, overriding `llm_provider`. |
+| `-m, --model NAME` | Model for this run, overriding `llm_model`. |
+| `--base-url URL` | Endpoint for this run, overriding `llm_base_url`. |
+| `-y, --yes` | (`agent`, `draft`, `review`, `fix`) Write changes without asking. |
+| `--dry-run` | (`agent`, `draft`, `review`, `fix`) Show the proposed changes; write nothing. |
+
 <a id="extracting-merge-fields"></a>
 
 #### Merge fields come back as `[[fields]]`

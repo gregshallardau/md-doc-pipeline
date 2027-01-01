@@ -16,6 +16,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "md-doc-llm",
     "md-doc-mermaid",
     "md-doc-pipeline",
     "md-doc-swatches",
@@ -1404,6 +1405,25 @@ wheels = [
 ]
 
 [[package]]
+name = "md-doc-llm"
+version = "0.4.0"
+source = { editable = "plugins/llm" }
+dependencies = [
+    { name = "click" },
+    { name = "jinja2" },
+    { name = "md-doc-pipeline" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "jinja2", specifier = ">=3.1" },
+    { name = "md-doc-pipeline", editable = "." },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
+
+[[package]]
 name = "md-doc-mermaid"
 version = "0.4.0"
 source = { editable = "plugins/mermaid" }
@@ -1471,6 +1491,9 @@ editor = [
     { name = "httpx" },
     { name = "md-doc-web-editor" },
 ]
+llm = [
+    { name = "md-doc-llm" },
+]
 mermaid = [
     { name = "md-doc-mermaid" },
 ]
@@ -1481,6 +1504,7 @@ parity = [
     { name = "pypdfium2" },
 ]
 plugins = [
+    { name = "md-doc-llm" },
     { name = "md-doc-mermaid" },
     { name = "md-doc-swatches" },
 ]
@@ -1531,6 +1555,7 @@ editor = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "md-doc-web-editor", editable = "md-doc-web-editor" },
 ]
+llm = [{ name = "md-doc-llm", editable = "plugins/llm" }]
 mermaid = [{ name = "md-doc-mermaid", editable = "plugins/mermaid" }]
 parity = [
     { name = "numpy", specifier = ">=2.0" },
@@ -1539,6 +1564,7 @@ parity = [
     { name = "pypdfium2", specifier = ">=4.30" },
 ]
 plugins = [
+    { name = "md-doc-llm", editable = "plugins/llm" },
     { name = "md-doc-mermaid", editable = "plugins/mermaid" },
     { name = "md-doc-swatches", editable = "plugins/swatches" },
 ]

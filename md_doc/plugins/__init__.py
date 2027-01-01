@@ -353,6 +353,11 @@ class EditorContext:
     (raising ``ValueError`` for one that escapes it); ``write_lock`` is the lock
     the editor holds while it writes files. ``prefix`` is where the routes are
     mounted (``/api/plugins/<name>``).
+
+    ``snapshot(destination, buffers)`` copies the project into the empty folder
+    *destination* as previews see it, with *buffers* (editor path -> unsaved text)
+    in place of the files on disk, and returns the copy's project root. A plugin
+    can run anything there without touching the author's files.
     """
 
     plugin: str
@@ -361,6 +366,7 @@ class EditorContext:
     prefix: str
     resolve: Callable[[str], Path]
     write_lock: Any
+    snapshot: Callable[[Path, Mapping[str, str]], Path] | None = None
 
 
 @dataclass(frozen=True)
