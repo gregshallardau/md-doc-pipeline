@@ -13,8 +13,9 @@ the documents below it. Live company libraries go in `workspace/<company>/`, nev
 
 ## Recipe: install and check the environment
 
-1. `uv sync --group dev` (add `--extra charts`, `--extra mermaid`, `--extra s3` or
-   `--extra azure` only when those features are needed).
+1. `uv sync`, then `uv run md-doc setup --with NAMES` for the features needed (`charts`,
+   `mermaid`, `llm`, `s3`, `azure`, `xlsx`; `uv run md-doc plugins list` shows them all).
+   It keeps what is installed; a bare `uv sync --extra …` would drop the rest.
 2. `uv run md-doc doctor` — fix every failure before claiming a build works. WeasyPrint needs
    Pango/Cairo system libraries ([troubleshooting](references/troubleshooting.md)).
 
@@ -49,7 +50,8 @@ Follow [workspace-setup.md](references/workspace-setup.md) exactly. In short:
 
 1. `uv run md-doc doctor` lists the installed plugins, their fences and config keys, and any
    that failed to load. A lint warning such as "```swatches block needs the swatches plugin"
-   names the command that installs it (usually `uv sync`, or `uv sync --group <name>`).
+   names the command that installs it (usually `uv sync`, or `uv sync --group <name>`);
+   `uv run md-doc plugins install <name>` does the same without dropping anything else.
 2. Plugin config keys go in `_meta.yml` or frontmatter like core keys; check their merge
    strategy (`append` keys add up down the folder tree) in [plugins.md](references/plugins.md).
 3. Writing a plugin: copy `plugins/swatches`, import only `md_doc.api`, and follow

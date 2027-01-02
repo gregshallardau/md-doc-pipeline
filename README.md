@@ -32,7 +32,7 @@ Built for document-heavy workflows — proposals, project reports, compliance do
 - **Merge field schema** — `_merge_fields.yml` at any level defines and documents available `[[fields]]`, cascading upward
 - **Document register** — JSON + Markdown index of all built outputs for audit trails
 - **Pluggable sync** — push outputs to Azure File Share, AWS S3, or a local path
-- **Plugins** — optional features live in `plugins/` and register fenced blocks, config keys and lint checks through a small versioned API (`md_doc.api`); installed from a checkout with `uv sync` ([plugins guide](docs/handbook.md#plugins))
+- **Plugins** — optional features live in `plugins/` and register fenced blocks, config keys and lint checks through a small versioned API (`md_doc.api`); installed from a checkout with `md-doc setup`, `md-doc plugins install` or the editor's Plugins menu ([plugins guide](docs/handbook.md#plugins))
 - **CI-ready** — reusable GitHub Actions workflow template
 
 ### Screenshots
@@ -94,27 +94,28 @@ init.bat
 .venv\Scripts\activate
 ```
 
-The init script checks prerequisites, creates the virtual environment, and installs all dependencies. Or do it manually:
+The init script checks prerequisites, installs uv if needed, creates the virtual environment, installs md-doc with the browser editor and the default plugins, and on Linux offers WeasyPrint's system libraries. Then it hands over to **`md-doc setup`**: a checklist of the plugins and optional features this checkout offers, each with a one-line description and what it installs (size and system libraries). Pick what you want; setup installs it in one `uv sync` and finishes with `md-doc doctor`.
 
 ```bash
-uv venv
-source .venv/bin/activate  # on Windows: .venv\Scripts\activate
-uv sync --group dev
+uv run md-doc setup                      # the checklist again: add or remove items any time
+uv run md-doc setup --with mermaid,charts  # no questions (scripts, CI); or --all
+uv run md-doc plugins list               # what is offered and what is installed
+uv run md-doc plugins install llm        # one at a time; md-doc plugins remove llm
 ```
+
+Nobody needs to remember `uv sync --group …` or `--extra …` combinations: `md-doc setup` and `md-doc plugins` keep what is already installed and add or remove only what you name ([setup](docs/handbook.md#commands-setup), [plugins](docs/handbook.md#commands-plugins)). Without the init script: `uv sync`, then `uv run md-doc setup`.
 
 ### Browser editor
 
-From the repository root, install the editor in the same `.venv`:
+The editor is installed by default (`editor` in `md-doc setup`). Start it from the repository root:
 
 ```bash
-uv venv  # skip if .venv already exists
-uv sync --group editor
 uv run --offline --no-sync md-doc-edit --no-browser
 ```
 
 Open http://127.0.0.1:8765/. `--offline --no-sync` launches the installed
-environment without dependency downloads or syncing. If you choose to sync
-again, include `--group editor` to retain the editor. Activation is optional. For activated commands: `source .venv/bin/activate`
+environment without dependency downloads or syncing. If you sync by hand with
+`--no-default-groups`, include `--group editor` to keep the editor. Its **Plugins** menu (the plug button in the header) installs and removes plugins the same way as `md-doc setup`, while the editor listens on `127.0.0.1`. Activation is optional. For activated commands: `source .venv/bin/activate`
 (Linux/macOS), `.\.venv\Scripts\Activate.ps1` (PowerShell), or
 `.venv\Scripts\activate.bat` (Command Prompt), then run
 `md-doc-edit`. See the [editor guide](md-doc-web-editor/README.md) for details.
@@ -152,7 +153,7 @@ All `_` prefixed files (`_meta.yml`, `_theme.css`, `_merge_fields.yml`) are pipe
 into your agent with your draft and the output you want. It includes the rules for documents,
 forms, Word templates and decks in one file; project config is optional. Save the returned
 Markdown in your project folder, then lint and build it. Or let md-doc drive the model
-itself: with the `llm` plugin (`uv sync --group llm`), `llm: true` and an endpoint
+itself: with the `llm` plugin (`md-doc plugins install llm`), `llm: true` and an endpoint
 (OpenAI-compatible, Anthropic, or your Claude Code / Codex login), `md-doc ai draft`, `review`,
 `fix`, `ask` and `agent` read your project, write the document, then lint and build it
 ([LLM integration](docs/handbook.md#llm)). A `brief:` key in `_meta.yml` tells people and the

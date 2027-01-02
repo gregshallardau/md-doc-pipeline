@@ -90,6 +90,12 @@ uv run md-doc build workspace/ --skip diagrams  # turn a stage off (lint, diagra
 uv run md-doc new folder clients/acme --in workspace/blueshift/  # new folder + _meta.yml
 uv run md-doc new doc proposal --in workspace/blueshift/clients/acme/  # new .md
 
+# Plugins and optional features (one uv sync that keeps what is installed)
+uv run md-doc setup                          # checklist, then md-doc doctor
+uv run md-doc setup --with mermaid,charts    # non-interactive (also --without, --all)
+uv run md-doc plugins list                   # what the checkout offers, what is installed
+uv run md-doc plugins install llm            # also: remove NAME, status, --dry-run
+
 # Fields
 uv run md-doc fields workspace/blueshift/clients/acme/  # show available [[fields]]
 

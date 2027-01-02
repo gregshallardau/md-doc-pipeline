@@ -4,12 +4,13 @@
 
 ## LLM integration
 
-The `llm` [plugin](plugins.md#plugins) lets md-doc use a language model to draft, review and fix
+The `llm` [plugin](commands.md#plugins) lets md-doc use a language model to draft, review and fix
 documents, answer questions about them, and fill parts of a document at build time. It is
 **off by default**: nothing is sent anywhere until `llm: true` is set, and builds without it
 behave exactly as before.
 
-It is installed on request: `uv sync --group llm` (a plain `uv sync` leaves it out).
+It is installed on request: `md-doc plugins install llm`, `md-doc setup`, or by hand
+`uv sync --group llm` (a plain `uv sync` leaves it out).
 It needs no extra dependency. Without the plugin, `md-doc ai` does not exist, an
 `<!-- ai: … -->` directive is an ordinary HTML comment, `{{ ai("…") }}` is an undefined
 variable, and the `llm*` and `brief` keys are unvalidated values like any other unknown key.

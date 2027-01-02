@@ -13,13 +13,17 @@ under the umbrella #94.
 |--------|--------|------|
 | [`mermaid/`](mermaid/README.md) | Available (default install) | Python, uv workspace member: ```` ```mermaid ```` diagrams, the `bpmn` type included |
 | [`swatches/`](swatches/README.md) | Available (example) | Python, uv workspace member: ```` ```swatches ```` colour strips |
-| [`llm/`](llm/README.md) | Available (default install; off until `llm: true`) | Python, uv workspace member: `md-doc ai`, `<!-- ai: -->` generation, the `brief` key, the editor's AI assistant |
+| [`llm/`](llm/README.md) | Available (opt-in install; off until `llm: true`) | Python, uv workspace member: `md-doc ai`, `<!-- ai: -->` generation, the `brief` key, the editor's AI assistant |
 | [`mcp/`](mcp/README.md) | Planned | MCP server wrapping the CLI |
 | [`vscode/`](vscode/README.md) | Planned | VS Code extension |
 
 Python plugins are uv workspace members listed explicitly in the root `pyproject.toml`
 (`[tool.uv.workspace] members`) and share its single `uv.lock`. Non-Python plugins (Neovim,
 VS Code) are not members.
+
+Install and remove them with `uv run md-doc setup` (a checklist), `uv run md-doc plugins
+install NAME` or the browser editor's Plugins menu. Each plugin's `pyproject.toml` describes
+it for those (`project.description` and `[tool.md-doc.setup]`).
 
 Planned moves into this folder: charts, the PowerPoint builder, the web editor, the Neovim plugin and possibly the sync backends.
 The `bpmn` diagram type (#85) is part of the Mermaid renderer and moved with it; a separate

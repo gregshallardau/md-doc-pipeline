@@ -191,6 +191,8 @@ jobs:
         run: node tests/browser/plugins.cjs
       - name: AI assistant from the llm plugin (mock endpoint, no network)
         run: node tests/browser/assistant.cjs
+      - name: Plugins menu (md-doc plugins with a fake uv; loopback and exposed host)
+        run: node tests/browser/plugin-manager.cjs
 
   export-parity:
     name: Rendered Word/PDF parity

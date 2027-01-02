@@ -48,10 +48,10 @@ echo Installing dependencies...
 uv sync --group dev
 echo Dependencies installed.
 
-:: Verify
+:: Choose plugins and optional features; md-doc setup finishes with md-doc doctor.
+:: Re-run it at any time (uv run md-doc setup) to add or remove them.
 echo.
-echo Verifying installation...
-uv run md-doc --help >nul 2>&1 && (echo md-doc CLI is working.) || (echo Warning: md-doc CLI failed to start.)
+uv run --no-sync md-doc setup || echo Warning: md-doc setup or md-doc doctor reported a problem (see above).
 
 echo.
 echo === Setup complete ===

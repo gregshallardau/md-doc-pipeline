@@ -14,6 +14,12 @@ dependencies = ["md-doc-pipeline"]
 [project.entry-points."md_doc.plugins"]
 mermaid = "md_doc_mermaid:plugin"
 
+# What `md-doc setup` and `md-doc plugins` show and install for this plugin (its
+# dependency group is the root group that names md-doc-mermaid).
+[tool.md-doc.setup]
+installs = "Pure Python, no download. Adds cairosvg (under 1 MB; needs the Cairo system library) for diagram pictures in Word and PowerPoint"
+extras = ["mermaid"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["md_doc_mermaid"]
 

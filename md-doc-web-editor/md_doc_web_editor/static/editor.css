@@ -2538,6 +2538,61 @@ kbd {
   padding-left: 22px;
 }
 
+/* Plugins menu: one row per plugin or optional feature, Install/Remove at the end. */
+.plugin-manager-heading {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.plugin-manager-note {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.plugin-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.plugin-item .button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.plugin-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+.plugin-name .icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.plugin-badge {
+  font-size: 11px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.plugin-item small {
+  grid-column: 1;
+  color: var(--muted);
+  padding-left: 22px;
+  overflow-wrap: anywhere;
+}
+.plugin-item .plugin-error {
+  color: var(--danger);
+}
+
 /* Dock panels registered by plugins (plugin-host.js). */
 .plugin-panel {
   box-sizing: border-box;
