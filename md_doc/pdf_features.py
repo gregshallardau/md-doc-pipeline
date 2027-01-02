@@ -32,7 +32,7 @@ import io
 import logging
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -141,6 +141,12 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
+def configured_lang(config: Mapping[str, Any]) -> str | None:
+    """The ``lang`` key when some level sets it to a valid BCP 47 tag, else ``None``."""
+    raw = str(config.get("lang") or "").strip()
+    return raw if raw and _LANG_RE.match(raw) else None
+
+
 def document_lang(config: dict[str, Any]) -> str:
     """The ``<html lang>`` value: ``lang`` when it is a valid BCP 47 tag, else ``en``."""
     raw = str(config.get("lang") or "").strip()
@@ -186,11 +192,13 @@ def keywords_of(config: dict[str, Any]) -> list[str]:
     return items
 
 
-def head_meta(config: dict[str, Any], *, author: str) -> str:
+def head_meta(config: dict[str, Any], *, author: str, created: str | None = None) -> str:
     """``<meta>`` tags WeasyPrint copies into the PDF info dictionary and XMP.
 
     ``author``, ``description``, ``keywords``, ``generator`` and the creation
-    date are standard PDF metadata. ``version``, ``status``, ``product`` and
+    date are standard PDF metadata. *created* is the ISO document date from
+    :func:`md_doc.config.document_date` (the same date the cover shows); without
+    it the date comes from ``date`` / ``SOURCE_DATE_EPOCH`` / today. ``version``, ``status``, ``product`` and
     ``document_type`` become custom entries (see ``pdf_custom_metadata``).
     """
     esc = lambda text: _html.escape(str(text), quote=True)  # noqa: E731
@@ -204,7 +212,7 @@ def head_meta(config: dict[str, Any], *, author: str) -> str:
     if keywords:
         tags.append(("keywords", ", ".join(keywords)))
     tags.append(("generator", _generator()))
-    tags.append(("dcterms.created", _created(config)))
+    tags.append(("dcterms.created", created or _created(config)))
     if _flag(config, "pdf_custom_metadata", True):
         for key in ("version", "status", "product", "document_type"):
             value = config.get(key)
@@ -250,6 +258,8 @@ def render_options(
 
     if _flag(config, "pdf_tags"):
         opts["pdf_tags"] = True
+    if opts.get("pdf_tags") or (variant or "").startswith("pdf/ua"):
+        enable_svg_figure_tags()
     opts["custom_metadata"] = _flag(config, "pdf_custom_metadata", True)
     if _flag(config, "pdf_presentational_hints"):
         opts["presentational_hints"] = True
@@ -687,7 +697,7 @@ def header_bar(
     if logo_uri:
         pos = logo_position if logo_position in {"left", "center", "right"} else "right"
         height = f"height: {logo_height_mm:g}mm" if logo_height_mm else "max-height: 8mm"
-        img = f'<img src="{_html.escape(logo_uri, quote=True)}" style="{height}">'
+        img = f'<img src="{_html.escape(logo_uri, quote=True)}" alt="Logo" style="{height}">'
         slots[pos] = slots.get(pos, "") + img
     if not slots:
         return "", ""
@@ -1106,6 +1116,58 @@ def pdf_zoom(config: dict[str, Any]) -> float | None:
     except (TypeError, ValueError):
         return None
     return zoom if 0.1 <= zoom <= 10 and zoom != 1 else None
+
+
+#: An inline SVG's element tag as WeasyPrint sees it (html5lib namespaces it).
+_SVG_TAGS = frozenset({"svg", "{http://www.w3.org/2000/svg}svg"})
+
+
+def enable_svg_figure_tags() -> None:
+    """Tag an inline ``<svg>`` as a ``/Figure`` in WeasyPrint's structure tree.
+
+    WeasyPrint tags only ``<img>`` as a figure (with ``/Alt`` from ``alt``); an
+    inline SVG -- every Mermaid diagram, chart and ``:::`` figure -- would be a
+    ``/NonStruct`` with no text alternative. md-doc puts the figure's text in the
+    SVG's ``alt`` attribute (:func:`md_doc.accessibility.label_svg`), and this
+    maps the ``svg`` element to ``Figure`` so the tagger reads it. Idempotent;
+    a WeasyPrint without the hook is left alone.
+    """
+    try:
+        from weasyprint.pdf import tags
+    except Exception:  # pragma: no cover - WeasyPrint always ships it (68-70)
+        return
+    original = getattr(tags, "_get_pdf_tag", None)
+    if original is None or getattr(original, "_md_doc_svg", False):
+        return
+
+    def _get_pdf_tag(tag: Any) -> str:
+        return "Figure" if tag in _SVG_TAGS else str(original(tag))
+
+    _get_pdf_tag._md_doc_svg = True  # type: ignore[attr-defined]
+    tags._get_pdf_tag = _get_pdf_tag
+
+
+def display_title_finisher() -> Callable[[Any, Any], None]:
+    """A ``finisher`` that makes viewers show the document title, not the file name.
+
+    Sets ``/ViewerPreferences /DisplayDocTitle true`` (WCAG / PDF/UA) whenever
+    the PDF has a ``/Title``. A tagged PDF already gets it from WeasyPrint.
+    """
+
+    def finisher(document: Any, pdf: Any) -> None:
+        import pydyf
+
+        info = getattr(pdf, "info", None)
+        title = info.get("Title") if info is not None else None
+        if not title or not str(getattr(title, "string", title) or "").strip():
+            return
+        prefs = pdf.catalog.get("ViewerPreferences")
+        if not isinstance(prefs, pydyf.Dictionary):
+            prefs = pydyf.Dictionary({})
+            pdf.catalog["ViewerPreferences"] = prefs
+        prefs["DisplayDocTitle"] = "true"
+
+    return finisher
 
 
 def chain_finishers(*finishers: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:

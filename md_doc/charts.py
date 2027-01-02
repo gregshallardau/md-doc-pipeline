@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import struct
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,55 @@ def parse_spec(source: str) -> dict[str, Any]:
     return spec
 
 
+_MARK_NAMES = {
+    "bar": "Bar chart",
+    "line": "Line chart",
+    "area": "Area chart",
+    "point": "Scatter plot",
+    "circle": "Scatter plot",
+    "square": "Scatter plot",
+    "arc": "Pie chart",
+    "rect": "Heat map",
+    "tick": "Strip plot",
+    "boxplot": "Box plot",
+    "geoshape": "Map",
+}
+
+
+def _title_text(title: Any) -> str:
+    if isinstance(title, dict):
+        title = title.get("text")
+    if isinstance(title, list):
+        title = " ".join(str(t) for t in title)
+    return " ".join(str(title or "").split())
+
+
+def _mark_name(spec: dict[str, Any]) -> str:
+    mark = spec.get("mark")
+    if isinstance(mark, dict):
+        mark = mark.get("type")
+    if isinstance(mark, str):
+        return _MARK_NAMES.get(mark, "Chart")
+    for key in ("layer", "concat", "hconcat", "vconcat"):
+        parts = spec.get(key)
+        if isinstance(parts, list) and parts and isinstance(parts[0], dict):
+            return _mark_name(parts[0])
+    return "Chart"
+
+
+def describe(source: str) -> tuple[str, str | None]:
+    """``(alt, long_desc)`` for a chart block: its kind and title, plus its
+    ``description`` (the spec's own accessibility text) as the long description."""
+    try:
+        spec = parse_spec(_unescape(source))
+    except ChartError:
+        return "Chart", None
+    name = "Chart" if is_vega(spec) else _mark_name(spec)
+    title = _title_text(spec.get("title"))
+    description = " ".join(str(spec.get("description") or "").split()) or None
+    return (f"{name}: {title}" if title else name), description
+
+
 def is_vega(spec: dict[str, Any]) -> bool:
     """True for a full Vega spec, False for Vega-Lite (the default)."""
     schema = str(spec.get("$schema", ""))
@@ -84,7 +134,7 @@ def is_vega(spec: dict[str, Any]) -> bool:
 
 def vega_config(theme: dict[str, str] | None = None) -> dict[str, Any]:
     """Vega ``config`` from the diagram theme tokens (brand colours, font, ink)."""
-    from .mermaid import _CATEGORICAL, _CATEGORICAL_DARK, _palette, _series_palette, _tokens
+    from .diagram_theme import _CATEGORICAL, _CATEGORICAL_DARK, _palette, _series_palette, _tokens
 
     t = _tokens(theme)
     given = theme or {}
@@ -172,32 +222,79 @@ def _bundled_name(url: str, base_dir: Path | None) -> str | None:
     return None
 
 
-def _inline_data(spec: Any, base_dir: Path | None) -> None:
-    """Replace local ``data: {url: file.csv|json}`` with inline ``values``.
+def _url_datasets(spec: Any):
+    """Every ``data`` mapping with a string ``url`` in *spec*, top level and nested.
 
-    The renderer is not given file access; reading the file here keeps builds
-    offline and lets the path resolve relative to the document.
+    Callers may replace the yielded mapping's ``url`` with ``values``: inline rows
+    are data, not spec, and are never searched.
     """
     if isinstance(spec, list):
         for item in spec:
-            _inline_data(item, base_dir)
+            yield from _url_datasets(item)
         return
     if not isinstance(spec, dict):
         return
     data = spec.get("data")
-    datasets = data if isinstance(data, list) else [data]
-    for data in datasets:
-        if not isinstance(data, dict) or not isinstance(data.get("url"), str):
-            continue
+    for entry in data if isinstance(data, list) else [data]:
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str):
+            yield entry
+    for key, value in spec.items():
+        if key != "values" and isinstance(value, (dict, list)):
+            yield from _url_datasets(value)
+
+
+def _is_local_url(url: str) -> bool:
+    return not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.IGNORECASE)
+
+
+def local_data_urls(spec: Any, base_dir: Path | None = None) -> list[str]:
+    """The ``data.url`` values in *spec* that name local files (not bundled maps, not remote URLs)."""
+    return [
+        entry["url"]
+        for entry in _url_datasets(spec)
+        if _is_local_url(entry["url"]) and not _bundled_name(entry["url"], base_dir)
+    ]
+
+
+def resolve_data_path(url: str, base_dir: Path | None, root: Path | None = None) -> Path:
+    """Resolve a local chart data *url*, confined to the project.
+
+    Relative paths are read relative to *base_dir* (the document's folder).  The
+    result is resolved (symlinks followed) and must lie inside *root*, the
+    project root (auto-detected from *base_dir* the same way the config cascade
+    finds it) -- the rule the web editor applies to every file it serves.  An
+    absolute path is accepted only when it resolves inside the root.  Raises
+    :class:`ChartError` otherwise.
+    """
+    from .config import _find_repo_root
+
+    base = (base_dir if base_dir is not None else Path.cwd()).resolve()
+    root = (root if root is not None else _find_repo_root(base)).resolve()
+    path = Path(url)
+    try:
+        resolved = (path if path.is_absolute() else base / path).resolve()
+    except (OSError, RuntimeError) as exc:  # symlink loop
+        raise ChartError(f"could not resolve chart data file {url}: {exc}") from exc
+    if not resolved.is_relative_to(root):
+        raise ChartError(f"chart data file is outside the project ({root}): {url}")
+    return resolved
+
+
+def _inline_data(spec: Any, base_dir: Path | None) -> None:
+    """Replace local ``data: {url: file.csv|json}`` with inline ``values``.
+
+    The renderer is not given file access; reading the file here keeps builds
+    offline and lets the path resolve relative to the document.  Local paths
+    must stay inside the project (:func:`resolve_data_path`).
+    """
+    for data in _url_datasets(spec):
         url = data["url"]
         bundled = _bundled_name(url, base_dir)
         if bundled:
             data["values"] = _builtin_dataset(bundled)
             del data["url"]
-        elif not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.IGNORECASE):
-            path = Path(url)
-            if not path.is_absolute() and base_dir is not None:
-                path = base_dir / path
+        elif _is_local_url(url):
+            path = resolve_data_path(url, base_dir)
             if not path.is_file():
                 raise ChartError(f"chart data file not found: {url}")
             suffix = path.suffix.lower()
@@ -217,9 +314,6 @@ def _inline_data(spec: Any, base_dir: Path | None) -> None:
                 raise ChartError(f"could not read chart data file {url}: {exc}") from exc
             data["values"] = values
             del data["url"]
-    for key, value in spec.items():
-        if key != "values" and isinstance(value, (dict, list)):  # inline rows are data, not spec
-            _inline_data(value, base_dir)
 
 
 def _coerce(value: str | None) -> Any:
@@ -259,8 +353,59 @@ def prepare_spec(
     if background:
         config["background"] = background
     spec["config"] = _deep_merge(config, spec.get("config") or {})
+    register_fonts(str(spec["config"].get("font") or ""))
     _inline_data(spec, base_dir)
     return spec
+
+
+_VL_FONTS: set[tuple[str, Path]] = set()
+
+
+def register_fonts(stack: str) -> None:
+    """Give vl-convert the ``fonts``-key files for the families in *stack*.
+
+    vl-convert measures and draws chart text with its own font database, not
+    the PDF's ``@font-face`` rules, so a family supplied only by the ``fonts``
+    key would fall back to a machine font. Each file the diagram fonts hold for
+    a family named in *stack* (``diagram_theme.register_fonts``) is registered as a
+    copy renamed to that family, spelled as the stack spells it.
+    """
+    from .diagram_theme import _REGISTERED_FONTS
+
+    wanted = [
+        (name, file)
+        for name in (part.strip().strip("'\"") for part in stack.split(","))
+        for file in (_REGISTERED_FONTS.get(name.lower()) or {}).values()
+        if name and (name, file) not in _VL_FONTS
+    ]
+    if not wanted:
+        return
+    try:
+        import vl_convert as vlc
+        from fontTools.ttLib import TTFont
+    except Exception:  # charts or fontTools unavailable: nothing to register
+        return
+    directory = Path(tempfile.mkdtemp(prefix="md-doc-chart-fonts-"))
+    for index, (family, file) in enumerate(wanted):
+        _VL_FONTS.add((family, file))
+        try:
+            font = TTFont(str(file))
+            font.flavor = None  # plain sfnt: vl-convert reads ttf/otf only
+            names = font["name"]
+            style = names.getDebugName(2) or "Regular"
+            for name_id in (1, 4, 6, 16, 17):
+                names.removeNames(nameID=name_id)
+            names.setName(family, 1, 3, 1, 0x409)
+            names.setName(style, 2, 3, 1, 0x409)
+            names.setName(f"{family} {style}", 4, 3, 1, 0x409)
+            names.setName(re.sub(r"[^A-Za-z0-9-]", "", f"{family}-{style}"), 6, 3, 1, 0x409)
+            font.save(str(directory / f"{index}.{'otf' if 'CFF ' in font else 'ttf'}"))
+        except Exception as exc:  # noqa: BLE001 - fonts are best effort, as for diagrams
+            logger.debug("chart font %s not registered: %s", file, exc)
+    try:
+        vlc.register_font_directory(str(directory))
+    except Exception as exc:  # pragma: no cover - vl-convert refused the directory
+        logger.debug("chart fonts not registered: %s", exc)
 
 
 # Vega transforms that measure text or draw density grids on a canvas. vl-convert's Vega runtime has none: it logs the
@@ -308,6 +453,48 @@ def _recover(vlc: Any) -> None:
             continue
 
 
+def align_nice_to_ticks(node: Any) -> None:
+    """Round each continuous scale's domain to the ticks its axis draws.
+
+    Vega-Lite compiles a quantitative scale to ``nice: true`` -- rounded for d3's
+    default of ten ticks -- but its axis to ``tickCount: ceil(height/40)``.  When
+    the plot is short enough for the axis to draw fewer ticks (as it is once
+    ``autosize: fit`` takes the axes out of the height), the domain ends between
+    ticks: values up to 55 give a 0-55 axis labelled every 10, so the top of the
+    axis carries no label and the tallest bar runs into the chart's top edge.
+    Giving ``nice`` the axis's own tick count ends the domain on a labelled tick.
+    """
+    if isinstance(node, list):
+        for item in node:
+            align_nice_to_ticks(item)
+        return
+    if not isinstance(node, dict):
+        return
+    counts: dict[str, Any] = {}
+    for axis in node.get("axes") or []:
+        if isinstance(axis, dict) and "tickCount" in axis and "values" not in axis:
+            counts.setdefault(str(axis.get("scale")), axis["tickCount"])
+    for scale in node.get("scales") or []:
+        if (
+            isinstance(scale, dict)
+            and scale.get("nice") is True
+            and scale.get("type", "linear") == "linear"
+            and scale.get("name") in counts
+        ):
+            scale["nice"] = counts[scale["name"]]
+    for mark in node.get("marks") or []:
+        align_nice_to_ticks(mark)
+
+
+def _to_vega(vlc: Any, spec: dict[str, Any]) -> dict[str, Any]:
+    """The Vega spec to render: a Vega spec as written, Vega-Lite compiled and tick-aligned."""
+    if is_vega(spec):
+        return spec
+    vega = vlc.vegalite_to_vega(spec, vl_version=VEGALITE_VERSION)
+    align_nice_to_ticks(vega)
+    return vega
+
+
 def render_svg(
     source: str,
     theme: dict[str, str] | None = None,
@@ -320,9 +507,7 @@ def render_svg(
     except Exception as exc:
         raise ChartError("charts need the 'charts' extra (uv sync --extra charts)") from exc
     try:
-        if is_vega(spec):
-            return vlc.vega_to_svg(spec)
-        return vlc.vegalite_to_svg(spec, vl_version=VEGALITE_VERSION)
+        return vlc.vega_to_svg(_to_vega(vlc, spec))
     except Exception as exc:
         _recover(vlc)
         raise ChartError(str(exc).splitlines()[0] if str(exc) else "render failed") from exc
@@ -342,10 +527,7 @@ def render_png(
     except Exception as exc:
         raise ChartError("charts need the 'charts' extra (uv sync --extra charts)") from exc
     try:
-        if is_vega(spec):
-            png = vlc.vega_to_png(spec, scale=_RASTER_SCALE)
-        else:
-            png = vlc.vegalite_to_png(spec, vl_version=VEGALITE_VERSION, scale=_RASTER_SCALE)
+        png = vlc.vega_to_png(_to_vega(vlc, spec), scale=_RASTER_SCALE)
     except Exception as exc:
         _recover(vlc)
         raise ChartError(str(exc).splitlines()[0] if str(exc) else "render failed") from exc

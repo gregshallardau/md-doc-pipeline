@@ -24,6 +24,7 @@ async function setup(markup) {
   for (const [label, action] of [
     ["Download PDF", download],
     ["Back to editor", () => window.opener?.focus()],
+    ["Dock in editor", () => send("md-doc-preview-dock")],
   ]) {
     const button = document.createElement("button");
     button.className = "button";

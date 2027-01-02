@@ -1,0 +1,10 @@
+P[Heading1] Golden Review
+P[Normal] The deadline is Friday. Budget approval The project was delayed but is on track.
+P[ListBullet] An unchanged bullet
+TABLE 2x2
+  | COLUMN | VALUE
+  | Owner | Alice
+P[Normal] A callout with a word.
+SECTION 11906x16838 portrait
+FOOTER1: Golden Test Co	7 October 2026	Page [field]1 of [field]1
+HEADER1: 

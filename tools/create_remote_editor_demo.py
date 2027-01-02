@@ -32,15 +32,15 @@ def create_demo(destination: Path) -> dict:
     if destination.exists() and any(destination.iterdir()):
         raise ValueError(f"Choose an empty directory; existing files are preserved: {destination}")
     project = destination / "project"
-    remote = destination / "mnt/c/Users/username/OneDrive - Example/Company/Client Library/affinity"
-    linked = remote.with_name("affinity-linked")
+    remote = destination / "mnt/c/Users/username/OneDrive - Example/Company/Client Library/example"
+    linked = remote.with_name("example-linked")
     (project / "workspace").mkdir(parents=True)
     (project / "pyproject.toml").write_text("# Remote editor demonstration project\n")
     theme = Path(__file__).resolve().parents[1] / "examples/feature-showcase/_theme.css"
     for workspace in (remote, linked):
         workspace.mkdir(parents=True)
         (workspace / "_meta.yml").write_text(
-            "product: Affinity Demo\nauthor: Remote Workspace Test\nversion: 1.0\n"
+            "product: Example Demo\nauthor: Remote Workspace Test\nversion: 1.0\n"
             "date: 9 October 2026\ncover_page: true\noutputs: [pdf, docx]\n"
         )
         (workspace / "_theme.css").write_text(theme.read_text())
@@ -60,8 +60,8 @@ def create_demo(destination: Path) -> dict:
             folder.mkdir(parents=True, exist_ok=True)
         source = folder / f"document-{number:02}.md"
         source.write_text(
-            f"---\ntitle: Affinity document {number:02}\n---\n"
-            f"# Affinity document {number:02}\n\n"
+            f"---\ntitle: Example document {number:02}\n---\n"
+            f"# Example document {number:02}\n\n"
             "## Remote workspace verification\n\n"
             "Department: {{ department }}. Product: {{ product }}.\n\n"
             '{% include "_shared.html" %}\n\n'
@@ -78,7 +78,7 @@ def create_demo(destination: Path) -> dict:
         (folder / "_meta.yml").write_text("department: Linked department\n")
         source = next(remote.rglob(f"document-{number:02}.md"))
         (folder / source.name).write_text(source.read_text())
-    config = {"affinity-demo": {"path": str(remote)}, "affinity-linked-demo": {"path": str(linked)}}
+    config = {"example-demo": {"path": str(remote)}, "example-linked-demo": {"path": str(linked)}}
     (project / "workspace/remote-workspaces.yml").write_text(
         yaml.safe_dump(config, sort_keys=False)
     )

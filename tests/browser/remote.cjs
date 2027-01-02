@@ -34,7 +34,16 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const server = spawn(
     python,
     ["-m", "md_doc_web_editor.cli", "--no-browser", "--port", String(port)],
-    { cwd: fixture.project, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: fixture.project,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Keep the editor state database and preview cache out of the real user folders.
+      env: {
+        ...process.env,
+        MD_DOC_DATA_DIR: path.join(temporary, "state-data"),
+        MD_DOC_CACHE_DIR: path.join(temporary, "state-cache"),
+      },
+    },
   );
   let output = "",
     browser,
@@ -65,8 +74,8 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const [name, expectedRoot] of [
-      ["affinity-demo", fixture.remote],
-      ["affinity-linked-demo", fixture.linkedRemote],
+      ["example-demo", fixture.remote],
+      ["example-linked-demo", fixture.linkedRemote],
     ]) {
       await page.goto(origin + "/?workspace=" + name);
       await page.waitForFunction(
@@ -109,7 +118,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
             .map((node) => node.textContent)
             .join("")
             .replace(/\s+/g, "")
-            .includes("Affinitydocument01"),
+            .includes("Exampledocument01"),
         null,
         { timeout: 15000 },
       );

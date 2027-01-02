@@ -1,0 +1,14 @@
+# Golden-output fixtures (tests/test_golden.py). Every value that could vary
+# between builds is pinned here: the date, the author and the fonts.
+author: Golden Fixture
+date: 7 October 2026
+outputs: [pdf, docx]
+cover_page: false
+# The test copies Liberation Sans (OFL, vendored with the web editor's pdf.js)
+# into fonts/ of the temporary build tree; the theme uses only this family.
+fonts:
+  - family: Golden Sans
+    regular: fonts/LiberationSans-Regular.ttf
+    bold: fonts/LiberationSans-Bold.ttf
+    italic: fonts/LiberationSans-Italic.ttf
+    bold_italic: fonts/LiberationSans-BoldItalic.ttf

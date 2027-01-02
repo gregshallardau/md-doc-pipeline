@@ -22,7 +22,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from jinja2 import TemplateError
 
-from .snapshots import make_snapshot, project_files, revision, safe_path, atomic_write
+from .snapshots import (
+    atomic_write,
+    author_path,
+    make_snapshot,
+    project_files,
+    revision,
+    safe_path,
+)
 from md_doc.config import _find_repo_root
 
 
@@ -34,6 +41,53 @@ class SnapshotRequest(BaseModel):
     purpose: Literal["preview", "export"] = "preview"
     client: str = Field(default="default", min_length=1, max_length=128)
     visible_page: int = Field(default=1, ge=1, le=10000)
+
+
+def source_document_date(workspace: Path, relative: str, buffers: dict[str, str]) -> str | None:
+    """ISO date the real document gets, for a build of its snapshot.
+
+    A snapshot has no git history and every file in it is new, so the worker
+    would date every preview today. Resolve the date against the real project
+    instead (``md_doc.config.document_date``) and pin it on the snapshot copy.
+    An unsaved buffer for the document, a fragment it includes or a
+    ``_meta.yml`` in its cascade is an edit in progress: today.
+    """
+    import datetime
+
+    from md_doc.config import document_date, load_config
+    from md_doc.renderer import RenderTrace, render
+
+    today = datetime.date.today().isoformat()
+    try:
+        document = author_path(workspace, relative)
+        if not document.is_file():
+            return today
+        root = _find_repo_root(workspace)
+        if not workspace.is_relative_to(root):
+            root = workspace
+        trace = RenderTrace()
+        try:
+            render(document, repo_root=root, trace=trace)
+        except Exception:
+            pass  # the date resolver still dates the source itself
+        result = document_date(
+            document, load_config(document, repo_root=root), repo_root=root, trace=trace
+        )
+        inputs = {document, *trace.templates}
+        for handle, content in buffers.items():
+            source = author_path(workspace, handle)
+            cascade = source.name == "_meta.yml" and document.is_relative_to(source.parent)
+            if source not in inputs and not cascade:
+                continue
+            try:
+                saved = source.read_text(encoding="utf-8")
+            except OSError:
+                saved = None
+            if saved != content:
+                return today
+        return result.iso
+    except Exception:
+        return None
 
 
 class FileAction(BaseModel):
@@ -214,6 +268,14 @@ class Studio:
                     self.sessions.pop(key)
                     await session.close()
 
+    async def restart_sessions(self):
+        """Stop every preview worker (after a plugin change); the next preview starts fresh."""
+        async with self.session_lock:
+            sessions = list(self.sessions.values())
+            self.sessions.clear()
+        for session in sessions:
+            await session.close()
+
     async def cancel(self, job_id):
         job = self.jobs.get(job_id)
         if not job:
@@ -279,7 +341,7 @@ class Studio:
                 }
             )
 
-    async def run(self, job_id, req, directory, snapshot_workspace):
+    async def run(self, job_id, req, directory, snapshot_workspace, document_date=None):
         job = self.jobs[job_id]
         session = None
         failure: Exception | None = None
@@ -310,6 +372,7 @@ class Studio:
                                     ),
                                     "output": str(output),
                                     "visible_page": req.visible_page,
+                                    "document_date": document_date,
                                 },
                                 lambda event: self.page_event(job_id, directory, event),
                             ),
@@ -344,6 +407,7 @@ class Studio:
                     str(directory / "project"),
                     str(output),
                     req.format,
+                    *([document_date] if document_date else []),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )
@@ -463,6 +527,7 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                                 "severity": item.severity,
                                 "message": item.message,
                                 "line": getattr(item, "line", None),
+                                "category": getattr(item, "category", None),
                             }
                         )
                 import re
@@ -572,6 +637,9 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                 directory / "project",
                 req.buffers,
             )
+            document_date = await asyncio.to_thread(
+                source_document_date, workspace, req.path, req.buffers
+            )
             inspector = inspect_snapshot(snapshot_workspace / req.path, snapshot_workspace)
             # Rewrite snapshot paths to the real inherited project paths for display.
             from md_doc.config import _find_repo_root
@@ -595,7 +663,9 @@ def install_studio(app, workspace, build_root, builds, write_lock):
             "inspection": inspector,
         }
         studio.jobs[identifier] = job
-        task = asyncio.create_task(studio.run(identifier, req, directory, snapshot_workspace))
+        task = asyncio.create_task(
+            studio.run(identifier, req, directory, snapshot_workspace, document_date)
+        )
         studio.tasks[identifier] = task
         return JSONResponse(job, status_code=202)
 
@@ -633,8 +703,15 @@ def install_studio(app, workspace, build_root, builds, write_lock):
     def changes():
         from md_doc.config import _find_repo_root
 
+        # The client stores the signature it read *before* reloading the tree, so the
+        # signature must never repeat once anything changes: a file created and deleted
+        # again would otherwise restore the old file set's signature, and the stale tree
+        # (still listing the deleted file) would never refresh. A folder's mtime moves
+        # forward on every create, delete and rename inside it, so it rules that out
+        # (and also notices new empty folders, which hold no files to stat).
         files = {}
-        for index, full in enumerate(project_files(_find_repo_root(workspace))):
+        root = _find_repo_root(workspace)
+        for index, full in enumerate(project_files(root, directories=True)):
             if index >= 10000:
                 break
             stat = full.stat()
@@ -749,6 +826,9 @@ def install_studio(app, workspace, build_root, builds, write_lock):
         destination = path(req.destination) if req.destination else None
         if source == workspace or source.name.startswith("."):
             raise HTTPException(400, "Select a document or folder")
+        # safe_path resolves links, so acting on a linked folder would rename or delete
+        # the folder it points at rather than the link.
+        linked = (workspace / req.path).is_symlink()
         with write_lock:
             if req.action in {"new", "folder"}:
                 if source.exists():
@@ -756,10 +836,9 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                 if not source.parent.is_dir():
                     raise HTTPException(400, "Parent directory does not exist")
                 if req.action == "folder":
+                    # An empty folder, as a file manager makes. Folder settings
+                    # (_meta.yml) are an explicit, separate "new" action.
                     source.mkdir()
-                    atomic_write(
-                        source / "_meta.yml", "# Settings inherited by documents in this folder\n"
-                    )
                 else:
                     if source.suffix not in {".md", ".css", ".yml", ".yaml"}:
                         raise HTTPException(400, "Choose a Markdown, YAML or CSS filename")
@@ -767,41 +846,45 @@ def install_studio(app, workspace, build_root, builds, write_lock):
                         raise HTTPException(413, "File too large")
                     atomic_write(source, req.content)
             elif req.action in {"rename", "duplicate"}:
+                # Folders can be renamed (and moved), as in a file manager; only files
+                # can be duplicated.
+                folder = req.action == "rename" and source.is_dir()
+                if folder and linked:
+                    raise HTTPException(400, "Linked folders cannot be renamed in the editor")
+                if folder and destination and destination.is_relative_to(source):
+                    raise HTTPException(400, "A folder cannot be moved into itself")
                 if (
-                    not source.is_file()
+                    not (source.is_file() or folder)
                     or not destination
                     or destination.exists()
                     or not destination.parent.is_dir()
                 ):
                     raise HTTPException(409, "Select an existing file and an unused destination")
                 if req.action == "rename":
+                    from .state_db import rename
+
                     source.rename(destination)
+                    rename(source, destination)
                 else:
                     shutil.copy2(source, destination)
             elif req.action == "trash":
-                if not source.is_file():
-                    raise HTTPException(400, "Only files can be moved to trash")
-                trash = workspace / ".editor-trash"
-                trash.mkdir(exist_ok=True)
-                identifier = secrets.token_hex(12)
-                folder = trash / identifier
-                folder.mkdir()
-                source.rename(folder / source.name)
-                (folder / "location.json").write_text(json.dumps({"path": req.path}))
-                return {"ok": True, "restore": identifier}
+                if not (source.is_file() or source.is_dir()):
+                    raise HTTPException(404, "Nothing to move to trash at this path")
+                if linked and source.is_dir():
+                    raise HTTPException(400, "Linked folders cannot be moved to trash")
+                from .state_db import trash
+
+                # The file's bytes (or the folder, as one ZIP) move into the per-user
+                # state database.
+                return {"ok": True, "restore": trash(workspace, source)}
             elif req.action == "restore":
                 import re
 
+                from .state_db import restore_from_trash
+
                 if not re.fullmatch(r"[a-f0-9]{24}", req.destination):
                     raise HTTPException(400, "Invalid trash item")
-                folder = workspace / ".editor-trash" / req.destination
-                if not folder.is_dir() or folder.is_symlink():
-                    raise HTTPException(404, "Trash item missing")
-                original = path(json.loads((folder / "location.json").read_text())["path"])
-                if original.exists():
-                    raise HTTPException(409, "Original filename is occupied")
-                (folder / original.name).rename(original)
-                shutil.rmtree(folder)
+                restore_from_trash(workspace, req.destination, path)
             else:
                 raise HTTPException(400, "Unknown file action")
         return {

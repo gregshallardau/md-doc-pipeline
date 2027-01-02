@@ -24,9 +24,12 @@
     git: "M6 3v12a4 4 0 0 0 4 4h6 M18 5v9 M6 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M18 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M18 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
     external: "M14 3h7v7 M21 3l-9 9 M10 3H3v18h18v-7",
     maximize: "M8 3H3v5 M16 3h5v5 M3 16v5h5 M21 16v5h-5",
+    minimize: "M3 8h5V3 M21 8h-5V3 M3 16h5v5 M21 16h-5v5",
     settings:
       "M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
     "file-plus": "M14 3H5v18h14V8Z M14 3v5h5 M12 12v6 M9 15h6",
+    "folder-plus":
+      "M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M12 10v6 M9 13h6",
     refresh:
       "M20 8a8 8 0 0 0-14-3L3 8 M3 3v5h5 M4 16a8 8 0 0 0 14 3l3-3 M21 21v-5h-5",
     more: "M5 12h.01 M12 12h.01 M19 12h.01",
@@ -52,6 +55,7 @@
     copy: "M8 8h13v13H8Z M16 8V3H3v13h5",
     edit: "m15 3 6 6-12 12H3v-6Z M12 6l6 6",
     clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M12 6v6l4 2",
+    plug: "M9 2v5 M15 2v5 M6 7h12v4a6 6 0 0 1-12 0Z M12 17v5",
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -105,9 +109,7 @@
     inlineTemplate: null,
     nav: "files",
     layout: "split",
-    navWidth: 240,
-    editRatio: 0.5,
-    horizontalRatio: 0.5,
+    panels: null,
     mode: "source",
     appearance: "system",
     connected: true,
@@ -115,6 +117,7 @@
     log: "",
     lintIssues: [],
     lintRevision: null,
+    problemsAccessibilityOnly: false,
     changeSignature: null,
     commands: [],
     commandIndex: 0,
@@ -126,15 +129,181 @@
   let monacoReady;
   // Separate journals prevent another editor tab from erasing recovery text.
   // Keep the last edited text even after Save, Discard or Use disk version.
-  const recoveryJournalName = "recovery:" +
-    (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const randomId = () =>
+    globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const recoveryJournalName = "recovery:" + randomId();
   const recoveryJournal = {};
   const current = () => state.buffers.get(state.active);
   const dirty = (buffer) => buffer.content !== buffer.saved;
   function key(name) {
     return `md-doc-studio:${state.workspace?.workspace || "pending"}:${name}`;
   }
+  // UI state (panel layout, open tabs, preferences) lives in the editor's per-user
+  // database via GET/PUT /api/ui-state, so it follows the user, not the browser.
+  // This is the only UI-state store: everything that remembers how the studio
+  // looks goes through loadUiState/saveUiState. The server scopes values to the
+  // served workspace, so keys are bare names ("layout", "previewDelay").
+  // loadUiState/saveUiState keep localStorage's synchronous shape: values are
+  // preloaded once (preloadUiState) and writes are batched. Unsaved drafts and
+  // recovery journals stay in this browser's localStorage.
+  const uiState = {
+    values: null,
+    pending: {},
+    pendingSeq: 0,
+    sending: false,
+    timer: null,
+    unloading: false,
+  };
+  const browserOnly = (name) => name === "drafts" || name.startsWith("recovery:");
+  // A change made just before a reload or close must be what the next load shows (#134).
+  // The last write goes out as the page unloads, so the next page's read can overtake it,
+  // and it can overtake a write still in flight. Every write therefore carries this
+  // browser's id and an increasing sequence number (the server ignores a write older than
+  // one it already applied), and each value stays in a localStorage journal until the
+  // server confirms it. The next load lays unconfirmed values over the server's and sends
+  // them again.
+  const uiClient = (() => {
+    try {
+      let id = localStorage.getItem("md-doc-studio:client");
+      if (!id) localStorage.setItem("md-doc-studio:client", (id = randomId()));
+      return id;
+    } catch {
+      return randomId();
+    }
+  })();
+  function nextUiSeq() {
+    // Above every number this browser used before, in any tab, even if the clock steps back.
+    let last = 0;
+    try {
+      last = Number(localStorage.getItem("md-doc-studio:ui-seq")) || 0;
+    } catch {}
+    const seq = Math.max(Date.now(), last + 1, uiState.pendingSeq + 1);
+    try {
+      localStorage.setItem("md-doc-studio:ui-seq", String(seq));
+    } catch {}
+    return seq;
+  }
+  function readUiJournal() {
+    try {
+      return JSON.parse(localStorage.getItem(key("ui-journal"))) || {};
+    } catch {
+      return {};
+    }
+  }
+  function writeUiJournal(journal) {
+    try {
+      if (Object.keys(journal).length)
+        localStorage.setItem(key("ui-journal"), JSON.stringify(journal));
+      else localStorage.removeItem(key("ui-journal"));
+    } catch {}
+  }
+  async function preloadUiState() {
+    let seqs;
+    try {
+      const loaded = await api("/api/ui-state?client=" + encodeURIComponent(uiClient));
+      uiState.values = loaded.values || {};
+      seqs = loaded.seqs || {};
+    } catch {
+      uiState.values = null; // the server is unavailable: keep using localStorage
+      return;
+    }
+    const journal = readUiJournal();
+    for (const [name, entry] of Object.entries(journal)) {
+      if ((seqs[name] ?? -1) >= entry.seq) delete journal[name];
+      else uiState.values[name] = uiState.pending[name] = entry.value;
+    }
+    if (!Object.keys(uiState.pending).length) return writeUiJournal(journal);
+    uiState.pendingSeq = nextUiSeq();
+    for (const name of Object.keys(uiState.pending)) journal[name].seq = uiState.pendingSeq;
+    writeUiJournal(journal);
+    flushUiState();
+  }
+  // Where this browser kept a value before UI state moved to the server. The dockable
+  // panels (#91) first stored their layout under "md-doc-studio:ui:layout:<workspace path>".
+  function legacyKeys(name) {
+    const keys = [key(name)];
+    if (name === "layout")
+      keys.push(`md-doc-studio:ui:layout:${state.workspace?.workspace || "pending"}`);
+    return keys;
+  }
+  function loadUiState(name, fallback = null) {
+    if (uiState.values && name in uiState.values) return uiState.values[name] ?? fallback;
+    let value = null;
+    for (const legacy of legacyKeys(name)) {
+      try {
+        value = JSON.parse(localStorage.getItem(legacy));
+      } catch {}
+      if (value !== null && value !== undefined) break;
+    }
+    // Preferences saved in this browser before they moved to the server.
+    if (uiState.values && value !== null && value !== undefined) saveUiState(name, value);
+    return value ?? fallback;
+  }
+  function saveUiState(name, value) {
+    if (!uiState.values) return writeLocal(name, value);
+    if (JSON.stringify(uiState.values[name]) === JSON.stringify(value)) return;
+    uiState.values[name] = value;
+    uiState.pending[name] = value;
+    uiState.pendingSeq = nextUiSeq();
+    const journal = readUiJournal();
+    journal[name] = { value, seq: uiState.pendingSeq };
+    writeUiJournal(journal);
+    clearTimeout(uiState.timer);
+    // A write made while the page unloads goes out at once; a timer would never fire.
+    if (uiState.unloading) flushUiState(true);
+    else uiState.timer = setTimeout(flushUiState, 400);
+  }
+  function flushUiState(unloading = false) {
+    clearTimeout(uiState.timer);
+    uiState.timer = null;
+    // One write at a time while the page lives. The unload write cannot wait: the server
+    // orders it by its sequence number instead.
+    if (uiState.sending && !unloading) {
+      uiState.timer = setTimeout(flushUiState, 100);
+      return;
+    }
+    const values = uiState.pending;
+    const seq = uiState.pendingSeq;
+    uiState.pending = {};
+    if (!Object.keys(values).length) return;
+    const body = JSON.stringify({ values, client: uiClient, seq });
+    uiState.sending = true;
+    fetch(workspaceUrl("/api/ui-state"), {
+      method: "PUT",
+      // keepalive lets a write outlive a reload; browsers cap such bodies at 64 KiB.
+      keepalive: body.length < 60000,
+      headers: { "Content-Type": "application/json", "X-Editor-Token": state.session || "" },
+      body,
+    })
+      .then(() => {
+        // The server answered (even with an error, which a retry would repeat): drop these
+        // values from the journal unless they have been changed again since.
+        const journal = readUiJournal();
+        for (const name of Object.keys(values))
+          if (journal[name] && journal[name].seq <= seq) delete journal[name];
+        writeUiJournal(journal);
+      })
+      // Not sent: the journal keeps the values and the next load sends them again.
+      .catch(() => {
+        // Navigation cancels a large (non-keepalive) write; the journal covers that.
+        if (uiState.unloading) return;
+        for (const [name, value] of Object.entries(values)) writeLocal(name, value);
+      })
+      .finally(() => {
+        uiState.sending = false;
+      });
+  }
+  addEventListener("pagehide", () => {
+    // The panel layout's debounced save joins this last write instead of racing it.
+    state.panels?.flush?.();
+    uiState.unloading = true;
+    flushUiState(true);
+  });
+  addEventListener("pageshow", () => {
+    uiState.unloading = false;
+  });
   function readStorage(name, fallback) {
+    if (!browserOnly(name)) return loadUiState(name, fallback);
     try {
       return JSON.parse(localStorage.getItem(key(name))) ?? fallback;
     } catch {
@@ -142,6 +311,10 @@
     }
   }
   function store(name, value) {
+    if (browserOnly(name)) writeLocal(name, value);
+    else saveUiState(name, value);
+  }
+  function writeLocal(name, value) {
     try {
       localStorage.setItem(key(name), JSON.stringify(value));
     } catch {
@@ -444,6 +617,7 @@
             window.ChartWizard?.bindEditor(state.editor, () =>
               current() ? chartHost() : null,
             );
+            state.plugins?.emit("editor", state.editor);
             state.editor.addAction({
               id: "md-doc.edit-include",
               label: "Edit included template inline",
@@ -556,6 +730,13 @@
     renderTree();
   }
   function renderTree() {
+    // Re-rendering would drop the name being typed; catch up when the edit ends.
+    if (state.inlineEdit?.input?.isConnected) return;
+    // Keep keyboard focus on the same row across a re-render.
+    const focused = document.activeElement?.closest?.("#md-doc-tree button.tree-file, #md-doc-tree summary[data-folder]");
+    const focusedPath = focused ? (focused.dataset.path ?? focused.dataset.folder) : null;
+    const inline = state.inlineEdit;
+    let inlinePlaced = false;
     const collapsed = readStorage("rootCollapsed", false);
     $("md-doc-tree").hidden = state.nav !== "files" || collapsed;
     $("tree-root-toggle").setAttribute("aria-expanded", String(!collapsed));
@@ -574,11 +755,24 @@
         details.append(el("p", null, warning.path + ": " + warning.message));
       $("md-doc-tree").append(details);
     }
-    const build = (nodes) => {
+    const build = (nodes, dir = "") => {
       const list = el("ul", "tree-list");
+      if (inline && inline.mode !== "rename" && inline.dir === dir && !inlinePlaced) {
+        inlinePlaced = true;
+        const item = el("li");
+        item.append(inlineRow(inline));
+        list.append(item);
+      }
       for (const node of nodes) {
         if (node.type === "dir") {
-          const children = build(node.children);
+          if (inline?.mode === "rename" && inline.path === node.path && !inlinePlaced) {
+            inlinePlaced = true;
+            const item = el("li");
+            item.append(inlineRow(inline));
+            list.append(item);
+            continue;
+          }
+          const children = build(node.children, node.path);
           if (filter && !children.childElementCount) continue;
           const item = el("li");
           const details = el("details", "tree-folder");
@@ -638,6 +832,12 @@
         } else {
           if (filter && !node.path.toLowerCase().includes(filter)) continue;
           const item = el("li");
+          if (inline?.mode === "rename" && inline.path === node.path && !inlinePlaced) {
+            inlinePlaced = true;
+            item.append(inlineRow(inline));
+            list.append(item);
+            continue;
+          }
           const button = el(
             "button",
             "tree-file " +
@@ -665,7 +865,10 @@
             dirty(state.buffers.get(node.path))
           )
             button.append(el("span", "dirty-dot"));
-          button.onclick = () => openFile(node.path);
+          // As in VS Code: a click opens and keeps focus in the tree (so F2 and
+          // Delete apply to it); a double-click or Enter moves into the editor.
+          button.onclick = () => openFile(node.path, null, false, false);
+          button.ondblclick = () => focusEditor();
           button.oncontextmenu = (event) => {
             event.preventDefault();
             fileActions(node.path, { x: event.clientX, y: event.clientY });
@@ -716,6 +919,10 @@
       $("md-doc-tree").append(head, list);
     }
     markTargetFolder();
+    if (focusedPath !== null && !inline) {
+      const rows = $("md-doc-tree").querySelectorAll("button.tree-file, summary[data-folder]");
+      [...rows].find((row) => (row.dataset.path ?? row.dataset.folder) === focusedPath)?.focus();
+    }
     $("tree-root-toggle").oncontextmenu = (event) => {
       event.preventDefault();
       folderMenu("", event);
@@ -1083,8 +1290,178 @@
     }
     return state.buffers.get(path);
   }
-  async function openFile(path, line = null, dependency = false) {
+  // ── Workspace PDF / Word files in the preview pane ───────────────────────
+  // Clicking an already-built .pdf/.docx/.dotx in the tree shows it in the
+  // output preview instead of downloading it. PDF reuses the PDF.js viewer;
+  // Word files are drawn by the bundled docx-preview library.
+  const FILE_PREVIEW = /\.(pdf|docx|dotx)$/i;
+  let docxLibrary;
+  function loadDocxLibrary() {
+    // Monaco's AMD loader defines a global `define`; hide it so the UMD
+    // bundles register as globals (window.JSZip / window.docx) instead.
+    docxLibrary ||= (async () => {
+      const amd = window.define;
+      window.define = undefined;
+      try {
+        for (const name of ["jszip.min.js", "docx-preview.min.js"])
+          await new Promise((resolve, reject) => {
+            const script = el("script");
+            script.src = "/static/vendor/docx-preview-0.4.1/" + name;
+            script.onload = resolve;
+            script.onerror = () =>
+              reject(new Error("The Word preview library could not load."));
+            document.head.append(script);
+          });
+      } finally {
+        window.define = amd;
+      }
+      if (!window.docx?.renderAsync)
+        throw new Error("The Word preview library could not load.");
+      return window.docx;
+    })();
+    docxLibrary.catch(() => (docxLibrary = null));
+    return docxLibrary;
+  }
+  async function ensureViewer() {
+    if (!state.view) {
+      const module = await loadViewerModule();
+      state.view = new module.DocumentViewer((error) =>
+        toast("PDF viewer: " + error.message, true),
+      );
+    }
+    return state.view;
+  }
+  function docxPane() {
+    let pane = $("docx-preview");
+    if (!pane) {
+      pane = el("div", "docx-preview");
+      pane.id = "docx-preview";
+      pane.hidden = true;
+      $("pdf-container").after(pane);
+    }
+    return pane;
+  }
+  // Scale the Word pages like PDF.js does: follow the preview zoom selector.
+  function fitDocx() {
+    const pane = $("docx-preview");
+    const wrapper = pane?.querySelector(".docx-wrapper");
+    const page = wrapper?.querySelector("section.docx");
+    if (!page || pane.hidden) return;
+    wrapper.style.zoom = "";
+    const width = page.offsetWidth + 24,
+      height = page.offsetHeight + 24,
+      value = $("pdf-zoom").value;
+    const zoom =
+      value === "page-width"
+        ? pane.clientWidth / width
+        : value === "page-fit"
+          ? Math.min(pane.clientWidth / width, pane.clientHeight / height)
+          : Number(value) || 1;
+    wrapper.style.zoom = String(Math.max(0.1, zoom));
+  }
+  $("pdf-zoom")?.addEventListener("change", fitDocx);
+  if ($("md-doc-preview"))
+    new ResizeObserver(() => fitDocx()).observe($("md-doc-preview"));
+  function setPreviewKind(label, badge) {
+    const kind = document.querySelector(".preview-kind");
+    if (!kind) return;
+    kind.replaceChildren(
+      document.createTextNode(label + " "),
+      el("span", "exact-badge", badge),
+    );
+  }
+  function leaveFilePreview() {
+    if (!state.fileView) return;
+    state.fileView = null;
+    const pane = $("docx-preview");
+    if (pane) {
+      pane.hidden = true;
+      pane.replaceChildren();
+    }
+    setPreviewKind("PDF", "Final output");
+  }
+  async function previewFile(path) {
+    const url = workspaceUrl("/api/asset?path=" + encodeURIComponent(path));
+    const filename = path.split("/").pop();
+    const word = !/\.pdf$/i.test(path);
+    // Stop the Markdown preview so a finishing render cannot replace this file.
+    clearTimeout(state.timer);
+    const jobKey = crypto.randomUUID();
+    state.jobKey = jobKey;
+    if (state.job)
+      api("/api/jobs/" + state.job, { method: "DELETE" }).catch(() => {});
+    state.pinned = null;
+    state.revision++;
+    state.artifact = null;
+    state.artifactPath = null;
+    state.previewPages = [];
+    state.error = null;
+    state.fileView = { path, url, filename, word };
+    state.view?.invalidate();
+    $("preview-document").textContent = path;
+    $("preview-document").title = path;
+    setPreviewKind(word ? "Word" : "PDF", "Workspace file");
+    setRenderState("Loading", "updating");
+    const pane = docxPane();
+    try {
+      if (word) {
+        const docx = await loadDocxLibrary();
+        const response = await fetch(url);
+        if (!response.ok)
+          throw new Error(`Could not read ${filename} (${response.status})`);
+        const data = await response.blob();
+        if (state.jobKey !== jobKey) return;
+        // Cover the PDF viewer rather than hide it (PDF.js dislikes hidden containers).
+        $("pdf-thumbnails").hidden = true;
+        $("preview-empty").hidden = true;
+        pane.replaceChildren();
+        pane.hidden = false;
+        await docx.renderAsync(data, pane, null, {
+          className: "docx",
+          inWrapper: true,
+          breakPages: true,
+          ignoreLastRenderedPageBreak: true,
+          renderHeaders: true,
+          renderFooters: true,
+          renderFootnotes: true,
+          renderEndnotes: true,
+          renderComments: true,
+          renderChanges: true,
+          experimental: true,
+          useBase64URL: true,
+        });
+        $("pdf-total").textContent = "—";
+        fitDocx();
+      } else {
+        pane.hidden = true;
+        pane.replaceChildren();
+        const view = await ensureViewer();
+        if (state.jobKey !== jobKey) return;
+        const artifact = { url, filename, format: "pdf" };
+        await view.load(artifact);
+        if (state.jobKey !== jobKey) return;
+        state.artifact = artifact;
+        state.artifactPath = path;
+      }
+      if (state.jobKey !== jobKey) return;
+      setRenderState("Workspace file", "");
+      $("preview-time").textContent = filename;
+    } catch (error) {
+      if (state.jobKey === jobKey) reportError(error);
+    }
+  }
+  // focus = false keeps keyboard focus where it is (a single click in the tree).
+  async function openFile(path, line = null, dependency = false, focus = true) {
     const file = state.files.find((file) => file.path === path);
+    if (file && FILE_PREVIEW.test(path)) {
+      if ($("preview-toggle").getAttribute("aria-pressed") !== "true") {
+        state.layout =
+          window.innerWidth <= 850 ? "preview" : state.lastPreviewLayout || "split";
+        applyLayout();
+      }
+      await previewFile(path);
+      return;
+    }
     if (file && ["pdf", "office", "image"].includes(file.type)) {
       window.open(
         workspaceUrl("/api/asset?path=" + encodeURIComponent(path)),
@@ -1121,9 +1498,10 @@
         state.editor.setPosition({ lineNumber: line, column: 1 });
         state.editor.revealLineInCenter(line);
       }
-      state.editor.focus();
+      if (focus) state.editor.focus();
     } else if (state.fallback) state.fallback.value = buffer.content;
     state.switching = false;
+    state.plugins?.emit("file", path);
     $("welcome").hidden = true;
     const parts = path.split("/");
     $("md-doc-filename").replaceChildren();
@@ -1146,7 +1524,8 @@
       (!state.pinned ||
         !/(^|\/)templates\//.test(path.replace(/^project:/, "")))
     ) {
-      if (state.pinned !== path) {
+      if (state.pinned !== path || state.fileView) {
+        leaveFilePreview();
         state.pinned = path;
         state.revision++;
         state.artifact = null;
@@ -1174,7 +1553,6 @@
     renderOutline();
     renderTree();
     persist();
-    if (window.innerWidth <= 850) $("workbench").classList.remove("mobile-nav");
     return buffer;
   }
   function renderTabs() {
@@ -1222,6 +1600,7 @@
       toast("Wait for the save to finish before closing this file.", true);
       return;
     }
+    let discarded = null;
     if (dirty(buffer)) {
       const choice = await confirmDialog(
         "Close unsaved document?",
@@ -1234,6 +1613,7 @@
       );
       if (!choice || choice === "cancel") return;
       if (choice === "save" && (!(await save(path)) || dirty(buffer))) return;
+      if (choice === "discard") discarded = buffer.content;
     }
     if (
       projection()?.segments.some((part) => part.path === path) ||
@@ -1262,6 +1642,33 @@
     }
     persist();
     renderTree();
+    if (discarded !== null) offerUndoDiscard(path, discarded, "Discarded changes to " + path);
+  }
+  // Discarding unsaved text is destructive, so it gets an Undo like a delete does:
+  // the text comes back into the file as an unsaved change.
+  function offerUndoDiscard(path, text, message) {
+    toast(message, false, {
+      label: "Undo",
+      run: () => undoDiscard(path, text).catch((error) => toast(error.message, true)),
+    });
+  }
+  async function undoDiscard(path, text) {
+    try {
+      await openFile(path);
+    } catch (error) {
+      throw new Error(`${path} could not be opened to restore the discarded text: ${error.message}`);
+    }
+    if (state.active !== path) return;
+    sourceValue(text);
+    const buffer = state.buffers.get(path);
+    if (buffer && buffer.content !== text) {
+      buffer.content = text;
+      buffer.edited = true;
+      state.revision++;
+      persist();
+      schedulePreview();
+    }
+    toast("Discarded changes restored. Save to keep them.");
   }
   async function save(path = null) {
     if (path === null && projection()) {
@@ -1347,6 +1754,7 @@
             persist();
             schedulePreview();
             d.close();
+            offerUndoDiscard(buffer.path, reviewedContent, "Your draft was replaced by the disk version");
           },
         },
         {
@@ -1430,7 +1838,10 @@
       return;
     if (event.data?.type === "md-doc-preview-ready") publishPreview(true);
     if (event.data?.type === "md-doc-preview-refresh") schedulePreview(0, true);
+    if (event.data?.type === "md-doc-preview-dock") dockPreview();
   });
+  // "Move to new window": the preview panel leaves the dock while its window is open and
+  // comes back when that window closes (or its "Dock in editor" button is used).
   function popOutPreview() {
     if (state.previewWindow && !state.previewWindow.closed) {
       state.previewWindow.focus();
@@ -1442,8 +1853,23 @@
       "md-doc-preview-" + state.client,
       "popup,width=1000,height=900,resizable=yes,scrollbars=yes",
     );
-    if (!state.previewWindow)
+    if (!state.previewWindow) {
       toast("Allow pop-ups for this editor to open the preview window.", true);
+      return;
+    }
+    state.panels?.hide("preview");
+    state.panels?.setDetached("preview", true);
+    clearInterval(state.previewWindowWatch);
+    state.previewWindowWatch = setInterval(() => {
+      if (!state.previewWindow || state.previewWindow.closed) dockPreview();
+    }, 500);
+  }
+  function dockPreview() {
+    clearInterval(state.previewWindowWatch);
+    if (state.previewWindow && !state.previewWindow.closed) state.previewWindow.close();
+    state.previewWindow = null;
+    state.panels?.setDetached("preview", false);
+    state.panels?.show("preview");
   }
   function schedulePreview(delay = state.previewDelay, force = false) {
     clearTimeout(state.timer);
@@ -1650,6 +2076,7 @@
       $("preview-recovery-link")?.remove();
       setRenderState("Current", "");
       scheduleSourceScroll();
+      state.plugins?.emit("preview", { path });
       $("preview-time").textContent =
         "Updated " +
         new Date().toLocaleTimeString([], {
@@ -1708,14 +2135,7 @@
       for (const issue of state.lintIssues) {
         const row = el("button", "diagnostic-info", `${issue.path}: ${issue.severity} — ${issue.message}`);
         row.title = "Open file";
-        row.onclick = async () => {
-          await openFile(issue.path);
-          if (issue.line && state.editor) {
-            state.editor.setPosition({ lineNumber: issue.line, column: 1 });
-            state.editor.revealLineInCenter(issue.line);
-            state.editor.focus();
-          }
-        };
+        row.onclick = () => openIssue(issue);
         group.append(row);
       }
       $("diagnostics-content").append(group);
@@ -1723,21 +2143,99 @@
       $("diagnostics-content").append(el("div", "diagnostic-info", "Workspace lint passed with no issues."));
     }
   }
+  async function openIssue(issue) {
+    await openFile(issue.path);
+    if (issue.line && state.editor) {
+      state.editor.setPosition({ lineNumber: issue.line, column: 1 });
+      state.editor.revealLineInCenter(issue.line);
+      state.editor.focus();
+    }
+  }
+  // Problems panel: workspace lint results, one row per issue, grouped by file.
+  function renderProblems(message = null) {
+    const container = $("problems-content");
+    container.replaceChildren();
+    // Accessibility view: the same rows, filtered to the accessibility checks.
+    const accessibility = state.lintIssues.filter((issue) => issue.category === "accessibility");
+    const toggle = $("problems-accessibility");
+    if (toggle) {
+      if (!accessibility.length) state.problemsAccessibilityOnly = false;
+      toggle.hidden = !accessibility.length;
+      toggle.textContent = `Accessibility (${accessibility.length})`;
+      toggle.setAttribute("aria-pressed", String(state.problemsAccessibilityOnly));
+      toggle.classList.toggle("active", state.problemsAccessibilityOnly);
+    }
+    const issues = state.problemsAccessibilityOnly ? accessibility : state.lintIssues;
+    const errors = issues.filter((issue) => issue.severity === "error").length;
+    $("problems-summary").textContent = issues.length
+      ? `${errors} error(s), ${issues.length - errors} warning(s)`
+      : "";
+    if (message) {
+      container.append(el("div", "diagnostic-info", message));
+      return;
+    }
+    if (!issues.length) {
+      container.append(
+        el(
+          "div",
+          "diagnostic-info",
+          state.lintRevision === null
+            ? "Use Check workspace to list problems in every document."
+            : "No problems in this workspace.",
+        ),
+      );
+      return;
+    }
+    const files = new Map();
+    for (const issue of issues) {
+      if (!files.has(issue.path)) files.set(issue.path, []);
+      files.get(issue.path).push(issue);
+    }
+    const list = el("ul", "problems-list");
+    list.setAttribute("aria-label", "Problems");
+    for (const [path, found] of files) {
+      const file = el("li", "problems-file");
+      const heading = el("div", "problems-file-name");
+      heading.append(icon("file"), el("span", null, path), el("span", "document-count", String(found.length)));
+      const rows = el("ul");
+      for (const issue of found) {
+        const item = el("li");
+        const row = el("button", "problem-row " + (issue.severity === "error" ? "error" : "warning"));
+        row.type = "button";
+        row.dataset.problemPath = issue.path;
+        row.title = "Open " + issue.path + (issue.line ? " at line " + issue.line : "");
+        row.append(
+          icon(issue.severity === "error" ? "alert" : "help"),
+          el("span", "problem-message", issue.message),
+          el("span", "problem-location", issue.line ? `Ln ${issue.line}` : ""),
+        );
+        row.onclick = () => openIssue(issue).catch((error) => toast(error.message, true));
+        item.append(row);
+        rows.append(item);
+      }
+      file.append(heading, rows);
+      list.append(file);
+    }
+    container.append(list);
+  }
   async function checkWorkspace() {
     state.lintRevision = null;
     state.lintIssues = [];
-    $("diagnostics-panel").hidden = false;
+    state.panels?.show("problems");
+    renderProblems("Checking workspace…");
     $("diagnostics-content").replaceChildren(el("div", "diagnostic-info", "Checking workspace…"));
     try {
       const result = await api("/api/lint", { method: "POST", body: JSON.stringify({ path: state.active || "", buffers: buffers(), revision: state.revision }) });
       state.lintIssues = result.issues;
       state.lintRevision = result.revision;
       renderDiagnostics();
+      renderProblems();
       $("diagnostic-count").replaceChildren(
         icon(result.issues.length ? "alert" : "check"),
         document.createTextNode(result.issues.length ? `${result.issues.length} lint issue(s)` : "No issues"),
       );
     } catch (error) {
+      renderProblems("Workspace check failed: " + error.message);
       $("diagnostics-content").replaceChildren(el("div", "diagnostic-error", error.message));
       $("diagnostic-count").replaceChildren(
         icon("alert"),
@@ -1979,12 +2477,7 @@
     );
   }
   function nav(name) {
-    if (
-      state.nav === name &&
-      !$("workbench").classList.contains("nav-hidden") &&
-      (window.innerWidth > 850 ||
-        $("workbench").classList.contains("mobile-nav"))
-    ) {
+    if (state.nav === name && state.panels?.isShown("explorer")) {
       actions["nav-toggle"]();
       return;
     }
@@ -1998,6 +2491,7 @@
       git: "SOURCE CONTROL",
     };
     $("sidebar-title").textContent = titles[name];
+    syncExplorerTitle();
     for (const id of [
       "md-doc-tree",
       "search-panel",
@@ -2019,8 +2513,7 @@
     document
       .querySelectorAll(".rail-button[data-nav]")
       .forEach((b) => b.classList.toggle("active", b.dataset.nav === name));
-    $("workbench").classList.remove("nav-hidden");
-    if (window.innerWidth <= 850) $("workbench").classList.toggle("mobile-nav");
+    state.panels?.show("explorer");
     if (name === "search") $("workspace-query").focus();
     if (name === "shared") openShared();
     if (name === "git") loadGit().catch((error) => toast(error.message, true));
@@ -2042,178 +2535,72 @@
     button.setAttribute("aria-pressed", String(dark));
     store("appearance", state.appearance);
   }
+  function syncExplorerTitle() {
+    const title = $("sidebar-title").textContent;
+    state.panels?.setTitle("explorer", title.charAt(0) + title.slice(1).toLowerCase());
+  }
+  // The dock owns geometry; this keeps the studio's own markers in step with it.
   function applyLayout() {
+    const panels = state.panels;
+    if (!panels) return;
     const bench = $("workbench");
-    if (["split", "horizontal"].includes(state.layout))
-      state.lastPreviewLayout = state.layout;
-    const previewVisible = state.layout !== "source" &&
-      (window.innerWidth > 850 || ["preview", "horizontal"].includes(state.layout));
-    $("preview-toggle").setAttribute("aria-pressed", String(previewVisible));
-    $("preview-toggle").title = previewVisible ? "Hide preview" : "Show preview";
-    $("preview-toggle-label").textContent = previewVisible ? "Hide preview" : "Show preview";
+    const preview = panels.isShown("preview");
+    const editor = panels.isShown("editor");
+    let layout = "split";
+    if (!preview) layout = "source";
+    else if (!editor || panels.isMaximized("preview")) layout = "preview";
+    else {
+      const a = panels.box("editor"),
+        b = panels.box("preview");
+      if (a && b && (b.top >= a.bottom - 2 || a.top >= b.bottom - 2)) layout = "horizontal";
+    }
+    state.layout = layout;
+    if (["split", "horizontal"].includes(layout)) state.lastPreviewLayout = layout;
     for (const value of ["source", "preview", "horizontal"])
-      bench.classList.toggle("layout-" + value, state.layout === value);
-    const available =
-      bench.clientWidth -
-      46 -
-      (bench.classList.contains("nav-hidden") ? 0 : state.navWidth) -
-      10;
-    const width = Math.max(
-      320,
-      Math.min(available - 320, available * state.editRatio),
-    );
-    const navHidden = bench.classList.contains("nav-hidden");
-    bench.style.setProperty(
-      "--nav-width",
-      (navHidden ? 0 : state.navWidth) + "px",
-    );
-    bench.style.setProperty("--nav-splitter-width", navHidden ? "0px" : "5px");
-    bench.style.setProperty("--edit-fraction", Math.max(0, width) + "px");
-    bench.style.setProperty(
-      "--horizontal-split",
-      state.horizontalRatio * 100 + "%",
-    );
-    $("preview-splitter").setAttribute(
-      "aria-orientation",
-      state.layout === "horizontal" ? "horizontal" : "vertical",
-    );
-    $("preview-splitter").setAttribute(
-      "aria-valuenow",
-      String(Math.round(available - width)),
-    );
-    $("preview-splitter").setAttribute(
-      "aria-valuemax",
-      String(Math.max(320, available - 320)),
-    );
-    $("nav-splitter").setAttribute(
-      "aria-valuenow",
-      String(Math.round(state.navWidth)),
-    );
+      bench.classList.toggle("layout-" + value, layout === value);
+    bench.classList.toggle("nav-hidden", !panels.isShown("explorer"));
+    $("preview-toggle").setAttribute("aria-pressed", String(preview));
+    $("preview-toggle").title = (preview ? "Hide preview" : "Show preview") + " (Ctrl Shift V)";
+    $("preview-toggle-label").textContent = preview ? "Hide preview" : "Show preview";
+    $("preview-toggle").setAttribute("aria-label", preview ? "Hide preview" : "Show preview");
     state.editor?.layout();
     state.view?.resize();
-    store("layout", {
-      layout: state.layout,
-      navWidth: state.navWidth,
-      editRatio: state.editRatio,
-      horizontalRatio: state.horizontalRatio,
-      navHidden: $("workbench").classList.contains("nav-hidden"),
-    });
   }
-  function splitters() {
-    for (const id of ["nav-splitter", "preview-splitter"]) {
-      const node = $(id);
-      node.onpointerdown = (event) => {
-        if (event.button !== 0) return;
-        const start = event.clientX,
-          startY = event.clientY,
-          navWidth = state.navWidth,
-          ratio = state.editRatio,
-          horizontal = state.horizontalRatio;
-        node.setPointerCapture(event.pointerId);
-        node.classList.add("resizing");
-        $("resize-shield").hidden = false;
-        const available = $("workbench").clientWidth - 46 - state.navWidth - 10;
-        node.onpointermove = (move) => {
-          if (id === "nav-splitter")
-            state.navWidth = Math.max(
-              180,
-              Math.min(420, navWidth + move.clientX - start),
-            );
-          else if (state.layout === "horizontal")
-            state.horizontalRatio = Math.max(
-              0.2,
-              Math.min(
-                0.8,
-                horizontal +
-                  (move.clientY - startY) / $("workbench").clientHeight,
-              ),
-            );
-          else
-            state.editRatio = Math.max(
-              320 / available,
-              Math.min(
-                1 - 320 / available,
-                ratio + (move.clientX - start) / available,
-              ),
-            );
-          applyLayout();
-        };
-        const end = () => {
-          node.onpointermove = null;
-          node.classList.remove("resizing");
-          $("resize-shield").hidden = true;
-        };
-        node.onpointerup = end;
-        node.onlostpointercapture = end;
-      };
-      node.ondblclick = () => {
-        if (id === "nav-splitter") state.navWidth = 240;
-        else {
-          state.editRatio = 0.5;
-          state.horizontalRatio = 0.5;
-        }
-        applyLayout();
-      };
-      node.onkeydown = (event) => {
-        const directions = {
-          ArrowLeft: -1,
-          ArrowUp: -1,
-          ArrowRight: 1,
-          ArrowDown: 1,
-        };
-        if (!(event.key in directions) && !["Home", "End"].includes(event.key))
-          return;
-        event.preventDefault();
-        const amount = event.shiftKey ? 64 : 16;
-        if (id === "nav-splitter") {
-          state.navWidth =
-            event.key === "Home"
-              ? 180
-              : event.key === "End"
-                ? 420
-                : Math.max(
-                    180,
-                    Math.min(
-                      420,
-                      state.navWidth + directions[event.key] * amount,
-                    ),
-                  );
-        } else {
-          const available =
-            $("workbench").clientWidth - 46 - state.navWidth - 10;
-          if (state.layout === "horizontal")
-            state.horizontalRatio =
-              event.key === "Home"
-                ? 0.2
-                : event.key === "End"
-                  ? 0.8
-                  : Math.max(
-                      0.2,
-                      Math.min(
-                        0.8,
-                        state.horizontalRatio +
-                          (directions[event.key] * amount) /
-                            $("workbench").clientHeight,
-                      ),
-                    );
-          else
-            state.editRatio =
-              event.key === "Home"
-                ? 320 / available
-                : event.key === "End"
-                  ? 1 - 320 / available
-                  : Math.max(
-                      320 / available,
-                      Math.min(
-                        1 - 320 / available,
-                        state.editRatio +
-                          (directions[event.key] * amount) / available,
-                      ),
-                    );
-        }
-        applyLayout();
-      };
+  function applyLayoutPreset(value) {
+    const panels = state.panels;
+    if (value === "source") {
+      panels.show("editor");
+      panels.hide("preview");
+    } else if (value === "preview") {
+      panels.show("preview");
+      panels.hide("editor");
+    } else {
+      panels.move("preview", "editor", value === "horizontal" ? "bottom" : "right");
     }
+    applyLayout();
+  }
+  async function resetLayout() {
+    await state.panels.reset();
+    if (state.focusRestore) {
+      state.focusRestore = null;
+      $("studio").classList.remove("focus");
+    }
+    syncExplorerTitle();
+    applyLayout();
+    toast("Layout reset.");
+  }
+  function setFocusMode(on) {
+    const studio = $("studio");
+    if (on === studio.classList.contains("focus")) return;
+    studio.classList.toggle("focus", on);
+    if (on) {
+      state.focusRestore = { explorer: state.panels.isShown("explorer") };
+      state.panels.hide("explorer");
+    } else {
+      if (state.focusRestore?.explorer) state.panels.show("explorer");
+      state.focusRestore = null;
+    }
+    applyLayout();
   }
   function insert(kind, value = null) {
     if (!current()) return;
@@ -2524,7 +2911,14 @@
         control.prepend(icon("file"));
         control.disabled = !item.path;
         control.onclick = () => openDependency(item.path);
-        includes.append(control);
+        const row = el("div", "include-row");
+        const inline = el("button", "text-button", "Inline");
+        inline.title = "Replace the include with the template's text in this document";
+        inline.disabled = !item.found;
+        inline.onclick = () =>
+          inlineInclude(item.name).catch((e) => toast(e.message, true));
+        row.append(control, inline);
+        includes.append(row);
       }
       if (!(data.includes || []).length)
         includes.append(el("p", "inspector-note", "No included templates."));
@@ -2729,6 +3123,120 @@
     };
     return button;
   }
+  function exportWorkspace() {
+    const body = el("div");
+    body.append(
+      el(
+        "p",
+        null,
+        "Build every Markdown document in this workspace from the files saved on disk and download a ZIP of all outputs. Unsaved edits in the editor are not included.",
+      ),
+    );
+    const select = el("select", "input");
+    for (const [value, label] of [
+      ["", "Per-document config (default)"],
+      ["pdf", "PDF only"],
+      ["docx", "Word only"],
+      ["dotx", "Word templates only"],
+      ["pptx", "PowerPoint only"],
+      ["all", "Every format"],
+    ]) {
+      const option = el("option", null, label);
+      option.value = value;
+      select.append(option);
+    }
+    body.append(el("label", null, "Output formats"));
+    body.append(select);
+    dialog("Export workspace", body, [
+      {
+        label: "Start export",
+        primary: true,
+        run: () => startWorkspaceExport(select.value),
+      },
+    ]);
+  }
+  async function startWorkspaceExport(format) {
+    let job;
+    try {
+      job = await api("/api/workspace/export", {
+        method: "POST",
+        body: JSON.stringify({ format }),
+      });
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    }
+    const body = $("dialog-body");
+    const actions = $("dialog-actions");
+    const render = (data) => {
+      const total = data.total || 0;
+      const done = data.done || 0;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      body.replaceChildren();
+      body.append(el("p", null, "Building the workspace…"));
+      const bar = el("div", "progress");
+      const fill = el("div", "progress-fill");
+      fill.style.width = pct + "%";
+      bar.append(fill);
+      body.append(bar);
+      body.append(
+        el(
+          "p",
+          "progress-label",
+          total ? done + " / " + total + " documents" : "Counting documents…",
+        ),
+      );
+    };
+    render(job);
+    actions.replaceChildren();
+    const finish = (node) => {
+      actions.append(node);
+    };
+    const tick = async () => {
+      let data;
+      try {
+        data = await api("/api/workspace/export/" + job.job_id);
+      } catch {
+        return;
+      }
+      if (data.state === "succeeded") {
+        clearInterval(timer);
+        toast("Workspace export ready: " + data.filename);
+        body.replaceChildren();
+        body.append(el("p", null, "Export complete — " + data.filename));
+        const download = () => {
+          const link = el("a");
+          link.href =
+            workspaceUrl("/api/workspace/export/" + job.job_id + "/download");
+          link.download = data.filename;
+          document.body.append(link);
+          link.click();
+          link.remove();
+        };
+        const again = el("button", "button", "Download again");
+        again.type = "button";
+        again.onclick = download;
+        const close = el("button", "button primary", "Done");
+        close.type = "button";
+        close.onclick = () => $("form-dialog").close();
+        finish(again);
+        finish(close);
+        download();
+      } else if (data.state === "failed") {
+        clearInterval(timer);
+        body.replaceChildren();
+        body.append(el("p", "progress-error", data.error || "Export failed"));
+        const close = el("button", "button primary", "Close");
+        close.type = "button";
+        close.onclick = () => $("form-dialog").close();
+        finish(close);
+      } else {
+        render(data);
+      }
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+  }
   function exportMenu() {
     const body = el("div");
     body.append(
@@ -2774,11 +3282,16 @@
       ["preview", "Preview only", "Review the complete document", "file"],
     ])
       body.append(
-        option(label, description, iconName, () => {
-          state.layout = value;
-          applyLayout();
-        }),
+        option(label, description, iconName, () => applyLayoutPreset(value)),
       );
+    body.append(
+      option(
+        "Reset layout",
+        "Put every panel back where it started",
+        "refresh",
+        () => resetLayout(),
+      ),
+    );
     dialog("Workspace layout", body);
   }
   // ── Popup menus ──────────────────────────────────────────────────────────
@@ -2888,18 +3401,361 @@
       blank: `# ${title}\n\n`,
     }[kind];
   }
-  // Creates untitled.md (or the next free name) and opens it; rename it from the file menu.
-  async function createDocument(kind) {
-    const path = freeImportPath(targetDir() + "untitled.md", importTaken());
-    const title = path.split("/").pop().replace(/\.md$/, "").replace(/[-_]/g, " ");
+  // ── Inline create and rename in the tree (as VS Code's Explorer does) ────
+  // One editable row at a time: { mode: "file" | "folder" | "rename", dir, path, kind }.
+  // Enter confirms, Escape cancels, and moving focus away confirms a non-empty name.
+  const dirOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+  const joinPath = (dir, name) => (dir ? dir + "/" + name : name);
+  const extensionOf = (name) => (name.lastIndexOf(".") > 0 ? name.slice(name.lastIndexOf(".")) : "");
+  const stemLength = (name) => (extensionOf(name) ? name.length - extensionOf(name).length : name.length);
+  const targetFolder = () => targetDir().replace(/\/$/, "");
+  function treeEntries() {
+    const paths = new Set(state.files.map((file) => file.path));
+    const walk = (nodes) =>
+      nodes.forEach((node) => {
+        if (node.type === "dir") {
+          paths.add(node.path);
+          walk(node.children || []);
+        }
+      });
+    walk(state.tree);
+    return paths;
+  }
+  // The name the server receives: a new document without an extension becomes .md.
+  const inlineFinalName = (edit, name) =>
+    edit.mode === "file" && !extensionOf(name) ? name + ".md" : name;
+  function inlineProblem(edit, raw) {
+    const name = raw.trim();
+    if (!name) return "A file or folder name must be provided.";
+    if (/[\\/]/.test(name)) return "Enter a name without folder separators.";
+    if (name.startsWith(".")) return "Names starting with a dot are hidden from the workspace.";
+    const final = inlineFinalName(edit, name);
+    if (edit.mode === "file" && ![".md", ".css", ".yml", ".yaml"].includes(extensionOf(final).toLowerCase()))
+      return "Use a Markdown (.md), YAML (.yml) or CSS (.css) name.";
+    const dir = edit.mode === "rename" ? dirOf(edit.path) : edit.dir;
+    const path = joinPath(dir, final);
+    if (path !== edit.path && treeEntries().has(path))
+      return `A file or folder ${final} already exists at this location. Choose a different name.`;
+    return "";
+  }
+  // Opens the Files view and the folders down to `dir`, so the row can be shown.
+  function revealInTree(dir) {
+    if (state.panels && !state.panels.isShown("explorer")) {
+      state.panels.show("explorer");
+      applyLayout();
+    }
+    if (state.nav !== "files") nav("files");
+    store("rootCollapsed", false);
+    store("treeSections", {});
+    $("file-filter").value = "";
+    const folders = new Set(readStorage("folders", []));
+    const parts = dir ? dir.split("/") : [];
+    parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join("/")));
+    store("folders", [...folders]);
+  }
+  function inlineRow(edit) {
+    const row = el("div", "tree-inline");
+    const line = el("div", "tree-inline-line");
+    line.append(
+      icon(edit.mode === "folder" || edit.folder ? "folder" : edit.mode === "rename" ? "edit" : "markdown"),
+    );
+    const input = el("input", "input tree-inline-input");
+    input.value = edit.value;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.setAttribute(
+      "aria-label",
+      edit.mode === "folder" ? "New folder name" : edit.mode === "file" ? "New document name" : "Rename " + edit.path,
+    );
+    const message = el("div", "tree-inline-message");
+    message.setAttribute("role", "alert");
+    message.hidden = true;
+    const showProblem = (text) => {
+      message.textContent = text;
+      message.hidden = !text;
+      input.setAttribute("aria-invalid", String(!!text));
+    };
+    input.oninput = () => {
+      edit.value = input.value;
+      showProblem(input.value.trim() ? inlineProblem(edit, input.value) : "");
+    };
+    input.onkeydown = (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitInlineEdit(edit, false);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        endInlineEdit(edit);
+      }
+    };
+    input.onblur = () => {
+      // A dialog this edit opened (the extension warning) takes focus without ending it.
+      if (state.inlineEdit === edit && !edit.busy) commitInlineEdit(edit, true);
+    };
+    line.append(input);
+    row.append(line, message);
+    edit.input = input;
+    edit.showProblem = showProblem;
+    return row;
+  }
+  function selectStem(edit) {
+    const input = edit.input;
+    if (!input?.isConnected) return;
+    input.focus();
+    // Folders select the whole name; files only the part before the extension.
+    input.setSelectionRange(
+      0,
+      edit.mode === "folder" || edit.folder ? input.value.length : stemLength(input.value),
+    );
+  }
+  function startInlineEdit(edit) {
+    if (state.inlineEdit) endInlineEdit(state.inlineEdit, false);
+    revealInTree(edit.mode === "rename" ? dirOf(edit.path) : edit.dir);
+    edit.value ??= "";
+    state.inlineEdit = edit;
+    renderTree();
+    if (!edit.input?.isConnected) {
+      state.inlineEdit = null;
+      renderTree();
+      toast("That folder is not in the file tree. Refresh the files and try again.", true);
+      return;
+    }
+    edit.input.scrollIntoView({ block: "nearest" });
+    selectStem(edit);
+  }
+  // Leaves inline editing; returns keyboard focus to the tree unless told not to.
+  function endInlineEdit(edit, refocus = true, focusPath = null) {
+    if (state.inlineEdit !== edit) return;
+    state.inlineEdit = null;
+    renderTree();
+    if (refocus)
+      focusTreeRow(focusPath ?? (edit.mode === "rename" ? edit.path : edit.dir));
+  }
+  function focusTreeRow(path) {
+    const rows = [...$("md-doc-tree").querySelectorAll("button.tree-file, summary[data-folder]")];
+    const row = rows.find((node) => (node.dataset.path ?? node.dataset.folder) === path);
+    (row || $("tree-root-toggle")).focus();
+  }
+  async function commitInlineEdit(edit, fromBlur) {
+    if (state.inlineEdit !== edit || edit.busy) return;
+    const name = edit.input.value.trim();
+    if (!name || (edit.mode === "rename" && name === basenameOf(edit.path))) {
+      if (!name && !fromBlur) {
+        edit.showProblem(inlineProblem(edit, name));
+        return;
+      }
+      endInlineEdit(edit, !fromBlur);
+      return;
+    }
+    const problem = inlineProblem(edit, name);
+    if (problem) {
+      if (fromBlur) {
+        endInlineEdit(edit, false);
+        toast(problem, true);
+      } else edit.showProblem(problem);
+      return;
+    }
+    edit.busy = true;
+    try {
+      if ((await applyInlineEdit(edit, name)) === false) {
+        edit.busy = false;
+        if (state.inlineEdit === edit) selectStem(edit);
+      }
+    } catch (error) {
+      edit.busy = false;
+      if (state.inlineEdit !== edit) toast(error.message, true);
+      else if (fromBlur) {
+        endInlineEdit(edit, false);
+        toast(error.message, true);
+      } else {
+        edit.showProblem(error.message);
+        selectStem(edit);
+      }
+    }
+  }
+  const basenameOf = (path) => path.split("/").pop();
+  const fileBusy = (path) =>
+    state.buffers.has(path) && (dirty(state.buffers.get(path)) || state.buffers.get(path).saving);
+  async function applyInlineEdit(edit, name) {
+    const post = (body) => api("/api/files/action", { method: "POST", body: JSON.stringify(body) });
+    if (edit.mode === "folder") {
+      const path = joinPath(edit.dir, name);
+      await post({ action: "folder", path });
+      state.inlineEdit = null;
+      pickFolder(path);
+      await loadTree();
+      focusTreeRow(path);
+      return true;
+    }
+    if (edit.mode === "file") {
+      const final = inlineFinalName(edit, name);
+      const path = joinPath(edit.dir, final);
+      const title = final.slice(0, stemLength(final)).replace(/[-_]/g, " ");
+      const content = extensionOf(final).toLowerCase() === ".md" ? scaffold(edit.kind || "blank", title) : "";
+      await post({ action: "new", path, content });
+      state.inlineEdit = null;
+      await loadTree();
+      await openFile(path);
+      return true;
+    }
+    if (edit.folder) return renameFolder(edit, name);
+    const before = extensionOf(basenameOf(edit.path));
+    const after = extensionOf(name);
+    if (before.toLowerCase() !== after.toLowerCase()) {
+      const change = after ? `from ${before || "no extension"} to ${after}` : `by removing ${before}`;
+      const keep = await confirmDialog(
+        "Change the file extension?",
+        `Renaming ${basenameOf(edit.path)} to ${name} changes its type ${change}. ` +
+          "md-doc builds only .md documents, and the file may open differently.",
+        [
+          { label: "Cancel", value: false },
+          { label: after ? `Use ${after}` : `Remove ${before}`, value: true, primary: true },
+        ],
+      );
+      if (!keep) return false;
+    }
+    if (fileBusy(edit.path)) throw new Error("Save or close this file before renaming it.");
+    const destination = joinPath(dirOf(edit.path), name);
+    await post({ action: "rename", path: edit.path, destination });
+    state.inlineEdit = null;
+    const wasOpen = state.buffers.has(edit.path);
+    if (wasOpen) await closeFile(edit.path);
+    await loadTree();
+    if (wasOpen) await openFile(destination, null, false, false);
+    focusTreeRow(destination);
+    return true;
+  }
+  // ── Folders: rename and delete ───────────────────────────────────────────
+  const insideFolder = (folder, path) => path.startsWith(folder + "/");
+  const openInside = (folder) => [...state.buffers.keys()].filter((path) => insideFolder(folder, path));
+  // The top-level folders of a multi-workspace tree are workspaces, not folders.
+  const isWorkspaceRoot = (path) =>
+    !path || state.tree.some((node) => node.workspace && node.path === path);
+  async function renameFolder(edit, name) {
+    const from = edit.path;
+    if (openInside(from).some(fileBusy))
+      throw new Error("Save or close the files in this folder before renaming it.");
+    const to = joinPath(dirOf(from), name);
     await api("/api/files/action", {
       method: "POST",
-      body: JSON.stringify({ action: "new", path, content: scaffold(kind, title) }),
+      body: JSON.stringify({ action: "rename", path: from, destination: to }),
+    });
+    state.inlineEdit = null;
+    const moved = (path) => (path === from || insideFolder(from, path) ? to + path.slice(from.length) : path);
+    store("folders", readStorage("folders", []).map(moved));
+    if (state.targetFolder != null) state.targetFolder = moved(state.targetFolder);
+    await loadTree();
+    await moveOpenBuffers(from, to);
+    focusTreeRow(to);
+    return true;
+  }
+  // Open tabs follow a renamed folder. They are all saved (renaming waits for that),
+  // so each is simply read again from its new path.
+  async function moveOpenBuffers(from, to) {
+    const paths = openInside(from);
+    if (!paths.length) return;
+    const moved = (path) => to + path.slice(from.length);
+    const active = paths.includes(state.active) ? state.active : null;
+    if (active) state.active = null;
+    for (const path of paths) {
+      const old = state.buffers.get(path);
+      state.buffers.delete(path);
+      old.model?.dispose();
+      try {
+        const buffer = await loadBuffer(moved(path));
+        buffer.edited = old.edited;
+        buffer.tabHidden = old.tabHidden;
+        buffer.viewState = old.viewState;
+      } catch {
+        /* gone from disk meanwhile: its tab closes */
+      }
+    }
+    if (state.pinned && paths.includes(state.pinned)) {
+      state.pinned = moved(state.pinned);
+      state.revision++;
+      schedulePreview();
+    }
+    if (active) await openFile(moved(active), null, false, false);
+    persist();
+    renderTree();
+  }
+  function renameFolderInline(path) {
+    if (isWorkspaceRoot(path)) {
+      toast("Workspaces are renamed in the workspace settings, not in the tree.", true);
+      return;
+    }
+    if (openInside(path).some(fileBusy)) {
+      toast("Save or close the files in this folder before renaming it.", true);
+      return;
+    }
+    startInlineEdit({ mode: "rename", path, folder: true, value: basenameOf(path) });
+  }
+  async function restoreFromTrash(path, id) {
+    await api("/api/files/action", {
+      method: "POST",
+      body: JSON.stringify({ action: "restore", path, destination: id }),
     });
     await loadTree();
-    await openFile(path);
   }
-  const newDocumentMenu = (anchor = menuAnchor()) =>
+  // Delete on a folder: confirm, move the whole folder to trash, offer Undo.
+  async function trashFolder(path) {
+    if (isWorkspaceRoot(path)) {
+      toast("A workspace cannot be moved to trash from the editor.", true);
+      return;
+    }
+    const busy = () => openInside(path).some(fileBusy);
+    if (busy()) {
+      toast("Save or close the files in this folder before moving it to trash.", true);
+      return;
+    }
+    const count = state.files.filter((file) => insideFolder(path, file.path)).length;
+    const choice = await confirmDialog(
+      "Move folder to trash?",
+      `${path} and everything in it (${count} ${count === 1 ? "file" : "files"}) will be moved ` +
+        "to the editor trash. Restore it from Show trash in the Files menu (kept for 30 days).",
+      [
+        { label: "Cancel", value: false },
+        { label: "Move to trash", value: true, danger: true },
+      ],
+    );
+    if (!choice) return;
+    if (busy()) {
+      toast("A file in this folder changed while the dialog was open. Save or close it first.", true);
+      return;
+    }
+    const result = await api("/api/files/action", {
+      method: "POST",
+      body: JSON.stringify({ action: "trash", path }),
+    });
+    // The active tab closes last, so closing it never opens another doomed tab.
+    const doomed = openInside(path).sort((a, b) => (a === state.active) - (b === state.active));
+    for (const open of doomed) if (state.buffers.has(open)) await closeFile(open);
+    if (state.targetFolder != null && (state.targetFolder === path || insideFolder(path, state.targetFolder)))
+      state.targetFolder = dirOf(path);
+    await loadTree();
+    toast("Moved folder to trash", false, {
+      label: "Undo",
+      run: () => restoreFromTrash(path, result.restore).catch((error) => toast(error.message, true)),
+    });
+  }
+  const focusEditor = () => state.panels?.focusPanel("editor");
+  function renameInline(path) {
+    if (fileBusy(path)) {
+      toast("Save or close this file before renaming it.", true);
+      return;
+    }
+    startInlineEdit({ mode: "rename", path, value: basenameOf(path) });
+  }
+  // New documents are created inline: pick a kind, then name it in the tree.
+  function createDocument(kind, dir = targetFolder()) {
+    const name = basenameOf(freeImportPath(joinPath(dir, "untitled.md"), treeEntries()));
+    startInlineEdit({ mode: "file", dir, kind, value: name });
+  }
+  function newFolderInline(dir = targetFolder()) {
+    startInlineEdit({ mode: "folder", dir, value: "" });
+  }
+  const newDocumentMenu = (anchor = menuAnchor(), dir = targetFolder()) =>
     popupMenu(
       anchor,
       "New document",
@@ -2907,47 +3763,62 @@
         label,
         description,
         iconName,
-        () => createDocument(kind),
+        () => createDocument(kind, dir),
       ]),
     );
-  function newFolderDialog(prefix = targetDir()) {
-    dialog(
-      "Create a folder",
-      `<label for="folder-path">Folder path</label><input class="input" id="folder-path" value="${escape(prefix)}" placeholder="clients/new-client">`,
-      [
-        { label: "Cancel", run: (d) => d.close() },
-        {
-          label: "Create folder",
-          primary: true,
-          run: async (d) => {
-            await api("/api/files/action", {
-              method: "POST",
-              body: JSON.stringify({ action: "folder", path: $("folder-path").value.trim() }),
-            });
-            d.close();
-            await loadTree();
-          },
-        },
-      ],
-    );
+  // _meta.yml is never created behind the user's back: this is the explicit way.
+  async function folderSettings(dir) {
+    const path = joinPath(dir, "_meta.yml");
+    if (!state.files.some((file) => file.path === path)) {
+      await api("/api/files/action", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "new",
+          path,
+          content: "# Settings inherited by documents in this folder\n",
+        }),
+      });
+      await loadTree();
+    }
+    await openFile(path);
   }
-  function folderMenu(path, event) {
-    pickFolder(path);
-    popupMenu({ x: event.clientX, y: event.clientY }, "Folder actions", [
+  // The actions every folder offers, in the toolbar's order.
+  function folderEntries(path, anchor = menuAnchor()) {
+    const hasSettings = state.files.some((file) => file.path === joinPath(path, "_meta.yml"));
+    return [
+      ["New document…", "Choose a kind, then name it here", "file-plus", () => newDocumentMenu(anchor, path)],
+      ["New folder", "Name it here in the tree", "folder-plus", () => newFolderInline(path)],
       [
         "Import documents here",
         "Word, PowerPoint, Excel, HTML or PDF",
         "upload",
-        () => chooseImportFiles((files) => importFiles(files)),
+        () => chooseImportFiles((files) => importFiles(files, path ? path + "/" : "")),
       ],
-      ...SCAFFOLDS.map(([kind, label, description, iconName]) => [
-        "New " + label.toLowerCase() + " here",
-        description,
-        iconName,
-        () => createDocument(kind),
-      ]),
-      ["New folder here", "Create a subfolder", "folder", () => newFolderDialog(path ? path + "/" : "")],
-    ]);
+      [
+        hasSettings ? "Open folder settings" : "Add folder settings",
+        hasSettings ? "Edit this folder's _meta.yml" : "Create _meta.yml for documents in this folder",
+        "settings",
+        () => folderSettings(path),
+      ],
+      ["Refresh files", "Reload the tree from disk", "refresh", () => loadTree()],
+      ["Show trash", "Restore deleted files and folders", "trash", () => showTrash()],
+    ];
+  }
+  function folderMenu(path, event) {
+    pickFolder(path);
+    const anchor = "clientX" in event ? { x: event.clientX, y: event.clientY } : event;
+    const own = isWorkspaceRoot(path)
+      ? []
+      : [
+          ["Rename", "Edit the name in place (F2)", "edit", () => renameFolderInline(path)],
+          [
+            "Move to trash",
+            "The folder and everything in it (Delete)",
+            "trash",
+            () => trashFolder(path).catch((error) => toast(error.message, true)),
+          ],
+        ];
+    popupMenu(anchor, "Folder actions", [...folderEntries(path, anchor), ...own]);
   }
 
   // ── Import ───────────────────────────────────────────────────────────────
@@ -3111,7 +3982,7 @@
     }
     if (failed.length) toast(failed.join("; "), true);
   }
-  // Moves everything an import wrote to the trash (recoverable from .editor-trash).
+  // Moves everything an import wrote to the trash (recoverable from Trash).
   async function undoImport(created) {
     if (created.some((path) => state.buffers.has(path) && dirty(state.buffers.get(path)))) {
       toast("Save or close the imported documents before undoing.", true);
@@ -3208,25 +4079,24 @@
       true,
     );
   }
+  // The same actions as the toolbar and the keyboard (F2, Delete), on one menu.
   function fileActions(path = state.active, anchor = menuAnchor()) {
     const entries = [];
-    if (path)
+    if (path) {
+      entries.push(["Open", "Show it in the editor (Enter)", "file", () => openFile(path)]);
       for (const [action, label, description, iconName] of [
-        ["rename", "Rename", "Change the name in this folder", "edit"],
+        ["rename", "Rename", "Edit the name in place (F2)", "edit"],
         ["move", "Move to…", "Choose a destination folder", "folder"],
         ["duplicate", "Duplicate", "Make a separate copy of this file", "copy"],
-        ["trash", "Move to trash", "Recoverable from the confirmation toast", "trash"],
+        ["trash", "Move to trash", "Undo from the confirmation toast (Delete)", "trash"],
       ])
         entries.push([label, description, iconName, () => fileAction(action, path)]);
-    entries.push([
-      "New folder",
-      "Create a folder with inherited settings",
-      "folder",
-      () => newFolderDialog(),
-    ]);
-    popupMenu(anchor, "File actions", entries);
+    }
+    const folder = path ? dirOf(path) : targetFolder();
+    popupMenu(anchor, "File actions", [...entries, ...folderEntries(folder, anchor)]);
   }
   async function fileAction(action, path) {
+    if (action === "rename") return renameInline(path);
     const move = action === "move";
     const unavailable = () => state.buffers.has(path) &&
       (dirty(state.buffers.get(path)) || state.buffers.get(path).saving);
@@ -3240,7 +4110,8 @@
     if (action === "trash") {
       const choice = await confirmDialog(
         "Move file to trash?",
-        path + " will be moved to .editor-trash in this workspace.",
+        path +
+          " will be moved to the editor trash. Restore it from Show trash in the Files menu (kept for 30 days).",
         [
           { label: "Cancel", value: false },
           { label: "Move to trash", value: true, danger: true },
@@ -3259,21 +4130,7 @@
       await loadTree();
       toast("Moved to trash", false, {
         label: "Undo",
-        run: async () => {
-          try {
-            await api("/api/files/action", {
-              method: "POST",
-              body: JSON.stringify({
-                action: "restore",
-                path,
-                destination: result.restore,
-              }),
-            });
-            await loadTree();
-          } catch (error) {
-            toast(error.message, true);
-          }
-        },
+        run: () => restoreFromTrash(path, result.restore).catch((error) => toast(error.message, true)),
       });
       return;
     }
@@ -3286,23 +4143,21 @@
     walk(state.tree);
     const fileOperation = move ? "rename" : action;
     dialog(
-      fileOperation === "rename" ? (move ? "Move file" : "Rename file") : "Duplicate file",
-      fileOperation === "rename"
-        ? move
-          ? `<p>Choose a destination folder. Relative references may need updating after a move.</p><label for="file-folder">Destination folder</label><select class="input" id="file-folder">${folders.map((folder) => `<option value="${escape(folder)}" ${folder === parent ? "selected" : ""}>${escape(folder || "Workspace root")}</option>`).join("")}</select><label for="file-name">File name</label><input class="input" id="file-name" value="${escape(basename)}">`
-          : `<label for="file-name">New file name</label><input class="input" id="file-name" value="${escape(basename)}">`
+      move ? "Move file" : "Duplicate file",
+      move
+        ? `<p>Choose a destination folder. Relative references may need updating after a move.</p><label for="file-folder">Destination folder</label><select class="input" id="file-folder">${folders.map((folder) => `<option value="${escape(folder)}" ${folder === parent ? "selected" : ""}>${escape(folder || "Workspace root")}</option>`).join("")}</select><label for="file-name">File name</label><input class="input" id="file-name" value="${escape(basename)}">`
         : `<label for="file-destination">Copy name</label><input class="input" id="file-destination" value="${escape(path)}">`,
       [
         { label: "Cancel", run: (d) => d.close() },
         {
-          label: fileOperation === "rename" ? (move ? "Move file" : "Rename") : "Duplicate",
+          label: move ? "Move file" : "Duplicate",
           primary: true,
           run: async (d) => {
             let destination;
-            if (fileOperation === "rename") {
+            if (move) {
               const name = $("file-name").value.trim();
               if (!name || name.includes("/") || name === "." || name === "..") throw new Error("Enter a file name without folder separators");
-              const folder = move ? $("file-folder").value : parent;
+              const folder = $("file-folder").value;
               destination = [folder, name].filter(Boolean).join("/");
             } else destination = $("file-destination").value.trim();
             if (unavailable()) {
@@ -3322,6 +4177,59 @@
         },
       ],
     );
+  }
+  // Explorer keys. Bound to the tree element, so they act only while a tree row has
+  // focus and never while typing in the source or Write editor.
+  function treeRows() {
+    return [...$("md-doc-tree").querySelectorAll("button.tree-file, summary[data-folder]")].filter(
+      (row) => row.offsetParent !== null,
+    );
+  }
+  function treeKeydown(event) {
+    if (event.target.closest(".tree-inline")) return;
+    const row = event.target.closest("button.tree-file, summary[data-folder]");
+    if (!row) return;
+    const file = row.dataset.path;
+    const folder = row.dataset.folder;
+    const modifier = event.ctrlKey || event.metaKey || event.altKey;
+    const key = event.key;
+    const take = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (key === "F2" && !modifier && !event.shiftKey) {
+      take();
+      if (file) renameInline(file);
+      else renameFolderInline(folder);
+    } else if ((key === "Delete" && !modifier) || (key === "Backspace" && event.metaKey)) {
+      take();
+      const index = treeRows().indexOf(row);
+      const target = file ?? folder;
+      (file ? fileAction("trash", file) : trashFolder(folder))
+        .then(() => {
+          if (treeEntries().has(target)) return focusTreeRow(target);
+          const rows = treeRows();
+          rows[Math.min(index, rows.length - 1)]?.focus();
+        })
+        .catch((error) => toast(error.message, true));
+    } else if (key === "Enter" && !modifier && file) {
+      take();
+      openFile(file).catch((error) => toast(error.message, true));
+    } else if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
+      take();
+      const rect = row.getBoundingClientRect();
+      const anchor = { x: rect.left + 16, y: rect.bottom };
+      if (file) fileActions(file, anchor);
+      else folderMenu(folder, anchor);
+    } else if ((key === "ArrowDown" || key === "ArrowUp") && !modifier) {
+      take();
+      const rows = treeRows();
+      const next = rows[rows.indexOf(row) + (key === "ArrowDown" ? 1 : -1)];
+      next?.focus();
+    } else if ((key === "ArrowRight" || key === "ArrowLeft") && folder != null && !modifier) {
+      take();
+      row.parentElement.open = key === "ArrowRight";
+    }
   }
   function chartHost() {
     return {
@@ -3436,7 +4344,7 @@
         "code",
         () => {
           state.inspectTab = "fields";
-          $("inspector").hidden = false;
+          state.panels.show("inspector");
           renderInspector();
         },
       ),
@@ -3569,10 +4477,221 @@
           parent + "assets/" + file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
     };
   }
+  // Revisions saved by the editor (one per save), from the per-user database.
+  async function showHistory() {
+    const buffer = current();
+    if (!buffer) {
+      toast("Open a file to see its history.", true);
+      return;
+    }
+    const { revisions } = await api("/api/history?path=" + encodeURIComponent(buffer.path));
+    const body = el("div");
+    const select = el("select", "input");
+    const preview = el("textarea", "input");
+    preview.readOnly = true;
+    const now = el("textarea", "input");
+    now.readOnly = true;
+    now.value = buffer.content;
+    if (!revisions.length)
+      body.append(el("p", "inspector-note", "No saved revisions yet. One is kept each time you save."));
+    else {
+      for (const item of revisions) {
+        const option = el(
+          "option",
+          null,
+          new Date(item.created_at * 1000).toLocaleString() + " · " + item.size + " bytes",
+        );
+        option.value = item.hash;
+        select.append(option);
+      }
+      select.setAttribute("aria-label", "Revision");
+      body.append(select, el("label", null, "Saved revision"), preview, el("label", null, "Current text"), now);
+    }
+    const show = async () => {
+      const query = "path=" + encodeURIComponent(buffer.path) + "&hash=" + select.value;
+      preview.value = (await api("/api/history/revision?" + query)).content;
+    };
+    select.onchange = () => show().catch((error) => toast(error.message, true));
+    const actions = [{ label: "Close", run: (d) => d.close() }];
+    if (revisions.length)
+      actions.push({
+        label: "Restore into editor",
+        primary: true,
+        run: (d) => {
+          const text = preview.value;
+          if (buffer.model) buffer.model.setValue(text);
+          else if (state.active === buffer.path) state.fallback.value = text;
+          buffer.content = text;
+          state.revision++;
+          persist();
+          schedulePreview();
+          d.close();
+          toast("Revision restored as an unsaved change. Save to keep it.");
+        },
+      });
+    dialog("History · " + buffer.path, body, actions, true);
+    if (revisions.length) await show();
+  }
+  // Everything deleted from the editor (files and whole folders), newest first.
+  // Restore puts an item back where it was; the trash keeps items for 30 days.
+  async function showTrash() {
+    const { items } = await api("/api/trash");
+    const body = el("div", "trash-list");
+    const empty = () =>
+      el("p", "inspector-note", "The trash is empty. Deleted files and folders are kept for 30 days.");
+    if (!items.length) body.append(empty());
+    for (const item of items) {
+      const folder = item.kind === "folder";
+      const row = el("div", "trash-item");
+      row.dataset.trashPath = item.path;
+      const restore = el("button", "button", "Restore");
+      restore.type = "button";
+      restore.setAttribute("aria-label", "Restore " + item.path);
+      restore.onclick = async () => {
+        restore.disabled = true;
+        try {
+          await restoreFromTrash(item.path, item.id);
+          row.remove();
+          if (!body.querySelector(".trash-item")) body.append(empty());
+          toast("Restored " + item.path);
+        } catch (error) {
+          restore.disabled = false;
+          toast(
+            error.status === 409
+              ? `${item.path} already exists. Rename or move it, then restore again.`
+              : error.message,
+            true,
+          );
+        }
+      };
+      const name = el("span", "trash-name");
+      name.append(icon(folder ? "folder" : "file"), el("strong", null, item.path));
+      row.append(
+        name,
+        el(
+          "small",
+          null,
+          (folder ? "Folder · " : "") + "deleted " + new Date(item.deleted_at * 1000).toLocaleString(),
+        ),
+        restore,
+      );
+      body.append(row);
+    }
+    dialog("Trash", body, [{ label: "Close", run: (d) => d.close() }]);
+  }
+  // Plugins menu: what `md-doc plugins list` reports for this checkout, with Install and
+  // Remove buttons that run `md-doc plugins install|remove` on the server. Installing is
+  // allowed only when the editor listens on 127.0.0.1 (or --allow-plugin-install).
+  async function showPlugins() {
+    const body = el("div", "plugin-manager");
+    body.append(el("p", "inspector-note", "Reading plugins…"));
+    dialog("Plugins", body, [{ label: "Close", run: (d) => d.close() }], true);
+    let data;
+    try {
+      data = await api("/api/plugin-manager");
+    } catch (error) {
+      body.replaceChildren(el("p", "inspector-note", error.message));
+      return;
+    }
+    const render = (data) => {
+      body.replaceChildren();
+      const blocked = !data.allowed ? data.reason : !data.can_install ? data.problem : "";
+      if (blocked) body.append(el("p", "plugin-manager-note", blocked));
+      if (data.restart?.length)
+        body.append(
+          el(
+            "p",
+            "plugin-manager-note plugin-manager-restart",
+            "Restart md-doc-edit to load the editor panels of: " + data.restart.join(", ") + ".",
+          ),
+        );
+      for (const [kind, title] of [
+        ["plugin", "Plugins"],
+        ["feature", "Optional features"],
+      ]) {
+        const entries = data.components.filter((entry) => entry.kind === kind);
+        if (!entries.length) continue;
+        body.append(el("h3", "plugin-manager-heading", title));
+        for (const entry of entries) {
+          const row = el("div", "plugin-item");
+          row.dataset.plugin = entry.name;
+          row.dataset.state = entry.state;
+          const name = el("span", "plugin-name");
+          name.append(icon("plug"), el("strong", null, entry.name));
+          const badges = [];
+          if (entry.state === "installed") badges.push("Installed");
+          if (entry.state === "partial") badges.push("Partly installed");
+          if (entry.default) badges.push("Default");
+          if (entry.status === "failed") badges.push("Failed to load");
+          if (entry.status === "disabled") badges.push("Disabled");
+          for (const text of badges) name.append(el("span", "plugin-badge", text));
+          const installed = entry.state !== "missing";
+          const action = installed ? "remove" : "install";
+          const button = el("button", "button" + (installed ? "" : " primary"), installed ? "Remove" : "Install");
+          button.type = "button";
+          button.setAttribute("aria-label", (installed ? "Remove " : "Install ") + entry.name);
+          const self = installed && entry.name === "editor";
+          button.disabled = Boolean(blocked) || self;
+          if (self) button.title = "The editor cannot remove itself; use md-doc plugins remove editor";
+          button.onclick = async () => {
+            for (const other of body.querySelectorAll(".plugin-item button")) other.disabled = true;
+            button.textContent = installed ? "Removing…" : "Installing…";
+            try {
+              const result = await api("/api/plugin-manager", {
+                method: "POST",
+                body: JSON.stringify({ action, name: entry.name }),
+              });
+              toast((installed ? "Removed " : "Installed ") + entry.name);
+              render(result);
+              if (state.active) schedulePreview();
+            } catch (error) {
+              toast(error.message, true);
+              render(data);
+            }
+          };
+          const details = el("small", null, entry.summary);
+          row.append(name, details, button);
+          if (entry.installs) row.append(el("small", "plugin-installs", "Installs: " + entry.installs));
+          if (entry.error) row.append(el("small", "plugin-error", entry.error));
+          body.append(row);
+        }
+      }
+      body.append(
+        el(
+          "p",
+          "inspector-note",
+          "The same list and commands are in a terminal: md-doc plugins list, md-doc setup.",
+        ),
+      );
+    };
+    render(data);
+  }
+  // Older editors kept history and trash inside the workspace. They are copied into
+  // the per-user database automatically; deleting the old files needs consent.
+  async function offerLegacyCleanup() {
+    const { sources } = await api("/api/state/legacy");
+    const deletable = sources.filter((source) => source.deletable);
+    if (!deletable.length) return;
+    toast(
+      "Editor history and trash from this workspace's .editor-* files were copied into your editor database. Delete the old files?",
+      false,
+      {
+        label: "Delete old files",
+        run: async () => {
+          try {
+            const result = await api("/api/state/legacy/delete", { method: "POST" });
+            toast("Deleted " + result.deleted.join(", "));
+          } catch (error) {
+            toast(error.message, true);
+          }
+        },
+      },
+    );
+  }
   function settings() {
     dialog(
       "Studio settings",
-      `<p>Preferences are saved for this workspace on this browser.</p><label for="settings-appearance">Appearance</label><select class="input" id="settings-appearance"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select><label for="settings-refresh">Preview updates</label><select class="input" id="settings-refresh"><option value="auto">Automatic after typing pauses</option><option value="manual">Manual refresh</option></select><label for="settings-delay">Preview delay after typing</label><select class="input" id="settings-delay"><option value="1500">1.5 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select><label for="settings-page">PDF reading layout</label><select class="input" id="settings-page"><option value="continuous">Continuous pages</option><option value="single">Single page</option></select><label for="settings-forms">PDF form test mode</label><select class="input" id="settings-forms"><option value="off">Off — show exported appearance</option><option value="on">On — fill fields for testing</option></select><p style="margin-top:15px">Form test values do not change document defaults or downloaded artifacts.</p><p><strong>When importing documents</strong></p><label><input type="checkbox" id="settings-import-frontmatter"> Add starter frontmatter (title, output name, formats)</label><br><label><input type="checkbox" id="settings-import-images"> Save embedded images to an assets folder</label><br><label><input type="checkbox" id="settings-import-fields"> Add merge fields to _merge_fields.yml</label>`,
+      `<p>Preferences are saved for this workspace in your editor state database.</p><label for="settings-appearance">Appearance</label><select class="input" id="settings-appearance"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select><label for="settings-refresh">Preview updates</label><select class="input" id="settings-refresh"><option value="auto">Automatic after typing pauses</option><option value="manual">Manual refresh</option></select><label for="settings-delay">Preview delay after typing</label><select class="input" id="settings-delay"><option value="1500">1.5 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select><label for="settings-page">PDF reading layout</label><select class="input" id="settings-page"><option value="continuous">Continuous pages</option><option value="single">Single page</option></select><label for="settings-forms">PDF form test mode</label><select class="input" id="settings-forms"><option value="off">Off — show exported appearance</option><option value="on">On — fill fields for testing</option></select><p style="margin-top:15px">Form test values do not change document defaults or downloaded artifacts.</p><p><strong>When importing documents</strong></p><label><input type="checkbox" id="settings-import-frontmatter"> Add starter frontmatter (title, output name, formats)</label><br><label><input type="checkbox" id="settings-import-images"> Save embedded images to an assets folder</label><br><label><input type="checkbox" id="settings-import-fields"> Add merge fields to _merge_fields.yml</label>`,
       [
         {
           label: "Done",
@@ -3605,13 +4724,20 @@
   function help() {
     dialog(
       "Keyboard shortcuts",
-      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>Bold / italic</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Leave focus mode / close dialog</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
+      `<p>A familiar source editor, with a complete document preview.</p><div class="property-row"><span>Quick open</span><span class="toolbar-space"></span><kbd>Ctrl P</kbd></div><br><div class="property-row"><span>Commands</span><span class="toolbar-space"></span><kbd>Ctrl K</kbd></div><br><div class="property-row"><span>Save document</span><span class="toolbar-space"></span><kbd>Ctrl S</kbd></div><br><div class="property-row"><span>New document</span><span class="toolbar-space"></span><kbd>Ctrl N</kbd></div><br><div class="property-row"><span>Rename file or folder (in the Files tree)</span><span class="toolbar-space"></span><kbd>F2</kbd></div><br><div class="property-row"><span>Move file or folder to trash (in the Files tree)</span><span class="toolbar-space"></span><kbd>Delete</kbd></div><br><div class="property-row"><span>Open file (in the Files tree)</span><span class="toolbar-space"></span><kbd>Enter</kbd></div><br><div class="property-row"><span>Context menu (in the Files tree)</span><span class="toolbar-space"></span><kbd>Shift F10</kbd></div><br><div class="property-row"><span>Bold / italic (in the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B / I</kbd></div><br><div class="property-row"><span>Toggle sidebar (outside the editor)</span><span class="toolbar-space"></span><kbd>Ctrl B</kbd></div><br><div class="property-row"><span>Toggle preview</span><span class="toolbar-space"></span><kbd>Ctrl Shift V</kbd></div><br><div class="property-row"><span>Focus next / previous panel</span><span class="toolbar-space"></span><kbd>F6 / Shift F6</kbd></div><br><div class="property-row"><span>Maximise or restore a panel</span><span class="toolbar-space"></span><kbd>Double-click its tab</kbd></div><br><div class="property-row"><span>Close dialog / cancel a name / leave focus mode</span><span class="toolbar-space"></span><kbd>Esc</kbd></div><br><div class="property-row"><span>Resize focused separator</span><span class="toolbar-space"></span><kbd>Arrows</kbd></div><p style="margin-top:20px">Drag a panel's tab to dock it left, right or below another panel, or onto a tab strip to stack it. Change layout → Reset layout restores the original arrangement.</p><p style="margin-top:20px">Use ⌘ on macOS. Source mode preserves all pipeline syntax. Write mode edits supported text blocks and keeps advanced syntax protected.</p>`,
       [{ label: "Got it", primary: true, run: (d) => d.close() }],
     );
   }
   const actions = {
+    history: () => showHistory(),
+    "trash-view": () => showTrash(),
+    plugins: () => showPlugins(),
     "quick-open": () => commandPalette(),
     lint: () => checkWorkspace(),
+    "problems-accessibility": () => {
+      state.problemsAccessibilityOnly = !state.problemsAccessibilityOnly;
+      renderProblems();
+    },
     appearance: () => {
       state.appearance =
         document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -3619,7 +4745,9 @@
     },
     help,
     export: exportMenu,
+    "export-workspace": exportWorkspace,
     new: () => newDocumentMenu(),
+    "new-folder": () => newFolderInline(),
     import: () => chooseImportFiles((files) => importFiles(files)),
     "import-insert": () => chooseImportFiles(importIntoDocument),
     "file-actions": () => fileActions(),
@@ -3674,40 +4802,39 @@
     },
     "insert-menu": insertionMenu,
     layout: layoutMenu,
+    "reset-layout": () => resetLayout(),
     "toggle-preview": () => {
-      state.layout = $("preview-toggle").getAttribute("aria-pressed") === "true"
-        ? "source"
-        : window.innerWidth <= 850 ? "preview" : state.lastPreviewLayout || "split";
+      if (state.panels.isShown("preview")) {
+        state.panels.hide("preview");
+        state.panels.show("editor");
+      } else state.panels.show("preview");
       applyLayout();
     },
     inspector: () => {
-      $("inspector").hidden = !$("inspector").hidden;
+      state.panels.toggle("inspector");
       renderInspector();
     },
     "popout-preview": popOutPreview,
-    "maximize-preview": () => {
-      state.layout = state.layout === "preview" ? "split" : "preview";
-      applyLayout();
-    },
-    focus: () => {
-      $("studio").classList.toggle("focus");
-      applyLayout();
-    },
+    "maximize-preview": () => state.panels.toggleMaximize("preview"),
+    focus: () => setFocusMode(!$("studio").classList.contains("focus")),
     settings,
     "nav-toggle": () => {
-      if (window.innerWidth <= 850)
-        $("workbench").classList.toggle("mobile-nav");
-      else $("workbench").classList.toggle("nav-hidden");
+      state.panels.toggle("explorer");
       applyLayout();
     },
+    "focus-next-panel": () => state.panels.focusNext(1),
     diagnostics: () => {
-      $("diagnostics-panel").hidden = !$("diagnostics-panel").hidden;
+      state.panels.toggle("output");
       renderDiagnostics();
-      state.editor?.layout();
+    },
+    problems: () => {
+      state.panels.toggle("problems");
+      renderProblems();
     },
     "refresh-preview": () => schedulePreview(0, true),
     "download-preview": () => {
-      if (state.artifact) download(state.artifact);
+      if (state.fileView) download(state.fileView);
+      else if (state.artifact) download(state.artifact);
       else toast("Render a document before downloading.", true);
     },
     print: () => {
@@ -3769,22 +4896,46 @@
         : "Files · type > for commands";
     const commandList = [
       ["Create document", "new", "Ctrl N"],
+      ["New folder", "new-folder", ""],
       ["Import documents", "import", ""],
       ["Import into this document", "import-insert", ""],
       ["Export document", "export", ""],
+      ["Export workspace", "export-workspace", ""],
       ["Change layout", "layout", ""],
+      ["Reset layout", "reset-layout", ""],
+      ["Toggle sidebar", "nav-toggle", "Ctrl B"],
+      ["Toggle preview", "toggle-preview", "Ctrl Shift V"],
+      ["Focus next panel", "focus-next-panel", "F6"],
+      ["Show problems", "problems", ""],
+      ["Show output and diagnostics", "diagnostics", ""],
+      ["Check workspace", "lint", ""],
       ["Refresh preview", "refresh-preview", ""],
-      ["Pop out preview", "popout-preview", ""],
+      ["Move preview to new window", "popout-preview", ""],
       ["Document inspector", "inspector", ""],
       ["Save document", "save", "Ctrl S"],
       ["Focus mode", "focus", ""],
       ["Studio settings", "settings", ""],
+      ["File history", "history", ""],
+      ["Trash", "trash-view", ""],
+      ["Plugins", "plugins", ""],
       ["Find repeated text", "shared", ""],
       ["Source control", "git", ""],
       ["Insert form or diagram", "insert-menu", ""],
     ];
     const items = [];
     if (commands) {
+      for (const command of state.plugins?.commands() || []) {
+        const score = matchScore(command.title, query);
+        if (!Number.isFinite(score)) continue;
+        items.push({
+          title: command.title,
+          detail: command.plugin,
+          icon: "panel",
+          shortcut: "",
+          score,
+          run: () => (state.lastActionEl = null) || command.run(),
+        });
+      }
       for (const [title, action, shortcut] of commandList) {
         const score = matchScore(title, query);
         if (!Number.isFinite(score)) continue;
@@ -3900,7 +5051,11 @@
     scope: "workspace",
     minDocs: 2,
     minChars: 80,
+    similarity: 90,
+    headingLevels: false,
+    sort: "size",
     result: null,
+    history: [],
     busy: false,
     error: "",
     hiddenOpen: false,
@@ -3912,27 +5067,58 @@
   function sharedScanPath() {
     return shared.scope === "folder" ? sharedFolder() : "";
   }
+  function sharedQuery() {
+    return {
+      path: sharedScanPath(),
+      min_docs: shared.minDocs,
+      min_chars: shared.minChars,
+      similarity: shared.similarity / 100,
+      heading_levels: shared.headingLevels,
+    };
+  }
   function openShared() {
     if (!shared.result && !shared.busy) scanShared();
     else renderShared();
+  }
+  async function loadSharedHistory() {
+    try {
+      shared.history = (await api("/api/refactor/history")).refactors;
+    } catch {
+      shared.history = [];
+    }
   }
   async function scanShared() {
     shared.busy = true;
     shared.error = "";
     renderShared();
     try {
-      const query = new URLSearchParams({
-        path: sharedScanPath(),
-        min_docs: shared.minDocs,
-        min_chars: shared.minChars,
-      });
-      shared.result = await api("/api/refactor/scan?" + query);
+      shared.result = await api(
+        "/api/refactor/scan?" + new URLSearchParams(sharedQuery()),
+      );
+      await loadSharedHistory();
     } catch (error) {
       shared.error = error.message;
     } finally {
       shared.busy = false;
       renderShared();
     }
+  }
+  function sharedKind(group) {
+    const docs = new Set(group.occurrences.map((o) => o.path)).size;
+    const label = {
+      existing: "existing template",
+      frontmatter: "frontmatter key",
+      item: "list items",
+      row: "table rows",
+      sentence: "sentences",
+      block: `${group.copies} copies`,
+    }[group.kind];
+    return { label, docs };
+  }
+  function sharedScore(group) {
+    return group.score >= 1
+      ? "identical"
+      : `${Math.round(group.score * 100)}% similar`;
   }
   function renderShared() {
     const container = $("shared-panel");
@@ -3941,7 +5127,7 @@
       el(
         "p",
         "inspector-note",
-        "Find text that appears word for word in several documents and move it into one shared template.",
+        "Find text repeated across documents, including copies that differ only in a name or an amount, and move it into shared templates.",
       ),
     );
     const scope = el("select", "input");
@@ -3963,6 +5149,7 @@
     for (const [key, label, min, max] of [
       ["minDocs", "Documents at least", 2, 100],
       ["minChars", "Characters at least", 10, 10000],
+      ["similarity", "Similarity at least (%)", 50, 100],
     ]) {
       const wrap = el("label", null, label);
       const input = el("input", "input");
@@ -3978,8 +5165,30 @@
       wrap.append(input);
       row.append(wrap);
     }
+    const levels = el("label", "shared-check");
+    const levelsBox = el("input");
+    levelsBox.type = "checkbox";
+    levelsBox.checked = shared.headingLevels;
+    levelsBox.onchange = () => {
+      shared.headingLevels = levelsBox.checked;
+      scanShared();
+    };
+    levels.append(levelsBox, el("span", null, "Match headings at any level"));
+    row.append(levels);
     advanced.append(row);
     container.append(advanced);
+    const sort = el("select", "input");
+    sort.setAttribute("aria-label", "Sort matches");
+    sort.append(
+      new Option("Largest first", "size"),
+      new Option("Most copies first", "copies"),
+    );
+    sort.value = shared.sort;
+    sort.onchange = () => {
+      shared.sort = sort.value;
+      renderShared();
+    };
+    container.append(el("label", "field-label", "SORT"), sort);
     const rescan = el(
       "button",
       "button wide",
@@ -3993,12 +5202,30 @@
       return;
     }
     if (!shared.result) return;
-    const { groups, scanned } = shared.result;
+    const { scanned } = shared.result;
+    const groups = [...shared.result.groups].sort((a, b) =>
+      shared.sort === "copies"
+        ? b.copies - a.copies || b.chars - a.chars
+        : b.chars * (b.copies - 1) - a.chars * (a.copies - 1),
+    );
     const visible = groups.filter((g) => !g.ignored);
-    const matches = visible.filter((g) => g.existing);
-    const repeated = visible.filter((g) => !g.existing);
     const hidden = groups.filter((g) => g.ignored);
-    const heading = (label) => container.append(el("label", "field-label", label));
+    const sections = [
+      ["MATCHES AN EXISTING TEMPLATE", (g) => g.applicable && g.kind === "existing"],
+      [
+        "REPEATED TEXT",
+        (g) =>
+          g.applicable &&
+          !["existing", "frontmatter"].includes(g.kind) &&
+          g.score >= 1,
+      ],
+      [
+        "SIMILAR TEXT · WITH VALUES",
+        (g) => g.applicable && g.kind !== "frontmatter" && g.score < 1,
+      ],
+      ["FRONTMATTER → _META.YML", (g) => g.applicable && g.kind === "frontmatter"],
+      ["OUTPUT WOULD CHANGE · REVIEW ONLY", (g) => !g.applicable],
+    ];
     if (!visible.length)
       container.append(
         el(
@@ -4009,20 +5236,16 @@
         el(
           "p",
           "inspector-note",
-          "No text repeats across documents or duplicates an existing template. Lower the sensitivity to catch shorter passages. Text that differs by a name or date is not matched until the varying part is a {{ variable }}.",
+          "No text repeats across documents or duplicates an existing template. Lower the sensitivity to catch shorter or less similar passages.",
         ),
       );
-    if (matches.length) {
-      heading(
-        `MATCHES AN EXISTING TEMPLATE · ${matches.length}`,
+    for (const [label, test] of sections) {
+      const list = visible.filter(test);
+      if (!list.length) continue;
+      container.append(
+        el("label", "field-label", `${label} · ${list.length}`),
       );
-      for (const group of matches) container.append(sharedCard(group));
-    }
-    if (repeated.length) {
-      heading(
-        `REPEATED TEXT · ${repeated.length} · ${scanned} DOCUMENTS`,
-      );
-      for (const group of repeated) container.append(sharedCard(group));
+      for (const group of list) container.append(sharedCard(group));
     }
     if (hidden.length) {
       const details = el("details", "shared-hidden");
@@ -4034,19 +5257,41 @@
         const label = el("div");
         label.append(
           el("strong", null, group.name),
-          el(
-            "small",
-            null,
-            group.existing
-              ? `existing template · ${group.copies} copies`
-              : `${group.copies} copies`,
-          ),
+          el("small", null, `${sharedKind(group).label} · ${sharedScore(group)}`),
         );
         const review = el("button", "text-button", "Review");
         review.onclick = () => reviewShared(group);
         const restore = el("button", "text-button", "Restore");
         restore.onclick = () => hideShared(group, false);
         row.append(label, review, restore);
+        details.append(row);
+      }
+      container.append(details);
+    }
+    if (shared.history.length) {
+      const details = el("details", "shared-hidden shared-history");
+      details.append(
+        el("summary", null, `Recent refactors · ${shared.history.length}`),
+      );
+      for (const item of shared.history) {
+        const row = el("div", "shared-hidden-row");
+        const label = el("div");
+        label.append(
+          el("strong", null, item.summary),
+          el(
+            "small",
+            null,
+            `${new Date(item.created_at * 1000).toLocaleString()} · ${item.files} files` +
+              (item.undone_at ? " · undone" : ""),
+          ),
+        );
+        row.append(label);
+        if (!item.undone_at) {
+          const undo = el("button", "text-button", "Undo");
+          undo.onclick = () =>
+            undoRefactor(item.id).catch((e) => toast(e.message, true));
+          row.append(undo);
+        }
         details.append(row);
       }
       container.append(details);
@@ -4073,31 +5318,46 @@
   function sharedCard(group) {
     const card = el("div", "shared-card");
     const head = el("div", "shared-card-head");
+    const { label, docs } = sharedKind(group);
     head.append(
       el("strong", null, group.name),
       el(
         "span",
-        "shared-badge" + (group.existing ? " existing" : ""),
-        group.existing ? "existing template" : `${group.copies} copies`,
+        "shared-badge" +
+          (group.existing ? " existing" : "") +
+          (group.applicable ? "" : " blocked"),
+        group.kind === "block" ? sharedScore(group) : label,
       ),
     );
-    const documents = new Set(group.occurrences.map((o) => o.path)).size;
     card.append(
       head,
       el(
         "p",
         "shared-meta",
-        group.existing
-          ? `Same text as ${group.target} · found in ${documents} document${documents === 1 ? "" : "s"}`
-          : `${documents} documents · ${group.lines} lines`,
+        group.kind === "frontmatter"
+          ? `${docs} documents → ${group.target}` +
+              (group.overrides.length
+                ? ` · ${group.overrides.length} keep their own value`
+                : "")
+          : group.existing
+            ? `Same text as ${group.target} · found in ${docs} document${docs === 1 ? "" : "s"}`
+            : `${label} · ${docs} documents · ${group.lines} lines · ${sharedScore(group)}`,
       ),
       el("pre", "shared-preview", group.preview),
     );
+    if (!group.applicable)
+      card.append(el("p", "shared-reason", "Not applied: " + group.reason));
     const actions = el("div", "shared-card-actions");
     const review = el(
       "button",
       "button primary",
-      group.existing ? "Review and replace…" : "Review and extract…",
+      !group.applicable
+        ? "Review…"
+        : group.kind === "frontmatter"
+          ? "Review and move…"
+          : group.existing
+            ? "Review and replace…"
+            : "Review and extract…",
     );
     review.onclick = () => reviewShared(group);
     const hide = el("button", "button", "Hide");
@@ -4107,17 +5367,95 @@
     card.append(actions);
     return card;
   }
+  function sharedCopy(occurrence, box) {
+    const column = el("div", "shared-copy");
+    const head = el("div", "shared-copy-head");
+    const label = el("label");
+    label.append(
+      box,
+      el("span", null, occurrence.path),
+      el(
+        "small",
+        null,
+        box.disabled
+          ? "unsaved changes — save first"
+          : `lines ${occurrence.line}–${occurrence.endLine}`,
+      ),
+    );
+    const open = el("button", "text-button", "Open");
+    open.type = "button";
+    open.onclick = () => {
+      $("form-dialog").close();
+      openFile(occurrence.path, occurrence.line);
+    };
+    head.append(label, open);
+    const text = el("pre", "shared-text");
+    for (const [piece, changed] of occurrence.segments)
+      text.append(changed ? el("mark", null, piece) : document.createTextNode(piece));
+    column.append(head, text);
+    const values = Object.entries(occurrence.values || {});
+    if (values.length)
+      column.append(
+        el(
+          "p",
+          "shared-values",
+          values.map(([name, value]) => `${name} = ${value}`).join(" · "),
+        ),
+      );
+    return column;
+  }
+  function renderSharedPreview(target, files) {
+    target.replaceChildren();
+    for (const file of files) {
+      target.append(
+        el(
+          "label",
+          null,
+          (file.new ? "New file · " : "Changes · ") + file.path,
+        ),
+      );
+      const pre = el("pre", "shared-text shared-diff");
+      const lines = file.new
+        ? file.text.split("\n").map((line) => "+" + line)
+        : file.diff.split("\n").slice(2);
+      for (const line of lines) {
+        const kind = line.startsWith("+")
+          ? "add"
+          : line.startsWith("-")
+            ? "del"
+            : line.startsWith("@@")
+              ? "hunk"
+              : "";
+        pre.append(el("span", kind ? "diff-" + kind : null, line + "\n"));
+      }
+      target.append(pre);
+    }
+  }
   function reviewShared(group) {
+    const fm = group.kind === "frontmatter";
+    const newTemplate = !group.existing && !fm;
     const body = el("div", "shared-review");
     body.append(
       el(
         "p",
         null,
-        group.existing
-          ? "This text is already a template. Replace each copy with an include of it; the rendered output stays the same."
-          : "This text appears in several documents. Choose where to replace it with an include of one shared template.",
+        fm
+          ? `These documents all set ${group.name}. Move it to ${group.target} so they inherit it; documents with a different value keep their own.`
+          : group.existing
+            ? "This text is already a template. Replace each copy with an include of it; the rendered output stays the same."
+            : group.score < 1
+              ? "These copies differ only in the highlighted words. They become one template with a variable for each difference; each document keeps its own values."
+              : "This text appears in several documents. Choose where to replace it with an include of one shared template.",
       ),
     );
+    if (!group.applicable)
+      body.append(
+        el(
+          "p",
+          "shared-reason",
+          `Not applied: ${group.reason}. Matches like this are shown for review only; edit the copies by hand if they should be the same.`,
+        ),
+      );
     const nameInput = el("input", "input");
     nameInput.value = group.name;
     nameInput.setAttribute("aria-label", "Template name");
@@ -4157,20 +5495,29 @@
     };
     const where = el("p", "shared-where");
     const syncWhere = () => {
+      const name = nameInput.value.trim();
       where.textContent =
-        "Saved as " + place.value + "/" + nameInput.value.trim() + ".md";
+        "Saved as " +
+        group.parts
+          .map((_, n) => `${place.value}/${n ? `${name}-${n + 1}` : name}.md`)
+          .join(" and ");
     };
     nameInput.oninput = syncWhere;
     place.onchange = () => {
       placeTouched = true;
       syncWhere();
     };
-    if (group.existing)
+    if (fm)
+      body.append(
+        el("label", null, "Moves to"),
+        el("p", "shared-where", `${group.target} · ${group.name}: ${group.value}`),
+      );
+    else if (group.existing)
       body.append(
         el("label", null, "Existing template"),
         el("p", "shared-where", group.target),
       );
-    else
+    else if (group.applicable)
       body.append(
         el("label", null, "Template name"),
         nameRow,
@@ -4178,18 +5525,41 @@
         place,
         where,
       );
-    body.append(el("label", null, "Shared text"));
-    body.append(el("pre", "shared-text", group.text));
-    body.append(el("label", null, "Replace in"));
-    const list = el("div", "shared-docs");
+    if (group.parts.length > 1 && newTemplate)
+      body.append(
+        el(
+          "p",
+          "shared-note",
+          "Some copies have an extra paragraph in the middle, so the text is split into two templates around it and that paragraph stays where it is.",
+        ),
+      );
+    if (group.variables.length)
+      body.append(
+        el("label", null, "Values"),
+        el(
+          "p",
+          "shared-note",
+          group.variables
+            .map((v) =>
+              v.config
+                ? `{{ ${v.name} }} reads each document's ${v.name} setting`
+                : `{{ ${v.name} }} is passed where the template is included`,
+            )
+            .join(". ") + ".",
+        ),
+      );
+    body.append(el("label", null, fm ? "Documents" : "Copies side by side"));
+    const grid = el("div", "shared-copies");
     const boxes = [];
     const update = () => {
       const count = boxes.filter((box) => box.checked).length;
-      const button = $("dialog-actions").lastElementChild;
-      button.disabled = count < (group.existing ? 1 : 2);
-      button.textContent = `${group.existing ? "Replace in" : "Extract from"} ${count} document${count === 1 ? "" : "s"}`;
+      const button = group.applicable ? $("dialog-actions").lastElementChild : null;
+      if (button) {
+        button.disabled = count < (newTemplate ? 2 : 1);
+        button.textContent = `${fm ? "Move from" : group.existing ? "Replace in" : "Extract from"} ${count} document${count === 1 ? "" : "s"}`;
+      }
       const picked = boxes.filter((box) => box.checked).map((box) => box.dataset.path);
-      if (picked.length && !group.existing) {
+      if (picked.length && newTemplate) {
         syncPlace(picked);
         syncWhere();
       }
@@ -4197,81 +5567,97 @@
     for (const occurrence of group.occurrences) {
       const buffer = state.buffers.get(occurrence.path);
       const unsaved = buffer && dirty(buffer);
-      const row = el("div", "shared-doc");
-      const label = el("label");
       const box = el("input");
       box.type = "checkbox";
-      box.checked = !unsaved;
-      box.disabled = Boolean(unsaved);
+      box.checked = !unsaved && group.applicable;
+      box.disabled = Boolean(unsaved) || !group.applicable;
       box.dataset.path = occurrence.path;
       box.onchange = update;
       boxes.push(box);
-      label.append(
-        box,
-        el("span", null, occurrence.path),
+      grid.append(sharedCopy(occurrence, box));
+    }
+    body.append(grid);
+    if (group.overrides?.length)
+      body.append(
         el(
-          "small",
-          null,
-          unsaved
-            ? "unsaved changes — save first"
-            : `lines ${occurrence.line}–${occurrence.endLine}`,
+          "p",
+          "shared-note",
+          "Keep their own value: " + group.overrides.join(", "),
         ),
       );
-      const open = el("button", "text-button", "Open");
-      open.type = "button";
-      open.onclick = () => {
-        $("form-dialog").close();
-        openFile(occurrence.path, occurrence.line);
+    const previewArea = el("div", "shared-review");
+    const chosen = () =>
+      group.occurrences.filter((o) =>
+        boxes.some((box) => box.checked && box.dataset.path === o.path),
+      );
+    const request = () => {
+      const picked = chosen();
+      const blocked = picked.find((o) => {
+        const buffer = state.buffers.get(o.path);
+        return buffer && dirty(buffer);
+      });
+      if (blocked) throw new Error("Save or discard changes in " + blocked.path);
+      return JSON.stringify({
+        ...sharedQuery(),
+        key: group.key,
+        name: newTemplate ? nameInput.value : "",
+        folder: newTemplate ? place.value : undefined,
+        documents: picked.map((o) => o.path),
+        revisions: Object.fromEntries(picked.map((o) => [o.path, o.revision])),
+      });
+    };
+    if (group.applicable) {
+      const previewButton = el("button", "button", "Preview changes");
+      previewButton.type = "button";
+      previewButton.onclick = async () => {
+        previewButton.disabled = true;
+        try {
+          const data = await api("/api/refactor/preview", {
+            method: "POST",
+            body: request(),
+          });
+          renderSharedPreview(previewArea, data.files);
+        } catch (error) {
+          toast(error.message, true);
+        } finally {
+          previewButton.disabled = false;
+        }
       };
-      row.append(label, open);
-      list.append(row);
+      body.append(previewButton, previewArea);
+      body.append(
+        el(
+          "p",
+          "shared-note",
+          fm
+            ? "Every document under the folder is checked before and after; nothing is written if any output or setting would change. Undo it from Recent refactors."
+            : 'Each copy becomes {% include "name.md" %}. Every document is rendered before and after, and nothing is written if any output would change. Undo it from Recent refactors; earlier versions also stay in the file history.',
+        ),
+      );
     }
-    body.append(list);
-    body.append(
-      el(
-        "p",
-        "shared-note",
-        'Each copy becomes {% include "name.md" %}. Every document is rendered before and after, and nothing is written if any output would change. Earlier versions stay in each folder’s .editor-history.',
-      ),
-    );
-    dialog(
-      group.existing ? "Replace with existing template" : "Extract shared text",
-      body,
-      [
-        { label: "Cancel", run: (node) => node.close() },
-        {
-          label: "Extract",
-          primary: true,
-          run: async (node) => {
-            const chosen = group.occurrences.filter((o) =>
-              boxes.some((box) => box.checked && box.dataset.path === o.path),
-            );
-            const blocked = chosen.find((o) => {
-              const buffer = state.buffers.get(o.path);
-              return buffer && dirty(buffer);
-            });
-            if (blocked)
-              throw new Error("Save or discard changes in " + blocked.path);
-            const result = await api("/api/refactor/apply", {
-              method: "POST",
-              body: JSON.stringify({
-                path: sharedScanPath(),
-                min_docs: shared.minDocs,
-                min_chars: shared.minChars,
-                key: group.key,
-                name: group.existing ? "" : nameInput.value,
-                folder: group.existing ? undefined : place.value,
-                documents: chosen.map((o) => o.path),
-                revisions: Object.fromEntries(
-                  chosen.map((o) => [o.path, o.revision]),
-                ),
-              }),
-            });
-            node.close();
-            await finishShared(result);
-          },
+    const actions = [{ label: group.applicable ? "Cancel" : "Close", run: (node) => node.close() }];
+    if (group.applicable)
+      actions.push({
+        label: "Extract",
+        primary: true,
+        run: async (node) => {
+          const result = await api("/api/refactor/apply", {
+            method: "POST",
+            body: request(),
+          });
+          node.close();
+          await finishShared(result);
         },
-      ],
+      });
+    dialog(
+      fm
+        ? "Move frontmatter to _meta.yml"
+        : group.existing
+          ? "Replace with existing template"
+          : group.applicable
+            ? "Extract shared text"
+            : "Review repeated text",
+      body,
+      actions,
       true,
     );
     update();
@@ -4294,21 +5680,85 @@
       schedulePreview(0);
     }
   }
-  async function finishShared(result) {
-    for (const change of result.changed) {
-      const buffer = state.buffers.get(change.path);
+  async function reloadChanged(paths) {
+    for (const path of paths) {
+      const buffer = state.buffers.get(path);
       if (buffer) await reloadBuffer(buffer);
     }
     persist();
     await loadTree();
+  }
+  function undoAction(id) {
+    return id
+      ? {
+          label: "Undo",
+          run: () => undoRefactor(id).catch((e) => toast(e.message, true)),
+        }
+      : null;
+  }
+  async function finishShared(result) {
+    await reloadChanged(result.changed.map((change) => change.path));
     toast(
-      result.existing
-        ? `Linked ${result.changed.length} document${result.changed.length === 1 ? "" : "s"} to ${result.template}`
-        : `Moved the text into ${result.template} and linked ${result.changed.length} documents`,
+      result.kind === "frontmatter"
+        ? `Moved the key into ${result.template} for ${result.changed.length} documents`
+        : result.existing
+          ? `Linked ${result.changed.length} document${result.changed.length === 1 ? "" : "s"} to ${result.template}`
+          : `Moved the text into ${result.template} and linked ${result.changed.length} documents`,
       false,
-      { label: "Open template", run: () => openFile(result.template) },
+      undoAction(result.undo) || {
+        label: "Open template",
+        run: () => openFile(result.template),
+      },
     );
     scanShared();
+  }
+  async function undoRefactor(id, force = false) {
+    const dirtyPaths = [...state.buffers.values()].filter(dirty).map((b) => b.path);
+    let result;
+    try {
+      result = await api("/api/refactor/undo", {
+        method: "POST",
+        body: JSON.stringify({ path: sharedScanPath(), id, force }),
+      });
+    } catch (error) {
+      if (error.status === 409 && error.detail?.paths && !force) {
+        const choice = await confirmDialog(
+          "Files changed since the refactor",
+          `${error.detail.paths.join(", ")} changed after the refactor. Undo anyway and lose those changes? They stay in the file history.`,
+          [
+            { label: "Cancel", value: null },
+            { label: "Undo anyway", value: "force", danger: true },
+          ],
+        );
+        if (choice === "force") return undoRefactor(id, true);
+        return;
+      }
+      throw error;
+    }
+    const restored = result.restored.map((item) => item.path);
+    await reloadChanged(restored.filter((path) => !dirtyPaths.includes(path)));
+    toast(`Undone: ${restored.length} file${restored.length === 1 ? "" : "s"} restored`);
+    if (shared.result) scanShared();
+  }
+  async function inlineInclude(name) {
+    const buffer = current();
+    if (!buffer) return;
+    if (dirty(buffer)) throw new Error("Save or discard your changes first");
+    const choice = await confirmDialog(
+      "Inline the template",
+      `Replace {% include "${name}" %} in ${buffer.path} with the template's text, so this document can differ from the shared copy? The output stays the same and you can undo it.`,
+      [
+        { label: "Cancel", value: null },
+        { label: "Inline", value: "inline", primary: true },
+      ],
+    );
+    if (choice !== "inline") return;
+    const result = await api("/api/refactor/inline", {
+      method: "POST",
+      body: JSON.stringify({ path: buffer.path, name, revision: buffer.revision }),
+    });
+    await reloadChanged([buffer.path]);
+    toast(`Inlined ${name}`, false, undoAction(result.undo));
   }
   async function loadGit() {
     const data = await api("/api/git/status");
@@ -4569,7 +6019,7 @@
           state.previewWindow.postMessage({type: "md-doc-source-scroll-cancel"}, location.origin);
       }
     };
-    splitters();
+    createPanels();
     wireImportDrop();
     document.addEventListener("click", (event) => {
       const action = event.target.closest("[data-action]");
@@ -4594,22 +6044,26 @@
       }
     });
     $("md-doc-save-btn").onclick = () => save();
+    // Dialog close rules (every dialog() and confirmDialog() shares #form-dialog):
+    // Escape, Cancel, the close button or a completed action close it; a click
+    // outside never does, so nothing typed is lost. Only quick open (a picker,
+    // not a dialog) dismisses on an outside click, as VS Code's does.
     $("dialog-close").onclick = () => $("form-dialog").close();
     $("dialog-form").onsubmit = (event) => event.preventDefault();
-    for (const id of ["command-dialog", "form-dialog"])
-      $(id).addEventListener("click", (event) => {
-        if (event.target === $(id)) {
-          const rect = $(id).getBoundingClientRect();
-          if (
-            event.clientX < rect.left ||
-            event.clientX > rect.right ||
-            event.clientY < rect.top ||
-            event.clientY > rect.bottom
-          )
-            $(id).close();
-        }
-      });
+    $("command-dialog").addEventListener("click", (event) => {
+      const node = $("command-dialog");
+      if (event.target !== node) return;
+      const rect = node.getBoundingClientRect();
+      if (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      )
+        node.close();
+    });
     $("file-filter").oninput = renderTree;
+    $("md-doc-tree").addEventListener("keydown", treeKeydown);
     $("auto-preview").onchange = () => {
       state.auto = $("auto-preview").checked;
       store("auto", state.auto);
@@ -4682,10 +6136,13 @@
             closeInlineTemplate();
             state.editor.focus();
           }
-          $("studio").classList.remove("focus");
-          $("inspector").hidden = true;
-          $("workbench").classList.remove("mobile-nav");
-          applyLayout();
+          if ($("studio").classList.contains("focus")) setFocusMode(false);
+        }
+        if (event.key === "F6" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.panels?.focusNext(event.shiftKey ? -1 : 1);
+          return;
         }
         if (event.key === "F1") {
           event.preventDefault();
@@ -4694,6 +6151,31 @@
           return;
         }
         if (!(event.ctrlKey || event.metaKey)) return;
+        const pressed = event.key.toLowerCase();
+        // Inside the source or Write editor Ctrl/Cmd+B stays Bold; elsewhere it toggles
+        // the sidebar as in VS Code.
+        const typing = event.target.closest?.(".monaco-editor, [contenteditable='true'], [contenteditable='']");
+        if (pressed === "b" && !event.shiftKey && !event.altKey && !typing) {
+          event.preventDefault();
+          event.stopPropagation();
+          actions["nav-toggle"]();
+          return;
+        }
+        if (pressed === "v" && event.shiftKey && !event.altKey && !event.target.closest?.("[contenteditable='true'], [contenteditable='']")) {
+          event.preventDefault();
+          event.stopPropagation();
+          actions["toggle-preview"]();
+          return;
+        }
+        // Ctrl/Cmd+N as in VS Code; Ctrl/Cmd+Alt+N where the browser keeps Ctrl+N.
+        if ((pressed === "n" || event.code === "KeyN") && !event.shiftKey) {
+          if ($("form-dialog").open || $("command-dialog").open || state.inlineEdit) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const button = document.querySelector('#sidebar [data-action="new"]');
+          newDocumentMenu(button?.offsetParent ? button : menuAnchor());
+          return;
+        }
         if (["p", "k", "s"].includes(event.key.toLowerCase())) {
           event.preventDefault();
           event.stopPropagation();
@@ -4714,7 +6196,6 @@
         event.returnValue = "";
       }
     });
-    new ResizeObserver(() => applyLayout()).observe($("workbench"));
     matchMedia("(prefers-color-scheme: dark)").addEventListener(
       "change",
       () => {
@@ -4724,6 +6205,7 @@
     try {
       state.workspace = await api("/api/capabilities");
       state.session = state.workspace.session;
+      await preloadUiState();
       const badge = document.querySelector(".local-badge");
       badge.replaceChildren(
         el("i"),
@@ -4734,14 +6216,10 @@
       $("workspace-name").textContent = state.workspace.name;
       $("tree-root-name").textContent = state.workspace.name;
       $("workspace-button").onclick = openWorkspaceChooser;
-      const layout = readStorage("layout", {});
-      Object.assign(state, {
-        layout: layout.layout || "split",
-        navWidth: layout.navWidth || 240,
-        editRatio: layout.editRatio || 0.5,
-        horizontalRatio: layout.horizontalRatio || 0.5,
-      });
-      $("workbench").classList.toggle("nav-hidden", !!layout.navHidden);
+      // Plugin scripts register their panels before the saved layout is restored.
+      await state.plugins?.load();
+      await state.panels.restore();
+      syncExplorerTitle();
       state.appearance = readStorage("appearance", "system");
       state.auto = readStorage("auto", true);
       state.linkedScroll = readStorage("linkedScroll", true);
@@ -4771,6 +6249,7 @@
         state.pinned = session.pinned;
       await checkChanges();
       loadGit().catch(() => {});
+      offerLegacyCleanup().catch(() => {});
       setInterval(checkChanges, 1000);
       window.addEventListener("focus", checkChanges);
       document.addEventListener("visibilitychange", checkChanges);
@@ -4780,8 +6259,152 @@
     } catch (error) {
       toast("Could not connect to the workspace: " + error.message, true);
       $("connection-status").textContent = "Disconnected";
+      if (!state.panels.restored) await state.panels.restore().catch(() => {});
     }
     renderDiagnostics();
+    renderProblems();
+  }
+  // ── Panels ───────────────────────────────────────────────────────────────
+  // Each existing view is a dock panel. To add one (e.g. the Styles inspector or an HTML
+  // preview from #90), give it a root element in #panel-park and a definition here, or
+  // call state.panels.register(definition) later.
+  function createPanels() {
+    const definitions = [
+      {
+        id: "editor",
+        title: "Editor",
+        element: $("editor-pane"),
+        closable: false,
+        focusTarget: () =>
+          document.querySelector("#md-doc-monaco textarea") ||
+          (!$("write-editor").hidden && $("write-editor")) ||
+          state.fallback,
+      },
+      {
+        id: "preview",
+        title: "Preview",
+        element: $("preview-pane"),
+        placement: (dock) =>
+          dock.getPanel("editor")
+            ? { position: { referencePanel: "editor", direction: "right" } }
+            : {},
+        focusTarget: () => $("pdf-container"),
+        actions: [
+          {
+            id: "popout",
+            label: "Move preview to new window",
+            icon: "external",
+            run: () => popOutPreview(),
+          },
+        ],
+      },
+      {
+        id: "problems",
+        title: "Problems",
+        element: $("problems-panel"),
+        size: { height: 220 },
+        hiddenByDefault: true,
+        activeByDefault: true,
+        placement: (dock) =>
+          dock.getPanel("output")
+            ? { position: { referencePanel: "output", direction: "within" } }
+            : { position: { direction: "below" } },
+      },
+      {
+        id: "output",
+        title: "Output",
+        element: $("diagnostics-panel"),
+        size: { height: 220 },
+        hiddenByDefault: true,
+        placement: (dock) =>
+          dock.getPanel("problems")
+            ? { position: { referencePanel: "problems", direction: "within" }, inactive: true }
+            : { position: { direction: "below" } },
+      },
+      {
+        id: "explorer",
+        title: "Files",
+        element: $("sidebar"),
+        size: { width: 240 },
+        placement: () => ({ position: { direction: "left" } }),
+        focusTarget: () =>
+          $("sidebar").querySelector(".sidebar-content:not([hidden]) button, .sidebar-content:not([hidden]) input") ||
+          $("file-filter"),
+      },
+      {
+        id: "inspector",
+        title: "Inspector",
+        element: $("inspector"),
+        size: { width: 360 },
+        hiddenByDefault: true,
+        placement: (dock) =>
+          dock.getPanel("preview")
+            ? { position: { referencePanel: "preview", direction: "right" } }
+            : { position: { direction: "right" } },
+      },
+    ];
+    const panels = window.MdDocPanels.createPanelLayout({
+      container: $("dock"),
+      park: $("panel-park"),
+      panels: definitions,
+      icon,
+      // The server scopes UI state to the workspace, so the key is just "layout".
+      loadState: () => loadUiState("layout"),
+      saveState: (value) => saveUiState("layout", value),
+    });
+    const restore = panels.restore;
+    panels.restore = async () => {
+      const result = await restore();
+      panels.restored = true;
+      return result;
+    };
+    panels.onChange(() => applyLayout());
+    state.panels = panels;
+    // Editor extensions from md-doc plugins (plugin-host.js): window.MdDocEditor.
+    state.plugins = window.MdDocPluginHost?.create({
+      api,
+      el,
+      icon,
+      toast,
+      panels,
+      park: $("panel-park"),
+      activeFile: () => state.active,
+      source: () => {
+        const buffer = current();
+        return buffer ? (buffer.model ? buffer.model.getValue() : buffer.content) : null;
+      },
+      editor: () => state.editor || null,
+      buffers,
+      async readFile(path) {
+        const open = state.buffers.get(path);
+        if (open) return open.model ? open.model.getValue() : open.content;
+        try {
+          return (await api("/api/file?path=" + encodeURIComponent(path))).content;
+        } catch (error) {
+          if (error.status === 404) return null;
+          throw error;
+        }
+      },
+      openFile: (path) => openFile(path),
+      async replaceSource(path, text) {
+        await openFile(path);
+        if (state.active !== path) throw new Error(`Could not open ${path}`);
+        if (state.editor) state.editor.pushUndoStop();
+        sourceValue(text); // one undoable edit; the buffer stays unsaved
+        if (state.editor) state.editor.pushUndoStop();
+      },
+      async createFile(path, text) {
+        await api("/api/files/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "new", path, content: text }),
+        });
+        await loadTree();
+        await openFile(path);
+      },
+      dialog,
+      refreshPreview: () => schedulePreview(0, true),
+      lintIssues: () => state.lintIssues || [],
+    });
   }
   document.readyState === "loading"
     ? document.addEventListener("DOMContentLoaded", init)

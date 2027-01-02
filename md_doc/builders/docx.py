@@ -25,14 +25,15 @@ Use ``[[field_name]]`` in Markdown source alongside Jinja2 ``{{ }}``:
 
 from __future__ import annotations
 
-import datetime
 import logging
 import re
 import shutil
+import subprocess
 import zipfile
 from contextvars import ContextVar
 from html import escape, unescape
 from ._cover import footer_band_geometry
+from ._ooxml_order import normalize_document
 from io import BytesIO
 from html.parser import HTMLParser
 from pathlib import Path
@@ -51,9 +52,16 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
+from .. import stages
+from ..accessibility import LOGO_ALT, mark_decorative, set_picture_alt
 from ..config import coerce_bool
 from ..forms import collapse_select_markup
-from ..table_layout import css_code_line_pitch, css_column_weights, css_row_heights
+from ..table_layout import (
+    clamp_to_longest_words,
+    css_code_line_pitch,
+    css_column_weights,
+    css_row_heights,
+)
 from ..docx_theme import (
     _apply_font_name,
     _hex_to_rgb,
@@ -73,7 +81,6 @@ from ._assets import (
     apply_theme_config_defaults,
     _EMU_PER_PX,
     _MERMAID_IMG_RE,
-    _render_mermaid_to_images,
     _resolve_asset,
     _svg_to_png,
 )
@@ -86,7 +93,6 @@ __all__ = [
     "build",
     "_EMU_PER_PX",
     "_MERMAID_IMG_RE",
-    "_render_mermaid_to_images",
     "_resolve_asset",
     "_svg_to_png",
 ]
@@ -553,6 +559,133 @@ def _logo_height_mm(path: Path, cap_mm: float, forced_mm: float | None = None) -
         return cap_mm
 
 
+def _cover_bar_logo_size_mm(path: Path, band_mm: float) -> tuple[float, float]:
+    """(width, height) in mm of the logo inside the bottom cover band.
+
+    Same rule as the PDF's ``.cover-bar-logo { max-height: 70%; max-width: 50mm }``:
+    intrinsic size at 96dpi, scaled down (never up) to fit both limits.
+    """
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            w_mm, h_mm = im.width / 96 * 25.4, im.height / 96 * 25.4
+    except Exception:
+        side = min(band_mm * 0.7, 50.0)
+        return side, side
+    scale = min(1.0, band_mm * 0.7 / h_mm, 50.0 / w_mm)
+    return w_mm * scale, h_mm * scale
+
+
+def _cover_rule(theme: dict[str, Any], selector: str) -> dict[str, str]:
+    """Declarations of a theme cover rule (``theme["cover_css"]``), or {}."""
+    return dict((theme.get("cover_css") or {}).get(selector) or {})
+
+
+def _cover_hidden(theme: dict[str, Any], selector: str) -> bool:
+    """True when the theme hides a cover element (``display: none`` / ``visibility: hidden``)."""
+    rule = _cover_rule(theme, selector)
+    return rule.get("display", "").strip().lower() == "none" or rule.get(
+        "visibility", ""
+    ).strip().lower() in ("hidden", "collapse")
+
+
+def _css_pt(value: str | None, default: float) -> float:
+    """An absolute CSS length in pt, or *default*."""
+    from ..docx_theme import _parse_pt
+
+    pt = _parse_pt(value) if value else None
+    return pt if pt is not None else default
+
+
+def _css_line_pt(value: str | None, size_pt: float, default_pt: float) -> float:
+    """A CSS line-height (number, %, ``normal`` or length) in pt for *size_pt* text."""
+    if not value:
+        return default_pt
+    value = value.strip().lower()
+    if value == "normal":
+        return size_pt * 1.2
+    try:
+        if value.endswith("%"):
+            return size_pt * float(value[:-1]) / 100
+        return size_pt * float(value)
+    except ValueError:
+        return _css_pt(value, default_pt)
+
+
+def _css_hex(value: str | None, default: str) -> str:
+    """A CSS colour as ``rrggbb`` (no ``#``), or *default*."""
+    from ..diagram_theme import css_color_to_hex
+
+    found = css_color_to_hex(value) if value else None
+    return found.lstrip("#").lower() if found else default.lstrip("#")
+
+
+def _css_bold(value: str | None, default: bool) -> bool:
+    if not value:
+        return default
+    value = value.strip().lower()
+    if value in ("bold", "bolder"):
+        return True
+    if value in ("normal", "lighter"):
+        return False
+    try:
+        return int(value) >= 600
+    except ValueError:
+        return default
+
+
+def _font_file(family: str | None) -> str | None:
+    """Path of an installed font for *family* (first name in a CSS list), via fontconfig."""
+    name = (family or "").split(",")[0].strip().strip("'\"")
+    if not name or not shutil.which("fc-match"):
+        return None
+    try:
+        result = subprocess.run(
+            ["fc-match", "-f", "%{family}\n%{file}", name],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found_family, _, path = result.stdout.partition("\n")
+    # fc-match always answers; only trust it when it found the family asked for.
+    if name.lower() not in found_family.lower():
+        return None
+    return path.strip() or None
+
+
+def _wrapped_line_count(text: str, family: str | None, size_pt: float, width_mm: float) -> int:
+    """Lines *text* wraps to at *size_pt* in a box *width_mm* wide.
+
+    Measured with the real font when fontconfig can find it, otherwise with an
+    average sans-serif glyph width (0.5em).
+    """
+    width_pt = width_mm * 72 / 25.4
+    measure: Any = None
+    path = _font_file(family)
+    if path:
+        try:
+            from PIL import ImageFont
+
+            font = ImageFont.truetype(path, 100)
+            measure = lambda s: font.getlength(s) * size_pt / 100  # noqa: E731
+        except Exception:
+            measure = None
+    if measure is None:
+        measure = lambda s: len(s) * size_pt * 0.5  # noqa: E731
+    lines, current = 1, ""
+    for word in text.split():
+        trial = f"{current} {word}" if current else word
+        if current and measure(trial) > width_pt:
+            lines += 1
+            current = word
+        else:
+            current = trial
+    return lines
+
+
 def _parse_mm_cfg(value: Any) -> float | None:
     """Parse a '10mm'-style config value to mm, or None when unset/invalid."""
     if value is None:
@@ -940,6 +1073,8 @@ class _DocxBuilder(HTMLParser):
         self._last_plain_p: Any = None
         self._bq_colors: dict[str, str] = {}
         self._bq_stack: list[Any] = []
+        # Last paragraph (w:p) of each finished blockquote, to spot back-to-back boxes.
+        self._bq_last_ps: list[Any] = []
         self._sup = False
         self._sub = False
         self._strike = False
@@ -1325,9 +1460,11 @@ class _DocxBuilder(HTMLParser):
                     edge.set(qn("w:space"), str(round(pad)))
                     edge.set(qn("w:color"), bg.lstrip("#").upper())
                     pBdr.append(edge)
-        else:
+        elif kind != "blockquote":
             fmt.space_before = Pt(margin_top + pad_top)
             fmt.space_after = Pt(margin_bottom + pad_bottom)
+        # An unfilled blockquote (callout_style: rule) keeps the tight spacing set
+        # above; _finish_blockquote restores its outer margins.
         if border_color:
             left = OxmlElement("w:left")
             left.set(qn("w:val"), "single")
@@ -1363,10 +1500,36 @@ class _DocxBuilder(HTMLParser):
         if not paras:
             return
         theme = self._theme
-        paras[0].paragraph_format.space_before = Pt(float(theme.get("blockquote_margin_top", 6.0)))
-        paras[-1].paragraph_format.space_after = Pt(
-            float(theme.get("blockquote_margin_bottom", 8.0))
-        )
+        margin_top = float(theme.get("blockquote_margin_top", 6.0))
+        margin_bottom = float(theme.get("blockquote_margin_bottom", 8.0))
+        paras[0].paragraph_format.space_before = Pt(margin_top)
+        paras[-1].paragraph_format.space_after = Pt(margin_bottom)
+        previous = paras[0]._p.getprevious()
+        if previous is not None and any(previous is p for p in self._bq_last_ps):
+            self._separate_boxes(previous, paras[0], max(margin_top, margin_bottom))
+        self._bq_last_ps.append(paras[-1]._p)
+
+    def _separate_boxes(self, last_p: Any, first: Any, gap: float) -> None:
+        """Put an unboxed spacer between two back-to-back blockquotes.
+
+        Word joins consecutive paragraphs with identical borders and shading into
+        one bordered block, whatever their spacing, so two adjacent callouts would
+        print as one box. The spacer breaks the run (as ``_add_table_spacer_if_needed``
+        does for tables) and carries the whole gap: the larger of the two margins,
+        as CSS collapses them, so both boxes' own outer spacing goes to zero.
+        """
+        from docx.text.paragraph import Paragraph
+
+        spacer = self.doc.add_paragraph(style="Normal")
+        _set_para_mark_size(spacer)
+        fmt = spacer.paragraph_format
+        fmt.space_before = Pt(0)
+        fmt.space_after = Pt(0)
+        fmt.line_spacing = Pt(gap)
+        fmt.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+        first._p.addprevious(spacer._p)
+        Paragraph(last_p, first._parent).paragraph_format.space_after = Pt(0)
+        first.paragraph_format.space_before = Pt(0)
 
     def _begin_page_with(self, para: Any) -> None:
         """Start a new page at *para*, keeping its top margin like the PDF does.
@@ -1803,8 +1966,15 @@ class _DocxBuilder(HTMLParser):
                 first_h1 = tag == "h1" and not self._seen_h1
                 if tag == "h1":
                     self._seen_h1 = True
+                breaks = bool(self._theme.get(f"page_break_before_{tag}"))
+                by_class = self._theme.get("page_break_before_classes", {}).get(tag, {})
+                own = [
+                    by_class[c] for c in (dict(attrs).get("class") or "").split() if c in by_class
+                ]
+                if own:  # a class rule wins over the plain tag rule; a forced break wins
+                    breaks = any(own)
                 if (
-                    self._theme.get(f"page_break_before_{tag}")
+                    breaks
                     and not first_h1
                     and (len(self.doc.element.body) - self._body_baseline > 1)
                 ):
@@ -1963,13 +2133,25 @@ class _DocxBuilder(HTMLParser):
             for declaration in (dict(attrs).get("style") or "").split(";"):
                 key, sep, value = declaration.partition(":")
                 key, value = key.strip().lower(), value.strip()
-                if sep and key in ("background", "background-color", "border-left-color"):
+                if (
+                    sep
+                    and key in ("background", "background-color")
+                    and value
+                    in (
+                        "none",
+                        "transparent",
+                    )
+                ):
+                    self._bq_colors["background"] = ""  # no fill (callout_style: rule)
+                elif sep and key in ("background", "background-color", "border-left-color"):
                     if re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", value):
                         if len(value) == 4:
                             value = "#" + "".join(c * 2 for c in value[1:])
                         self._bq_colors["background" if key == "background-color" else key] = value
-            # Blockquote content is italic by default (CSS font-style: italic)
-            self._italic = True
+            # Blockquote content is italic by default (CSS font-style: italic);
+            # callouts are set upright, as in the PDF.
+            classes = (dict(attrs).get("class") or "").split()
+            self._italic = "callout" not in classes
 
         elif tag in ("strong", "b"):
             self._bold = True
@@ -2021,6 +2203,14 @@ class _DocxBuilder(HTMLParser):
             except ValueError:
                 self._table_gap = 0.0
             self._table_pdf_html = dict(attrs).get("data-pdf")
+            if self._table_form_kind == "field-row" and "signature-field" in (
+                self._table_pdf_html or ""
+            ):
+                # A label paragraph right above a ?[row] signature row stays on
+                # its page (the PDF wraps the two in a keep-together .field-group).
+                label = self._last_body_paragraph()
+                if label is not None:
+                    label.paragraph_format.keep_with_next = True
             self._active_table_group_striping = self._next_table_group_striping
             self._next_table_group_striping = False
             self._in_table = True
@@ -2113,7 +2303,11 @@ class _DocxBuilder(HTMLParser):
             if pre_line:
                 # Prefer the pitch WeasyPrint actually produces (monospace metrics
                 # enlarge the line box); fall back to font-size x line-height.
-                measured = css_code_line_pitch(self._layout_css, self._text_width_emu() / 12700)
+                measured = css_code_line_pitch(
+                    self._layout_css,
+                    self._text_width_emu() / 12700,
+                    self._theme.get("font_face_css", ""),
+                )
                 para.paragraph_format.line_spacing = Pt(measured or pre_size * float(pre_line))
                 para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
             # Keep the whole code block on one page (mirrors the PDF theme's
@@ -2268,9 +2462,15 @@ class _DocxBuilder(HTMLParser):
         para.paragraph_format.line_spacing = 1.0
         run = para.add_run()
         try:
-            run.add_picture(stream, width=Emu(width))
+            picture = run.add_picture(stream, width=Emu(width))
         except Exception as exc:
             logger.warning("docx: failed to embed image %r: %s", src, exc)
+        else:
+            # Alt text from the Markdown ``![alt](…)`` / figure text; an empty
+            # alt is a decorative image. No alt attribute at all leaves the
+            # picture without one (``md-doc lint`` reports it).
+            if "alt" in attrs:
+                set_picture_alt(picture, attrs.get("alt") or "")
         self._paragraph = None
 
     def handle_data(self, data: str) -> None:
@@ -2395,7 +2595,7 @@ class _DocxBuilder(HTMLParser):
         """Label / outer-rule / inner-rule colours of the form grids (same as the PDF's)."""
         cached = self.__dict__.get("_form_colors_cache")
         if cached is None:
-            from ..mermaid import extract_theme_from_css
+            from ..diagram_theme import extract_theme_from_css
             from .pdf import form_rule_colors
 
             primary = None
@@ -2497,6 +2697,17 @@ class _DocxBuilder(HTMLParser):
         # table > table_col_widths config key > equal distribution.
         col_widths_twips: list[int]
         weights = self._active_table_col_widths or self._table_col_widths
+        if weights and len(weights) == max_cols:
+            # Never narrower than a column's longest word: Word would break it mid-word
+            weights = clamp_to_longest_words(
+                list(weights),
+                [[(cell[0], cell[1]) for cell in row] for row in rows],
+                text_width_twips / 20,
+                float(
+                    self._theme.get("font_size_table") or self._theme.get("font_size_body") or 10
+                ),
+                2 * float(self._theme.get("padding_cell_lr_pt", 9.0)),
+            )
         if not weights:
             declared = [_style_width_percent(cell[3]) for cell in rows[0]]
             if len(declared) == max_cols and all(w is not None for w in declared):
@@ -2507,6 +2718,7 @@ class _DocxBuilder(HTMLParser):
                 [[(cell[0], cell[1]) for cell in row] for row in rows],
                 self._layout_css,
                 text_width_twips / 20,
+                self._theme.get("font_face_css", ""),
             )
         self._active_table_col_widths = None
         if weights and len(weights) == max_cols and sum(weights) > 0:
@@ -2611,7 +2823,10 @@ class _DocxBuilder(HTMLParser):
         pdf_heights: list[float] | None = None
         if form_kind in ("field-box", "field-row") and self._table_pdf_html:
             pdf_heights = css_row_heights(
-                self._table_pdf_html, self._layout_css, self._text_width_emu() / 12700
+                self._table_pdf_html,
+                self._layout_css,
+                self._text_width_emu() / 12700,
+                self._theme.get("font_face_css", ""),
             )
             if pdf_heights is not None and len(pdf_heights) != n_rows:
                 pdf_heights = None
@@ -2875,9 +3090,11 @@ def _set_para_mark_size(paragraph: Any, half_points: int = 2) -> None:
     if rPr is None:
         rPr = OxmlElement("w:rPr")
         pPr.append(rPr)
-    sz = OxmlElement("w:sz")
+    sz = rPr.find(qn("w:sz"))
+    if sz is None:
+        sz = OxmlElement("w:sz")
+        rPr.append(sz)
     sz.set(qn("w:val"), str(half_points))
-    rPr.append(sz)
 
 
 def _tiny_spacer(doc: Document) -> Any:
@@ -3097,6 +3314,28 @@ def _anchor_cover_picture(shape: Any, x_mm: float, y_mm: float, z_order: int = 1
     inline.getparent().replace(inline, anchor)
 
 
+def _set_document_language(doc: Any, lang: str) -> None:
+    """Set the default run language (``w:docDefaults/w:rPrDefault/w:rPr/w:lang``)."""
+    styles = doc.styles.element
+    defaults = styles.find(qn("w:docDefaults"))
+    if defaults is None:
+        defaults = OxmlElement("w:docDefaults")
+        styles.insert(0, defaults)
+    rpr_default = defaults.find(qn("w:rPrDefault"))
+    if rpr_default is None:
+        rpr_default = OxmlElement("w:rPrDefault")
+        defaults.insert(0, rpr_default)
+    rpr = rpr_default.find(qn("w:rPr"))
+    if rpr is None:
+        rpr = OxmlElement("w:rPr")
+        rpr_default.append(rpr)
+    el = rpr.find(qn("w:lang"))
+    if el is None:
+        el = OxmlElement("w:lang")
+        rpr.append(el)
+    el.set(qn("w:val"), lang)
+
+
 def _add_docx_cover_page(
     doc: Document,
     config: dict[str, Any],
@@ -3114,7 +3353,7 @@ def _add_docx_cover_page(
     title = config.get("title", "")
     author = config.get("author", "")
     date_str = config.get("date", "")
-    label = str(config.get("cover_label", "Report"))
+    label = "" if _cover_hidden(theme, ".cover-label") else str(config.get("cover_label", "Report"))
     show_bar = bool(config.get("cover_bar", True))
     bar_pos = str(config.get("cover_bar_position", "top")).lower()
     bar_h = _cfg_mm(config.get("cover_bar_height"), 10.0)
@@ -3126,8 +3365,12 @@ def _add_docx_cover_page(
     stripe_text = str(config.get("cover_stripe_text") or "")
     meta_detail = str(config.get("cover_meta_detail") or "")
     text_on_bar = bool(config.get("cover_text_on_bar", False))
-    show_divider = bool(config.get("cover_divider", True))
-    show_footer = bool(config.get("cover_footer", True))
+    show_divider = bool(config.get("cover_divider", True)) and not _cover_hidden(
+        theme, ".cover-divider"
+    )
+    show_footer = bool(config.get("cover_footer", True)) and not _cover_hidden(
+        theme, ".cover-footer"
+    )
     show_footer_line = bool(config.get("cover_footer_line", True))
     footer_text = config.get("cover_footer_text") or (
         f"{author}  ·  Confidential" if author else ""
@@ -3135,8 +3378,12 @@ def _add_docx_cover_page(
     meta_label = str(config.get("cover_meta_label", "Prepared by"))
     meta_author = str(config.get("cover_meta_author", author))
     cover_subtitle = str(config.get("cover_subtitle") or "").strip()
+    if _cover_hidden(theme, ".cover-subtitle"):
+        cover_subtitle = ""
     cover_version = str(config.get("cover_version") or "").strip()
-    show_meta = bool(config.get("cover_meta", True))
+    if _cover_hidden(theme, ".cover-version"):
+        cover_version = ""
+    show_meta = bool(config.get("cover_meta", True)) and not _cover_hidden(theme, ".cover-meta")
     show_date = bool(config.get("cover_date", True))
 
     # Match the PDF cover: bar + title + divider use $primary (color_h1); the
@@ -3181,6 +3428,7 @@ def _add_docx_cover_page(
         picture = paragraph.add_run().add_picture(
             image, width=section.page_width, height=section.page_height
         )
+        mark_decorative(picture)
         _anchor_cover_picture(picture, 0, 0, z_order=1)
 
     has_top_bar = show_bar and bar_pos in ("top", "both")
@@ -3210,7 +3458,7 @@ def _add_docx_cover_page(
             _add_stripe_text(stripe_tbl.rows[0].cells[0], stripe_text, font_body)
         _tiny_spacer(doc)
 
-    bar_logo_val = config.get("cover_bar_logo")
+    bar_logo_val = None if _cover_hidden(theme, ".cover-bar-logo") else config.get("cover_bar_logo")
     bar_logo_path = (
         _resolve_asset(str(bar_logo_val), builder._doc_path, builder._repo_root)
         if bar_logo_val
@@ -3272,7 +3520,7 @@ def _add_docx_cover_page(
     pending_space_before = first_space_before_pt
 
     # 3. Optional cover logo above the label (PDF: .cover-logo before .cover-label).
-    logo_val = config.get("cover_logo")
+    logo_val = None if _cover_hidden(theme, ".cover-logo") else config.get("cover_logo")
     logo_path = (
         _resolve_asset(str(logo_val), builder._doc_path, builder._repo_root) if logo_val else None
     )
@@ -3295,9 +3543,10 @@ def _add_docx_cover_page(
                 logo_w_emu = None
             max_w_emu = int(Mm(avail_mm))
             if logo_w_emu:
-                run.add_picture(str(logo_path), width=Emu(min(logo_w_emu, max_w_emu)))
+                logo_pic = run.add_picture(str(logo_path), width=Emu(min(logo_w_emu, max_w_emu)))
             else:
-                run.add_picture(str(logo_path))
+                logo_pic = run.add_picture(str(logo_path))
+            set_picture_alt(logo_pic, LOGO_ALT)
         except Exception as exc:
             logger.warning("docx cover logo embed failed: %s", exc)
 
@@ -3373,22 +3622,36 @@ def _add_docx_cover_page(
 
     # 7. Author / date metadata — bold body-coloured label + muted value, no
     #    colons (matches the PDF's "<strong>Prepared by</strong> {author}").
+    #    The theme's .cover-meta / .cover-meta strong rules win (as in the PDF);
+    #    the defaults are the PDF default theme's values.
+    meta_rule = _cover_rule(theme, ".cover-meta")
+    strong_rule = _cover_rule(theme, ".cover-meta strong")
+    meta_size = _css_pt(meta_rule.get("font-size"), 10.5)
+    meta_line_pt = _css_line_pt(meta_rule.get("line-height"), meta_size, meta_size * 1.8)
+    meta_text_color = _css_hex(meta_rule.get("color"), meta_value_color)
+    # <strong> inherits the .cover-meta colour unless its own rule sets one.
+    strong_default = meta_label_color if not meta_rule else meta_text_color
+    meta_strong_color = _css_hex(strong_rule.get("color"), strong_default)
+    meta_strong_bold = _css_bold(strong_rule.get("font-weight"), True)
+    if text_on_bar:
+        meta_text_color = meta_strong_color = "ffffff"
+
     def _meta_line(bold_label: str, value: str) -> None:
         mp = _cover_para(0, 0)
-        mp.paragraph_format.line_spacing = Pt(10.5 * 1.8)
+        mp.paragraph_format.line_spacing = Pt(meta_line_pt)
         if bold_label:
             lbl = mp.add_run(f"{bold_label} ")
-            lbl.bold = True
-            lbl.font.size = Pt(10.5)
+            lbl.bold = meta_strong_bold
+            lbl.font.size = Pt(meta_size)
             if font_body:
                 _apply_font_name(lbl.font, font_body)
-            lr, lg, lb = _hex_to_rgb(meta_label_color)
+            lr, lg, lb = _hex_to_rgb(meta_strong_color)
             lbl.font.color.rgb = RGBColor(lr, lg, lb)
         val = mp.add_run(value)
-        val.font.size = Pt(10.5)
+        val.font.size = Pt(meta_size)
         if font_body:
             _apply_font_name(val.font, font_body)
-        vr, vg, vb = _hex_to_rgb(meta_value_color)
+        vr, vg, vb = _hex_to_rgb(meta_text_color)
         val.font.color.rgb = RGBColor(vr, vg, vb)
 
     # Optional version line (PDF: .cover-version) — italic muted text.
@@ -3422,62 +3685,98 @@ def _add_docx_cover_page(
         paragraph = section.first_page_footer.paragraphs[0]
         paragraph.paragraph_format.line_spacing = Pt(1)
         shape = paragraph.add_run().add_picture(band, width=Mm(page_w_mm), height=Mm(bar_bot_h))
+        mark_decorative(shape)
         _anchor_cover_picture(shape, 0, page_h_mm - bar_bot_h, z_order=2)
         if bar_logo_path:
             try:
-                logo_h = _logo_height_mm(bar_logo_path, min(bar_bot_h * 0.7, 8.0))
-                logo = paragraph.add_run().add_picture(str(bar_logo_path), height=Mm(logo_h))
+                logo_w, logo_h = _cover_bar_logo_size_mm(bar_logo_path, bar_bot_h)
+                logo = paragraph.add_run().add_picture(
+                    str(bar_logo_path), width=Mm(logo_w), height=Mm(logo_h)
+                )
+                set_picture_alt(logo, LOGO_ALT)
                 _anchor_cover_picture(
                     logo,
-                    page_w_mm - 30 - logo.width / 36000,
+                    page_w_mm - 30 - logo_w,
                     page_h_mm - bar_bot_h + (bar_bot_h - logo_h) / 2,
                     z_order=3,
                 )
             except Exception as exc:
                 logger.warning("docx cover bar logo embed failed: %s", exc)
 
-    # 9. Footer (confidentiality notice) — a text frame positioned so its text
-    #    sits ~14mm from the physical page bottom, spanning the PDF cover
-    #    footer's 28mm→(width−20mm) span, with an optional thin top rule
+    # 9. Footer (confidentiality notice) — a text frame whose last line sits
+    #    ~14mm from the physical page bottom, spanning the PDF cover footer's
+    #    28mm→(width−20mm) span, with an optional thin top rule
     #    (PDF: .cover-footer { bottom: 14mm; border-top: 1pt #d5d8dc; 8pt }).
+    #    The PDF pins the footer by its bottom edge, so a long footer that
+    #    wraps grows upward. Word places a frame by its top, so raise the frame
+    #    by the height of every line after the first.
     if show_footer and footer_text:
         fp = doc.add_paragraph()
         fp.alignment = para_align
         pPr = fp._p.get_or_add_pPr()
         framePr = OxmlElement("w:framePr")
-        frame_w_mm = max(10.0, page_w_mm - 28.0 - 20.0)
-        frame_top_mm = max(0.0, page_h_mm - 14.0 - 9.4)  # ≈ rule + padding + one 8pt line
+        # The theme's .cover-footer rule wins (as in the PDF); the defaults are
+        # the PDF default theme's values.
+        rule = _cover_rule(theme, ".cover-footer")
+        size_pt = _css_pt(rule.get("font-size"), 8.0)
+        left_mm = _css_pt(rule.get("left"), 28.0 * 72 / 25.4) * 25.4 / 72
+        right_mm = _css_pt(rule.get("right"), 20.0 * 72 / 25.4) * 25.4 / 72
+        bottom_mm = _css_pt(rule.get("bottom"), 14.0 * 72 / 25.4) * 25.4 / 72
+        padding_pt = _css_pt(rule.get("padding-top"), 4.0 * 72 / 25.4) if show_footer_line else 0.0
+        border = rule.get("border-top", "1pt solid #d5d8dc") if show_footer_line else "none"
+        border_pt = 0.0 if "none" in border else _css_pt(border, 1.0)
+        border_color = next(
+            (
+                _css_hex(token, "")
+                for token in border.split()
+                if token not in ("solid", "dashed", "dotted", "double") and _css_hex(token, "")
+            ),
+            "d5d8dc",
+        )
+        footer_font = (rule.get("font-family") or "").split(",")[0].strip().strip(
+            "'\""
+        ) or font_body
+        # PDF: the footer inherits the body line-height unless the rule sets one.
+        line_pt = _css_line_pt(
+            rule.get("line-height"), size_pt, size_pt * float(theme.get("line_height_body") or 1.65)
+        )
         band_footer = footer_band_geometry(config, bar_bot_h)
         if band_footer:
-            bottom_gap, footer_height = band_footer
-            frame_top_mm = page_h_mm - bottom_gap - footer_height
-            fp.paragraph_format.space_before = Pt(0)
-            fp.paragraph_format.space_after = Pt(0)
-            fp.paragraph_format.line_spacing = Pt(8 * 1.65)
+            bottom_mm = band_footer[0]
+            line_pt = 8 * 1.65  # the PDF sets this line-height inside the band
+        fp.paragraph_format.space_before = Pt(0)
+        fp.paragraph_format.space_after = Pt(0)
+        fp.paragraph_format.line_spacing = Pt(line_pt)
+        frame_w_mm = max(10.0, page_w_mm - left_mm - right_mm)
+        lines = _wrapped_line_count(
+            re.sub(r"\s+", " ", str(footer_text)), footer_font, size_pt, frame_w_mm
+        )
+        box_pt = border_pt + padding_pt + lines * line_pt
+        frame_top_mm = max(0.0, page_h_mm - bottom_mm - box_pt * 25.4 / 72)
         framePr.set(qn("w:w"), str(round(frame_w_mm * _TWIPS_PER_MM)))
         framePr.set(qn("w:h"), "0")
         framePr.set(qn("w:hRule"), "auto")
         framePr.set(qn("w:wrap"), "around")
         framePr.set(qn("w:hAnchor"), "page")
-        framePr.set(qn("w:x"), str(round(28.0 * _TWIPS_PER_MM)))
+        framePr.set(qn("w:x"), str(round(left_mm * _TWIPS_PER_MM)))
         framePr.set(qn("w:vAnchor"), "page")
         framePr.set(qn("w:y"), str(round(frame_top_mm * _TWIPS_PER_MM)))
         pPr.append(framePr)
-        if show_footer_line:
-            # Thin top rule above the footer text (PDF: 1pt #d5d8dc, 4mm padding).
+        if border_pt > 0:
+            # Top rule above the footer text, padding-top below it.
             pBdr = OxmlElement("w:pBdr")
             top = OxmlElement("w:top")
             top.set(qn("w:val"), "single")
-            top.set(qn("w:sz"), "8")  # 1pt
-            top.set(qn("w:space"), "8")  # ~4pt padding above text
-            top.set(qn("w:color"), "D5D8DC")
+            top.set(qn("w:sz"), str(max(2, min(96, round(border_pt * 8)))))
+            top.set(qn("w:space"), str(max(0, min(31, round(padding_pt)))))
+            top.set(qn("w:color"), border_color.upper())
             pBdr.append(top)
             pPr.append(pBdr)
         run = fp.add_run(re.sub(r"\s+", " ", footer_text))
-        run.font.size = Pt(8)
-        if font_body:
-            _apply_font_name(run.font, font_body)
-        col = config.get("cover_footer_color") or "#7f8c9a"  # PDF .cover-footer colour
+        run.font.size = Pt(size_pt)
+        if footer_font:
+            _apply_font_name(run.font, footer_font)
+        col = config.get("cover_footer_color") or _css_hex(rule.get("color"), "7f8c9a")
         r, g, b = _hex_to_rgb(str(col))
         run.font.color.rgb = RGBColor(r, g, b)
 
@@ -4035,6 +4334,14 @@ def _convert_form_fields_for_dotx(md_content: str) -> str:
     """
     from ..forms import INPUT_TYPES, OPTION_TYPES, parse_field_spec
 
+    def field_marker(ftype: str, name: str, options: list[str]) -> str:
+        """The bare ``[[...]]`` marker for a text-ish, select or radio field."""
+        if ftype in OPTION_TYPES:  # select / radio / radio-inline
+            opts = "|".join(o for o in options if not o.startswith("--"))
+            return f"[[?dd:{name}|{opts}]]" if opts else f"[[{name}]]"
+        # text / email / date / number / tel / url / textarea / signature / unknown
+        return f"[[{name}]]"
+
     def convert(m: re.Match) -> str:
         spec = m.group(1).strip()
         parsed = parse_field_spec(spec)
@@ -4052,12 +4359,9 @@ def _convert_form_fields_for_dotx(md_content: str) -> str:
             )
         if ftype == "yesno":
             return f"[[?cb:{name}_yes]] Yes   [[?cb:{name}_no]] No"
-        if ftype in OPTION_TYPES:  # select / radio / radio-inline
-            opts = "|".join(o for o in options if not o.startswith("--"))
-            return _cell_input(f"[[?dd:{name}|{opts}]]" if opts else f"[[{name}]]")
-        # text / email / date / number / tel / url / textarea / signature / unknown
         return _cell_input(
-            f"[[{name}]]", _cell_textarea_height(attrs) if ftype == "textarea" else None
+            field_marker(ftype, name, options),
+            _cell_textarea_height(attrs) if ftype == "textarea" else None,
         )
 
     def boxed(m: re.Match) -> str:
@@ -4065,14 +4369,19 @@ def _convert_form_fields_for_dotx(md_content: str) -> str:
         if parsed is None:
             return convert(m)
         ftype, name, options, attrs = parsed
-        marker = convert(m)
+        # A stand-alone box takes the bare [[...]] marker: the grid-cell
+        # <span class="docx-input"> wrapper would be escaped into visible text.
+        marker = field_marker(ftype, name, options)
         if ftype == "textarea":
             return _field_box(marker, height=_textarea_height(attrs), filled=False)
         if ftype == "signature":
-            return _field_box(marker, height=40.0, style="line", filled=False)
+            return (
+                _field_box(marker, height=_dim("signature_h"), style="line", filled=False)
+                + '\n\n<div class="docx-caption">Signature</div>\n\n'
+            )
         if ftype == "select" or ftype in INPUT_TYPES or ftype not in _CHOICE_TYPES:
             return _field_box(marker, filled=False)
-        return marker
+        return convert(m)
 
     return _convert_form_markup(md_content, convert, boxed)
 
@@ -4292,7 +4601,7 @@ def _add_page_header_bar(
             para.add_run("  ")
         try:
             h = _logo_height_mm(path, logo_cap, logo_forced)
-            para.add_run().add_picture(str(path), height=Mm(h))
+            set_picture_alt(para.add_run().add_picture(str(path), height=Mm(h)), LOGO_ALT)
         except Exception as exc:
             logger.warning("docx header bar logo embed failed: %s", exc)
 
@@ -4752,7 +5061,7 @@ def _add_plain_header(
             # min(intrinsic, 8mm) by default; header_logo_height forces an
             # exact height — same rule as the PDF's margin-box logo.
             h = _logo_height_mm(logo_path, 8.0, _parse_mm_cfg(config.get("header_logo_height")))
-            run.add_picture(str(logo_path), height=Mm(h))
+            set_picture_alt(run.add_picture(str(logo_path), height=Mm(h)), LOGO_ALT)
         except Exception as exc:
             logger.warning("docx header logo embed failed: %s", exc)
 
@@ -5043,14 +5352,21 @@ def build(
         review_author,
     )
 
+    review = stages.begin("review")
     review_counts = review_marks(_strip_frontmatter(rendered_md))
     body = prepare_review_markup(_strip_frontmatter(rendered_md), config, "docx")
+    review.end()
     title: str = config.get("title") or _extract_title(body) or out_path.stem
     # Same defaults as the PDF builder so the cover carries identical metadata
     # (the PDF always shows an author and a date).
     author: str = config.get("author", "Document Producer")
-    date_str: str = config.get("date") or f"{(today := datetime.date.today()).day} {today:%B %Y}"
+    # One shared rule for every format: explicit `date`, else SOURCE_DATE_EPOCH,
+    # else when the document's content last changed (md_doc.document_date).
+    from ..config import document_date
 
+    date_str: str = document_date(doc_path, config, repo_root=repo_root).text
+
+    directives = stages.begin("directives")
     if cover_page:
         # The first H1 becomes the cover title. Without a cover the H1 stays in
         # the body as a Heading 1 — exactly what the PDF does.
@@ -5063,13 +5379,15 @@ def build(
     body = collapse_select_markup(body)
     from ..components import expand_components
 
-    body = expand_components(body, "docx")
+    body = expand_components(body, "docx", config.get("callout_style"), config.get("callouts"))
     if output_format == "dotx":
         # Same source, fillable Word template: ?[...] → Word form fields.
         body = _convert_form_fields_for_dotx(body)
     else:
         body = _strip_form_fields_for_docx(body)
+    directives.end()
 
+    html_stage = stages.begin("html")
     from ..footnotes import mark_for_word
     from ..math import markdown_html, render_math
     from ..toc import toc_extension_config
@@ -5108,7 +5426,7 @@ def build(
     layout_css_path: Path | None = None
     try:
         from .pdf import _resolve_css, _resolve_logo
-        from ..mermaid import diagram_theme
+        from ..diagram_theme import diagram_theme
 
         css_path = _resolve_css(config, repo_root, doc_path=doc_path)
         if css_path and css_path.exists():
@@ -5121,17 +5439,27 @@ def build(
         )
     except Exception:
         mermaid_theme = None
-    html, mermaid_images = _render_mermaid_to_images(html, mermaid_theme)
-    from ..charts import render_to_images as _render_charts_to_images
+    # Fenced blocks plugins render (Mermaid, charts, ...) become pictures.
+    from ..fences import render_images as _render_fences
 
-    html = _render_charts_to_images(
+    mermaid_images: list[tuple[bytes, int, int]] = []
+    html_stage.end()
+    html = _render_fences(
         html,
         mermaid_theme,
         mermaid_images,
-        base_dir=(doc_path.parent if doc_path and doc_path.is_file() else doc_path),
+        fmt=output_format,
+        config=config,
+        doc_path=doc_path,
+        repo_root=repo_root,
     )
+    html_stage = stages.begin("html")
     html = _render_component_svgs(html, mermaid_images)
+    html_stage.end()
 
+    # "layout" for Word: building the document model (page setup, header and
+    # footer, cover, then the body walker).
+    layout = stages.begin("layout")
     doc = Document()
     from ..bullets import apply_word_bullet
 
@@ -5164,6 +5492,14 @@ def build(
         props.title = title
         if author:
             props.author = author
+    # Document language (Word's proofing language and dc:language), only when
+    # `lang` is set: the template's own default stays otherwise.
+    from ..pdf_features import configured_lang
+
+    lang = configured_lang(config)
+    if lang:
+        props.language = lang
+        _set_document_language(doc, lang)
     # Same document metadata the PDF carries (Subject / Keywords).
     description = str(config.get("description") or "").strip()
     if description:
@@ -5264,6 +5600,8 @@ def build(
         builder.feed(html)
     finally:
         _FOOTNOTES.reset(footnotes_token)
+    layout.end()
+    finish = stages.begin("finish")
     builder.apply_change_bars()
     from ..toc import insert_word_caption_lists, insert_word_toc_fields
 
@@ -5271,7 +5609,11 @@ def build(
     insert_word_caption_lists(doc)
     _size_choice_lines(doc)
     _collapse_paragraph_margins(doc, builder._fixed_margins)
+    # Word rejects property elements that are out of schema order or repeated.
+    normalize_document(doc)
+    finish.end()
 
+    write = stages.begin("write")
     doc.save(str(out_path))
 
     # Patch the document theme XML to match the CSS font — ensures LibreOffice
@@ -5284,3 +5626,4 @@ def build(
 
     if is_dotx:
         _patch_to_dotx(out_path)
+    write.end()

@@ -363,3 +363,33 @@ class TestLayeredMacroLibraries:
             tree / "acme" / "docs", '{% from "legal-macros.md" import a, b %}{{ a() }}{{ b() }}'
         )
         assert "A-rootB-acme" in render(doc, repo_root=tree)
+
+
+def test_mermaid_hexagon_survives_jinja(tmp_path):
+    doc = tmp_path / "d.md"
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    doc.write_text(
+        "# T\n\n```mermaid\nflowchart TD\n  A --> MQ{{Message queue}}\n  A --> h{{Hex}}\n```\n\n"
+        "Version {{ v }} and {{ v }}.\n",
+        encoding="utf-8",
+    )
+    out = render(doc, repo_root=tmp_path, extra_context={"v": "1.2"})
+    assert "MQ{{Message queue}}" in out and "h{{Hex}}" in out
+    assert "Version 1.2 and 1.2." in out  # ordinary variables are still filled in
+
+
+def test_mermaid_standalone_variable_is_still_a_variable(tmp_path):
+    doc = tmp_path / "d.md"
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    doc.write_text("```mermaid\nflowchart TD\n  A[{{ name }}] --> B\n```\n", encoding="utf-8")
+    assert "A[Zed]" in render(doc, repo_root=tmp_path, extra_context={"name": "Zed"})
+
+
+def test_heading_followed_by_heading_travels_with_it():
+    from md_doc.builders.pdf import _keep_heading_with_next
+
+    html = "<h2>Section</h2>\n<h3>Case</h3>\n<p>Body text</p>\n"
+    out = _keep_heading_with_next(html)
+    assert out.count('class="keep-with-next"') == 1
+    wrapped = out.split('class="keep-with-next">')[1].split("</div>")[0]
+    assert "<h2>Section</h2>" in wrapped and "<h3>Case</h3>" in wrapped

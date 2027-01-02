@@ -31,6 +31,8 @@ from pathlib import Path
 
 import yaml
 
+from .discovery import walk_files
+
 # File extensions recognised as built documents
 _BUILD_EXTENSIONS = {".pdf", ".docx", ".dotx", ".pptx", ".md"}
 
@@ -62,6 +64,8 @@ def _md5(path: Path) -> str:
 def _load_meta_yml(directory: Path) -> dict:
     """Load _meta.yml from directory, returning {} on missing/parse error."""
     meta_file = directory / "_meta.yml"
+    if not meta_file.is_file():
+        return {}
     try:
         data = yaml.safe_load(meta_file.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
@@ -242,9 +246,7 @@ def generate(
 
     records: list[dict] = []
 
-    for file_path in sorted(root.rglob("*")):
-        if not file_path.is_file():
-            continue
+    for file_path in walk_files(root):
         if file_path.suffix.lower() not in _BUILD_EXTENSIONS:
             continue
         if file_path.name in _EXCLUDE_NAMES:

@@ -59,6 +59,8 @@ def is_boolish(value: Any) -> bool:
 
 def _load_yaml_file(path: Path) -> dict[str, Any]:
     """Load a YAML file, returning an empty dict on missing or parse error."""
+    if not path.is_file():  # missing, or a directory of the same name
+        return {}
     try:
         text = path.read_text(encoding="utf-8")
         data = yaml.safe_load(text)
@@ -74,6 +76,50 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Shallow merge: override values take precedence over base values."""
     result = dict(base)
     result.update(override)
+    return result
+
+
+#: Core keys whose cascade levels combine instead of replacing each other.
+#: ``build_stages`` toggles one stage per entry, so a folder that turns off
+#: ``diagrams`` keeps its parent's ``lint: false``.
+_APPEND_KEYS = frozenset({"build_stages"})
+
+
+def _merge_strategy(key: str) -> str:
+    """``replace`` for core keys (bar :data:`_APPEND_KEYS`); plugin keys may ``append``."""
+    if key in _APPEND_KEYS:
+        return "append"
+    from .plugins import registry
+
+    spec = registry().config_key(key)
+    return spec.merge if spec is not None else "replace"
+
+
+def _append(base: Any, override: Any) -> Any:
+    """Combine two levels of an ``append`` key (root first); ``None`` resets."""
+    if override is None:
+        return None
+    if base is None:
+        return override
+    if isinstance(base, dict) and isinstance(override, dict):
+        return {**base, **override}
+    if isinstance(base, list) or isinstance(override, list):
+        head = base if isinstance(base, list) else [base]
+        tail = override if isinstance(override, list) else [override]
+        return [*head, *tail]
+    if isinstance(base, str) and isinstance(override, str):
+        return f"{base.rstrip()}\n\n{override.lstrip()}" if base and override else base or override
+    return override
+
+
+def _merge_config(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Merge one cascade level: override wins, except plugin keys that ``append``."""
+    result = dict(base)
+    for key, value in override.items():
+        if key in result and _merge_strategy(key) == "append":
+            result[key] = _append(result[key], value)
+        else:
+            result[key] = value
     return result
 
 
@@ -122,7 +168,7 @@ def _find_repo_root(start: Path) -> Path:
     while True:
         if (current / ".git").exists() or (current / "pyproject.toml").exists():
             return current
-        if (current / "_meta.yml").exists():
+        if (current / "_meta.yml").is_file():
             topmost_meta = current  # keep climbing — we want the *highest* one
         parent = current.parent
         if parent == current:
@@ -188,12 +234,12 @@ def load_config(doc_path: Path, repo_root: Path | None = None) -> dict[str, Any]
     for directory in parts:
         meta_file = directory / "_meta.yml"
         layer = _load_yaml_file(meta_file)
-        merged = _merge(merged, layer)
+        merged = _merge_config(merged, layer)
 
     # Document frontmatter overrides everything
     if doc_path.is_file() and doc_path.suffix == ".md":
         frontmatter = _extract_frontmatter(doc_path)
-        merged = _merge(merged, frontmatter)
+        merged = _merge_config(merged, frontmatter)
 
     return merged
 
@@ -253,3 +299,21 @@ def get_output_formats(config: dict[str, Any]) -> list[str]:
 def should_sync_md(config: dict[str, Any]) -> bool:
     """Return True if .md source files should be included in sync output."""
     return bool(config.get("include_md_in_share", False))
+
+
+def document_date(
+    doc_path: Path | None,
+    config: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    trace: Any = None,
+) -> Any:
+    """The date every builder shows for *doc_path*: a :class:`DocumentDate`.
+
+    An explicit ``date`` wins, then ``SOURCE_DATE_EPOCH``, then the latest
+    change across the document's content inputs (its body, the templates it
+    includes and the config keys it reads). See :mod:`md_doc.document_date`.
+    """
+    from .document_date import resolve
+
+    return resolve(doc_path, config, repo_root=repo_root, trace=trace)

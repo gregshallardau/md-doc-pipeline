@@ -10,7 +10,7 @@ on:
 
 jobs:
   build-and-sync:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write   # commit the updated document register back to the branch
 

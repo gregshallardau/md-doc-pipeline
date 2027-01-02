@@ -10,7 +10,14 @@ from pathlib import Path
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from md_doc.editor_state import LEGACY_NAMES
+
 from .snapshots import safe_path
+
+
+def _legacy_state(relative: Path) -> bool:
+    """Files older editors kept in the workspace; never shown or staged (one more release)."""
+    return any(part in LEGACY_NAMES for part in relative.parts)
 
 
 class GitAction(BaseModel):
@@ -62,7 +69,7 @@ def install_git(app, workspace, write_lock):
             full = root / name
             if not full.is_relative_to(workspace):
                 continue
-            if ".editor-history" in full.relative_to(workspace).parts:
+            if _legacy_state(full.relative_to(workspace)):
                 continue
             files.append(
                 {
@@ -113,8 +120,8 @@ def install_git(app, workspace, write_lock):
                     full = safe_path(workspace, req.path)
                 except ValueError as exc:
                     raise HTTPException(400, str(exc)) from exc
-                if ".editor-history" in full.relative_to(workspace).parts:
-                    raise HTTPException(400, "Recovery history cannot be staged in the editor")
+                if _legacy_state(full.relative_to(workspace)):
+                    raise HTTPException(400, "Editor state files cannot be staged in the editor")
                 if req.action == "stage":
                     run("add", "--", str(full))
                 else:
