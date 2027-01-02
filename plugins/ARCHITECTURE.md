@@ -548,6 +548,13 @@ What has to carry over from the branch's `load_brief` / `render_brief` (`md_doc/
 
 ### Idea: guided setup after `git clone` (owner, 2026-12-20)
 
+> **Built in #102:** `md-doc plugins` (`list`, `status`, `install`, `remove`) and
+> `md-doc setup` (numbered checklist with plain click prompts; `--with`, `--without`, `--all`),
+> with `init.sh` / `init.bat` handing over to it. Plugins are dependency groups rather than
+> extras, so each change is one `uv sync --no-default-groups` that repeats the groups and
+> extras the environment already has. See the handbook, `#commands-setup` and
+> `#commands-plugins`.
+
 Nobody should have to remember `uv sync --extra …` incantations. After cloning, one command
 asks what you want and does the rest.
 
@@ -569,6 +576,10 @@ asks what you want and does the rest.
 
 
 ### Idea: install plugins from the editor (owner, 2026-12-20)
+
+> **Built in #102**, in `md-doc-web-editor` before its move to `plugins/web-editor`: the
+> Plugins menu runs `md-doc plugins`, restarts the preview workers and says when the editor
+> itself needs a restart (a new plugin's editor routes and scripts are mounted at start-up).
 
 A **Plugins** menu in the web editor that lists available plugins (from `plugins/*` in the
 checkout), shows which are installed, and installs or removes them. Notes for when it's built:

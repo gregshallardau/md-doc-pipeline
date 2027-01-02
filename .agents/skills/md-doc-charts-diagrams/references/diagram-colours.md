@@ -9,7 +9,7 @@ that same theme, so a diagram has the same colours in every format. Nothing need
 a branded theme gives branded diagrams. To control them, describe the palette in the theme.
 
 The core reads these colours (`md_doc.api.diagram_theme` and `theme_tokens`), so the Mermaid
-plugin, charts, tables and any other [plugin](../../md-doc-workspace/references/plugins.md#plugins) that draws a figure share one palette,
+plugin, charts, tables and any other [plugin](../../md-doc-workspace/references/commands.md#plugins) that draws a figure share one palette,
 one type scale and one set of measured fonts.
 
 **What is read.** Where a theme has several layers (a client theme that `@import`s the brand

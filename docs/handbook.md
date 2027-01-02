@@ -89,30 +89,55 @@ Get up and running with your first document in 10 minutes.
 ```bash
 git clone https://github.com/gregshallardau/md-doc-pipeline
 cd md-doc-pipeline
+./init.sh          # Windows: init.bat
+```
 
-# Create and activate virtual environment
-uv venv
-source .venv/bin/activate  # on Windows: .venv\Scripts\activate
+`init.sh` checks Python, installs uv if it is missing, creates `.venv`, installs md-doc with the
+browser editor and the default plugins, and on Linux offers to install WeasyPrint's system
+libraries. It then hands over to **`md-doc setup`**, a checklist of the
+[plugins](#plugins) and optional features the checkout offers (Mermaid, charts, the LLM
+assistant, the browser editor, Excel import, S3 and Azure sync), each with a one-line
+description and what it installs. Type the numbers to switch items on or off and press
+Enter: setup installs your choice in one `uv sync` and finishes with
+[`md-doc doctor`](#commands-doctor).
 
-# Install dependencies
-uv sync --group dev
+```text
+Plugins
+  1. [ ] charts    Vega-Lite charts from ```chart blocks (the engine of the built-in charts plugin)
+                   installs: vl-convert-python, a 31 MB download
+  2. [ ] llm       LLM-assisted authoring (md-doc ai), build-time <!-- ai: --> generation ...
+  3. [x] mermaid   Mermaid diagrams (flowcharts, sequence, Gantt, BPMN and more) in pure Python  (installed, default)
+  ...
+Numbers to switch on or off (e.g. 3 5), a = all, n = none, Enter = apply, q = quit:
+```
+
+Run `uv run md-doc setup` again at any time to add or remove items, or use
+[`md-doc plugins`](#commands-plugins) for one at a time (`uv run md-doc plugins install llm`).
+In scripts and CI, skip the checklist: `uv run md-doc setup --with mermaid,charts` or
+`--all`. Without the init script, the same steps are:
+
+```bash
+uv sync               # core, the browser editor, the default plugins and dev tools
+uv run md-doc setup   # choose the rest, then md-doc doctor
 ```
 
 <a id="getting-started-browser-editor"></a>
 
 #### Browser editor
 
-From the repository root, install the editor in the same `.venv`:
+The editor is installed by default (`editor` in `md-doc setup`). Start it from the
+repository root:
 
 ```bash
-uv venv  # skip if .venv already exists
-uv sync --group editor
 uv run --offline --no-sync md-doc-edit --no-browser
 ```
 
 Open http://127.0.0.1:8765/. `--offline --no-sync` launches the installed
-environment without dependency downloads or syncing. If you choose to sync
-again, include `--group editor` to retain the editor. Activation is optional. For activated commands: `source .venv/bin/activate`
+environment without dependency downloads or syncing. If you sync by hand with
+`--no-default-groups`, include `--group editor` to keep the editor. The plug button in
+the header opens the **Plugins** menu: the same list as `md-doc setup`, with **Install** and
+**Remove** buttons (only while the editor listens on `127.0.0.1`; see
+[md-doc plugins](#commands-plugins)). Activation is optional. For activated commands: `source .venv/bin/activate`
 (Linux/macOS), `.\.venv\Scripts\Activate.ps1` (PowerShell), or
 `.venv\Scripts\activate.bat` (Command Prompt), then run
 `md-doc-edit`. See the [editor guide](../md-doc-web-editor/README.md) for details.
@@ -1330,7 +1355,7 @@ encoding:
 - **Formats.** PDF gets vector SVG; Word and PowerPoint get a 2x PNG. Interactive features (tooltips,
   selections, bound controls) show only in the presentation framework, which runs the same spec in the
   browser.
-- **Install.** Needs the optional `charts` extra: `uv sync --extra charts`. Without it, or when a spec is
+- **Install.** Needs the optional `charts` extra: `md-doc plugins install charts` (or `md-doc setup`). Without it, or when a spec is
   invalid (including malformed or unreadable data files), the build warns and leaves the block as a code block.
 
 Use Mermaid for flowcharts, sequences and the other diagrams below, and `chart` for data.
@@ -6692,6 +6717,8 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 | [`sync`](#commands-sync) | Upload built files to Azure, S3 or a local folder. |
 | [`register`](#commands-register) | Write a document register (JSON, Markdown, CSV). |
 | [`workspaces`](#commands-workspaces) | List named remote workspaces. |
+| [`setup`](#commands-setup) | Choose plugins and optional features from a checklist, install them, then run `doctor`. |
+| [`plugins`](#commands-plugins) | List, install and remove plugins and optional features one at a time. |
 | [`doctor`](#commands-doctor) | Check that the environment can build documents. |
 | [`editor-state`](#commands-editor-state) | Inspect, prune and migrate the browser editor's state database. |
 | [`ai`](#commands-ai) | LLM-assisted authoring: draft, review, fix, ask, agent. From the [llm plugin](#llm); needs `llm: true`. |
@@ -7000,7 +7027,7 @@ md-doc ai cache list [PATH]
 md-doc ai cache clear [PATH] [--yes]
 ```
 
-The [LLM integration](#llm) commands, added by the `llm` plugin (install it with `uv sync --group llm`). All
+The [LLM integration](#llm) commands, added by the `llm` plugin (install it with `md-doc plugins install llm`). All
 but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
 [brief](#llm-brief) that applies at `PATH`.
 
@@ -7216,8 +7243,8 @@ out of `_meta.yml`. An unset variable is an error (a `--dry-run` leaves it unexp
 
 | Backend | `sync_config` keys | Notes |
 |---------|--------------------|-------|
-| `azure` | `share_name` (required), `connection_string`, `directory` | Needs the `azure` extra (`uv sync --extra azure`, or see [Installation](../README.md#installation)). `connection_string` falls back to the `AZURE_STORAGE_CONNECTION_STRING` environment variable. |
-| `s3` | `bucket` (required), `prefix`, `region` | Needs the `s3` extra (`uv sync --extra s3`, or see [Installation](../README.md#installation)). `region` falls back to `AWS_DEFAULT_REGION`; credentials come from boto3's normal chain (environment, profile, role). |
+| `azure` | `share_name` (required), `connection_string`, `directory` | Needs the `azure` extra (`md-doc plugins install azure`, or see [Installation](../README.md#installation)). `connection_string` falls back to the `AZURE_STORAGE_CONNECTION_STRING` environment variable. |
+| `s3` | `bucket` (required), `prefix`, `region` | Needs the `s3` extra (`md-doc plugins install s3`, or see [Installation](../README.md#installation)). `region` falls back to `AWS_DEFAULT_REGION`; credentials come from boto3's normal chain (environment, profile, role). |
 | `local` | `path` (required) | Copies atomically to a folder; the destination must differ from the source. |
 
 ```yaml
@@ -7250,6 +7277,79 @@ md-doc workspaces
 
 Lists the names in `workspace/remote-workspaces.yml` with their resolved path and whether it
 exists (for example a share that is not mounted).
+
+<a id="commands-setup"></a>
+
+### setup
+
+```
+md-doc setup [--with NAMES] [--without NAMES] [--all] [--dry-run] [--yes] [--no-doctor]
+```
+
+Shows a checklist of every plugin and optional feature the checkout offers (the list
+[`md-doc plugins list`](#commands-plugins) prints), marks what is installed, and asks which to
+have. Type numbers to switch items on or off (`3 5`), `a` for all, `n` for none, Enter to
+apply or `q` to quit. It prints the `uv sync` it will run and asks before running it, then
+runs [`md-doc doctor`](#commands-doctor) in a fresh process and exits with doctor's status.
+Re-run it to add or remove items. `init.sh` / `init.bat` end with it.
+
+| Option | Description |
+|--------|-------------|
+| `--with NAMES` | Install these (comma-separated, repeatable) without the checklist, e.g. `--with mermaid,charts`. |
+| `--without NAMES` | Remove these without the checklist. |
+| `--all` | Install everything offered. |
+| `--dry-run` | Print the `uv sync` command only; change nothing and skip doctor. |
+| `--yes`, `-y` | Do not ask before running `uv sync`. `--with`, `--without` and `--all` never ask. |
+| `--no-doctor` | Do not run `md-doc doctor` at the end. |
+
+When standard input is not a terminal and no option is given, `setup` only prints the list
+and runs doctor. Outside a checkout (an installed wheel), it explains that plugins are
+installed from a clone and still runs doctor.
+
+<a id="commands-plugins"></a>
+
+### plugins
+
+```
+md-doc plugins list [--json]
+md-doc plugins status
+md-doc plugins install NAME... [--dry-run]
+md-doc plugins remove NAME... [--dry-run]
+```
+
+The engine behind `md-doc setup` and the browser editor's **Plugins** menu.
+
+- **`md-doc plugins list`** prints every plugin (Mermaid, swatches, the LLM assistant, the
+  charts engine) and optional feature (the browser editor, Excel import, S3 and Azure sync)
+  with a one-line description, what it installs (size, system libraries) and whether it is
+  installed, partly installed or a default. `--json` prints the same for tools, plus each
+  plugin's status in the registry (`loaded`, `failed`, `disabled` or `absent`) and
+  installed plugins that are not part of the checkout.
+- **`md-doc plugins status`** says where installs go (the checkout, the Python environment,
+  the `uv` found) and whether installing works here, then prints the Plugins list from
+  [`md-doc doctor`](#commands-doctor).
+- **`md-doc plugins install NAME...`** and **`md-doc plugins remove NAME...`** run one
+  `uv sync` in the checkout. `--dry-run` prints it without running it.
+
+Nothing keeps a record of your choice: `md-doc plugins` reads what is installed from the
+Python environment and runs `uv sync --no-default-groups` with every dependency group and
+extra the environment already has in full, plus (or minus) the ones the named items need.
+An install adds `--inexact`, so it never uninstalls anything. A removal is an exact sync:
+it also removes packages you installed by hand outside `uv sync`. The sync targets the
+environment md-doc is running in (it sets `UV_PROJECT_ENVIRONMENT`). A later plain
+`uv sync` goes back to the defaults (the editor and the default plugins), so run
+`md-doc setup` again after one, or pass the groups yourself.
+
+What is offered comes from the checkout, never a list in md-doc: each plugin under
+`plugins/` describes itself in its own `pyproject.toml` (see
+[Writing a plugin](#plugins-writing-a-plugin)), and the other features are
+`[tool.md-doc.setup.<name>]` tables in the root `pyproject.toml`.
+
+Installing needs a repository checkout (md-doc installed from it with `uv sync`), `uv`
+(`$UV` or on `PATH`) and a virtual environment; otherwise `install`, `remove` and `setup`
+say which is missing. Plugins are not published, so the released wheel cannot install
+them. A running browser editor uses a change in its next preview; restart it to load a new
+plugin's editor panels.
 
 <a id="commands-doctor"></a>
 
@@ -7347,6 +7447,7 @@ workspace*: `md-doc build -w acme products/nova`.
 | `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
 | `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
 | `MD_DOC_HOOKS_CONFIG` | `build` | Path of the user settings file that lists [trusted workspaces](#commands-build-hooks) for command hooks (default `~/.config/md-doc/hooks.yml`). |
+| `UV` | `setup`, `plugins` | The `uv` executable to run (`uv run` sets it); otherwise `uv` on `PATH`. |
 | `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](#plugins) names to skip, built-in ones included (`charts,mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
@@ -7569,7 +7670,7 @@ md-doc extract contract-template.docx --dest workspace/acme/legal/
 | **PDF** | ✅ Yes | Text extraction; images and complex layouts convert to text descriptions |
 | **DOCX / DOTX** | ✅ Yes | Full content including tables, lists, formatting; merge fields, form fields, tracked changes and comments are kept |
 | **PPTX** | ✅ Yes | One section per slide; the starter frontmatter sets `slide_split: h1` |
-| **XLSX** | ✅ Yes | Sheets become tables. Needs the optional extra: `uv sync --extra xlsx` |
+| **XLSX** | ✅ Yes | Sheets become tables. Needs the optional extra: `md-doc plugins install xlsx` |
 | **HTML** | ✅ Yes | Headings, lists, tables and links |
 | **Other** | ❌ No | Convert RTF, ODT and similar to one of the formats above first |
 
@@ -7761,14 +7862,14 @@ Rasterizing diagrams for Word needs the optional `cairosvg` dependency (which in
 turn needs `libcairo2`):
 
 ```bash
-uv sync --extra mermaid   # + libcairo2 on Linux
+md-doc plugins install mermaid   # the plugin and cairosvg; + libcairo2 on Linux
 ```
 
 Without it, diagrams still work in PDF; in Word they fall back to a code block
 rather than breaking the build. PDF diagrams never require `cairosvg`.
 
 If diagrams show as source code in the PDF too, the `mermaid` plugin is not installed:
-`md-doc lint` says so, and `uv sync --group mermaid` (or a plain `uv sync`) installs it. See
+`md-doc lint` says so, and `md-doc plugins install mermaid` (or a plain `uv sync`) installs it. See
 [A fenced block shows as source code](#troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin).
 
 <a id="troubleshooting-chart-blocks-show-as-source-code"></a>
@@ -7779,7 +7880,7 @@ If diagrams show as source code in the PDF too, the `mermaid` plugin is not inst
 dependency:
 
 ```bash
-uv sync --extra charts
+md-doc plugins install charts   # the charts extra
 ```
 
 The build log names the problem when a spec is invalid (for example a missing data file) and
@@ -7792,8 +7893,8 @@ leaves that one block as code.
 Install the matching extra:
 
 ```bash
-uv sync --extra s3      # boto3
-uv sync --extra azure   # azure-storage-file-share
+md-doc plugins install s3      # boto3 (the s3 extra)
+md-doc plugins install azure   # azure-storage-file-share (the azure extra)
 ```
 
 Credentials come from the standard chains (env vars, `~/.aws/credentials`,
@@ -7966,6 +8067,10 @@ depends on a plugin.
 Python plugins are workspace members of the repository, installed from a checkout with `uv`.
 They are not published, so a plugin is never an *extra* of the core package.
 
+The easy way is [`md-doc setup`](#commands-setup) (a checklist),
+[`md-doc plugins install NAME`](#commands-plugins) or the browser editor's **Plugins** menu:
+all three run the right `uv sync` for you and keep what you already have. By hand:
+
 ```bash
 uv sync                                    # core, the editor and the default plugins
 uv sync --group llm                        # also the opt-in llm plugin
@@ -7978,10 +8083,10 @@ included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
 
 | Plugin | Fences | Install | Notes |
 |--------|--------|---------|-------|
-| `mermaid` | `mermaid` | `uv sync` or `uv sync --group mermaid` | [Mermaid diagrams](#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need `uv sync --extra mermaid` (cairosvg). |
-| `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](#markdown-charts-vega). Still part of the core package. |
-| `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
-| `llm` | — | `uv sync --group llm` (opt-in) | [LLM integration](#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. Not in the default `uv sync`. |
+| `mermaid` | `mermaid` | default; `md-doc plugins install mermaid` | [Mermaid diagrams](#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need cairosvg (the `mermaid` extra), which `md-doc plugins install mermaid` adds. |
+| `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `md-doc plugins install charts` | [Charts](#markdown-charts-vega). Still part of the core package. |
+| `swatches` | `swatches` | default; `md-doc plugins install swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
+| `llm` | — | `md-doc plugins install llm` (opt-in) | [LLM integration](#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. Not in the default `uv sync`. |
 
 **The released wheel is core only.** The wheel attached to a GitHub release names no plugin
 distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
@@ -8040,6 +8145,11 @@ dependencies = ["md-doc-pipeline"]
 [project.entry-points."md_doc.plugins"]
 myplugin = "md_doc_myplugin:plugin"
 
+# What md-doc setup, md-doc plugins and the editor's Plugins menu show (optional).
+[tool.md-doc.setup]
+installs = "Pure Python, no download"   # what it adds: packages, size, system libraries
+extras = []                              # root extras to install with it, e.g. ["mermaid"]
+
 [tool.uv.sources]
 md-doc-pipeline = { workspace = true }
 ```
@@ -8071,7 +8181,9 @@ plugin = Plugin(
 
 Then list it in the root `pyproject.toml` (`[tool.uv.workspace] members`, a dependency group
 named after it, added to the `plugins` group unless it should be opt-in, and a `[tool.uv.sources]` entry), add it to the
-import-linter contracts and the CI plugin matrix, and run `uv sync`. Discovery is lazy: the
+import-linter contracts and the CI plugin matrix, and run `uv sync`. `md-doc setup` and
+`md-doc plugins list` then offer it, with `project.description` (minus a leading
+`md-doc plugin:`) as its one-line description. Discovery is lazy: the
 module that defines `plugin` is imported the first time md-doc looks up a fence, config key or
 lint rule, so keep it light.
 
@@ -8454,7 +8566,8 @@ documents, answer questions about them, and fill parts of a document at build ti
 **off by default**: nothing is sent anywhere until `llm: true` is set, and builds without it
 behave exactly as before.
 
-It is installed on request: `uv sync --group llm` (a plain `uv sync` leaves it out).
+It is installed on request: `md-doc plugins install llm`, `md-doc setup`, or by hand
+`uv sync --group llm` (a plain `uv sync` leaves it out).
 It needs no extra dependency. Without the plugin, `md-doc ai` does not exist, an
 `<!-- ai: … -->` directive is an ordinary HTML comment, `{{ ai("…") }}` is an undefined
 variable, and the `llm*` and `brief` keys are unvalidated values like any other unknown key.

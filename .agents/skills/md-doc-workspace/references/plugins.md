@@ -19,6 +19,10 @@ depends on a plugin.
 Python plugins are workspace members of the repository, installed from a checkout with `uv`.
 They are not published, so a plugin is never an *extra* of the core package.
 
+The easy way is [`md-doc setup`](commands.md#commands-setup) (a checklist),
+[`md-doc plugins install NAME`](commands.md#commands-plugins) or the browser editor's **Plugins** menu:
+all three run the right `uv sync` for you and keep what you already have. By hand:
+
 ```bash
 uv sync                                    # core, the editor and the default plugins
 uv sync --group llm                        # also the opt-in llm plugin
@@ -31,10 +35,10 @@ included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
 
 | Plugin | Fences | Install | Notes |
 |--------|--------|---------|-------|
-| `mermaid` | `mermaid` | `uv sync` or `uv sync --group mermaid` | [Mermaid diagrams](../../md-doc-charts-diagrams/references/mermaid.md#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need `uv sync --extra mermaid` (cairosvg). |
-| `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `uv sync --extra charts` | [Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega). Still part of the core package. |
-| `swatches` | `swatches` | `uv sync` or `uv sync --group swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
-| `llm` | — | `uv sync --group llm` (opt-in) | [LLM integration](llm.md#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. Not in the default `uv sync`. |
+| `mermaid` | `mermaid` | default; `md-doc plugins install mermaid` | [Mermaid diagrams](../../md-doc-charts-diagrams/references/mermaid.md#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need cairosvg (the `mermaid` extra), which `md-doc plugins install mermaid` adds. |
+| `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `md-doc plugins install charts` | [Charts](../../md-doc-charts-diagrams/references/charts.md#markdown-charts-vega). Still part of the core package. |
+| `swatches` | `swatches` | default; `md-doc plugins install swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
+| `llm` | — | `md-doc plugins install llm` (opt-in) | [LLM integration](llm.md#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. Not in the default `uv sync`. |
 
 **The released wheel is core only.** The wheel attached to a GitHub release names no plugin
 distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
@@ -93,6 +97,11 @@ dependencies = ["md-doc-pipeline"]
 [project.entry-points."md_doc.plugins"]
 myplugin = "md_doc_myplugin:plugin"
 
+# What md-doc setup, md-doc plugins and the editor's Plugins menu show (optional).
+[tool.md-doc.setup]
+installs = "Pure Python, no download"   # what it adds: packages, size, system libraries
+extras = []                              # root extras to install with it, e.g. ["mermaid"]
+
 [tool.uv.sources]
 md-doc-pipeline = { workspace = true }
 ```
@@ -124,7 +133,9 @@ plugin = Plugin(
 
 Then list it in the root `pyproject.toml` (`[tool.uv.workspace] members`, a dependency group
 named after it, added to the `plugins` group unless it should be opt-in, and a `[tool.uv.sources]` entry), add it to the
-import-linter contracts and the CI plugin matrix, and run `uv sync`. Discovery is lazy: the
+import-linter contracts and the CI plugin matrix, and run `uv sync`. `md-doc setup` and
+`md-doc plugins list` then offer it, with `project.description` (minus a leading
+`md-doc plugin:`) as its one-line description. Discovery is lazy: the
 module that defines `plugin` is imported the first time md-doc looks up a fence, config key or
 lint rule, so keep it light.
 

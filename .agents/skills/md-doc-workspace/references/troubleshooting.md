@@ -45,7 +45,7 @@ reports this as a failed "render a test PDF" check.
 ### A fenced block shows as source code and lint says it needs a plugin
 
 `md-doc lint` reports ``line N: ```swatches block needs the swatches plugin (uv sync --group
-swatches)`` when a document uses a fence whose [plugin](plugins.md#plugins) is not installed (or is
+swatches)`` when a document uses a fence whose [plugin](commands.md#plugins) is not installed (or is
 switched off with `MD_DOC_PLUGINS_DISABLE`). The build does not fail: the block is printed as
 a plain code block and the build log warns once. Run the command in the message, then
 `md-doc doctor` to confirm the plugin is listed.
@@ -58,14 +58,14 @@ Rasterizing diagrams for Word needs the optional `cairosvg` dependency (which in
 turn needs `libcairo2`):
 
 ```bash
-uv sync --extra mermaid   # + libcairo2 on Linux
+md-doc plugins install mermaid   # the plugin and cairosvg; + libcairo2 on Linux
 ```
 
 Without it, diagrams still work in PDF; in Word they fall back to a code block
 rather than breaking the build. PDF diagrams never require `cairosvg`.
 
 If diagrams show as source code in the PDF too, the `mermaid` plugin is not installed:
-`md-doc lint` says so, and `uv sync --group mermaid` (or a plain `uv sync`) installs it. See
+`md-doc lint` says so, and `md-doc plugins install mermaid` (or a plain `uv sync`) installs it. See
 [A fenced block shows as source code](#troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin).
 
 <a id="troubleshooting-chart-blocks-show-as-source-code"></a>
@@ -76,7 +76,7 @@ If diagrams show as source code in the PDF too, the `mermaid` plugin is not inst
 dependency:
 
 ```bash
-uv sync --extra charts
+md-doc plugins install charts   # the charts extra
 ```
 
 The build log names the problem when a spec is invalid (for example a missing data file) and
@@ -89,8 +89,8 @@ leaves that one block as code.
 Install the matching extra:
 
 ```bash
-uv sync --extra s3      # boto3
-uv sync --extra azure   # azure-storage-file-share
+md-doc plugins install s3      # boto3 (the s3 extra)
+md-doc plugins install azure   # azure-storage-file-share (the azure extra)
 ```
 
 Credentials come from the standard chains (env vars, `~/.aws/credentials`,

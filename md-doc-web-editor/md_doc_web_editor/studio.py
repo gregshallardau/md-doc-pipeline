@@ -268,6 +268,14 @@ class Studio:
                     self.sessions.pop(key)
                     await session.close()
 
+    async def restart_sessions(self):
+        """Stop every preview worker (after a plugin change); the next preview starts fresh."""
+        async with self.session_lock:
+            sessions = list(self.sessions.values())
+            self.sessions.clear()
+        for session in sessions:
+            await session.close()
+
     async def cancel(self, job_id):
         job = self.jobs.get(job_id)
         if not job:

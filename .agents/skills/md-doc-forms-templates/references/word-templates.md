@@ -61,7 +61,7 @@ md-doc ai cache list [PATH]
 md-doc ai cache clear [PATH] [--yes]
 ```
 
-The [LLM integration](../../md-doc-workspace/references/llm.md#llm) commands, added by the `llm` plugin (install it with `uv sync --group llm`). All
+The [LLM integration](../../md-doc-workspace/references/llm.md#llm) commands, added by the `llm` plugin (install it with `md-doc plugins install llm`). All
 but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
 [brief](../../md-doc-workspace/references/llm.md#llm-brief) that applies at `PATH`.
 

@@ -126,7 +126,7 @@ md-doc extract contract-template.docx --dest workspace/acme/legal/
 | **PDF** | ✅ Yes | Text extraction; images and complex layouts convert to text descriptions |
 | **DOCX / DOTX** | ✅ Yes | Full content including tables, lists, formatting; merge fields, form fields, tracked changes and comments are kept |
 | **PPTX** | ✅ Yes | One section per slide; the starter frontmatter sets `slide_split: h1` |
-| **XLSX** | ✅ Yes | Sheets become tables. Needs the optional extra: `uv sync --extra xlsx` |
+| **XLSX** | ✅ Yes | Sheets become tables. Needs the optional extra: `md-doc plugins install xlsx` |
 | **HTML** | ✅ Yes | Headings, lists, tables and links |
 | **Other** | ❌ No | Convert RTF, ODT and similar to one of the formats above first |
 
