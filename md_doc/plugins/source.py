@@ -235,6 +235,9 @@ class Session:
     def context(self, plugin: str) -> DocumentContext:
         ctx = self.contexts.get(plugin)
         if ctx is None:
+            # A state the caller already holds for the plugin (its build hooks') is
+            # shared, so a hook and a Jinja function see the same scratch dict.
+            state = self.state_sink.setdefault(plugin, {}) if self.state_sink is not None else {}
             ctx = DocumentContext(
                 plugin=plugin,
                 doc_path=self.doc_path,
@@ -242,10 +245,9 @@ class Session:
                 config=self.config,
                 mode=self.mode,
                 options=dict(self.options),
+                state=state,
             )
             self.contexts[plugin] = ctx
-            if self.state_sink is not None:
-                self.state_sink[plugin] = ctx.state
         return ctx
 
 
