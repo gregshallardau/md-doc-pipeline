@@ -75,7 +75,7 @@
         // Review markup (CriticMarkup)
         'review_markup', 'review_author', 'review_exports',
         // Build pipeline
-        'build_stages',
+        'build_stages', 'build_hooks',
         // Client / engagement fields (common user-defined cascade keys)
         'client', 'client_abn', 'client_contact', 'account_manager',
         'support_email', 'alert_email',

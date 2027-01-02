@@ -30,6 +30,8 @@ Groups:
   :func:`iter_fences`.
 - **Build stages** -- :data:`STAGES`, :class:`StageEvent` and
   :func:`subscribe_stages` (watch the build's event stream).
+- **Build hooks** -- :class:`BuildHook`, :class:`HookContext`, :class:`HookError`,
+  the ``HookFunction`` type and :data:`HOOK_EVENTS` (``Plugin.build_hooks``).
 """
 
 from __future__ import annotations
@@ -41,8 +43,10 @@ from typing import Any
 from . import diagram_theme as _dt
 from .linter import LintIssue
 from .stages import STAGES, StageEvent, subscribe as subscribe_stages
+from .hooks import EVENTS as HOOK_EVENTS
 from .plugins import (
     API_VERSION,
+    BuildHook,
     BuildOption,
     ConfigKey,
     Directive,
@@ -55,6 +59,9 @@ from .plugins import (
     EditorExtension,
     FenceRenderer,
     Figure,
+    HookContext,
+    HookError,
+    HookFunction,
     JinjaFunction,
     LintContext,
     LintMessage,
@@ -351,6 +358,7 @@ def iter_fences(body: str, first_line: int = 1) -> Iterator[tuple[str, str, int]
 
 __all__ = [
     "API_VERSION",
+    "BuildHook",
     "BuildOption",
     "CATEGORICAL",
     "CATEGORICAL_DARK",
@@ -372,6 +380,10 @@ __all__ = [
     "FONT_SIZE_TITLE",
     "FenceRenderer",
     "Figure",
+    "HOOK_EVENTS",
+    "HookContext",
+    "HookError",
+    "HookFunction",
     "JinjaFunction",
     "LintContext",
     "LintIssue",

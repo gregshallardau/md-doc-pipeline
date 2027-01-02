@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Build hooks** (#93, part 2). A new `build_hooks` config key runs plugin hooks or commands
+  at `pre_build`, `before_<stage>` / `after_<stage>` (from `render` to `write`) and
+  `post_build`, once per document, cascading per event and per hook name (`name: false` turns an
+  inherited hook off). Plugins register hooks with `Plugin.build_hooks` (`BuildHook`,
+  `HookContext`, `HookError` and `HOOK_EVENTS` in `md_doc.api`); they run only when the config
+  names them. `pre_build` and `before_render` may change the config and the source, and
+  `after_html` the HTML of a PDF or Word build; every other hook only observes. A failing
+  `pre_build`/`before_*` hook fails the document; a failing `after_*`/`post_build` hook warns
+  unless `required: true`. Command hooks (`run:`, with `MD_DOC_*` environment variables, a 60 s
+  default timeout and no shell unless `shell: true`) run only in builds, and only in workspaces
+  trusted in `~/.config/md-doc/hooks.yml` or with the new `md-doc build --allow-command-hooks`;
+  trust settings in a project's config are an error. Each hook shows as a `hook:<event>` build
+  stage. Guide: docs/handbook.md#commands-build-hooks.
 - **Guided setup: `md-doc setup`, `md-doc plugins` and the editor's Plugins menu** (#102).
   `md-doc plugins list|status|install|remove` lists every plugin and optional feature the
   checkout offers (from `plugins/*/pyproject.toml` and `[tool.md-doc.setup]` in the root

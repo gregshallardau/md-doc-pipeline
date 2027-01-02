@@ -202,12 +202,13 @@ plugin = Plugin(
     jinja_globals={"shout": shout},                     # {{ shout("hi") }}
     directives={"todo": Directive(todo, block=True)},   # <!-- todo: … -->
     doctor=doctor,                                      # lines in md-doc doctor
+    build_hooks={"stamp": stamp},                       # build_hooks: {pre_build: {stamp: true}}
     editor=EditorExtension(...),                        # browser editor panel and routes
 )
 ```
 
 **Names are first come, first served.** Plugins load in entry-point name order. A command,
-build option, Jinja function or directive that an earlier plugin registered is refused with a
+build option, Jinja function, directive or build hook that an earlier plugin registered is refused with a
 warning, and so is one that clashes with the core: a core command or `build` option, Jinja's own
 globals (`range`, `dict`, `lipsum`, `cycler`, `joiner`, `namespace`) and the core's comment
 directives (`pagebreak`, `sectionbreak`, `slide`, `notes`, `columns`, `col`, `grid`,
@@ -370,6 +371,55 @@ def doctor(report):
 ```
 
 A doctor hook that raises is shown as a warning. Plugin lines never make `doctor` fail.
+
+<a id="plugins-build-hooks"></a>
+
+#### Build hooks
+
+`Plugin.build_hooks` maps a name to a function, or to a `BuildHook` that also says where it may
+be used. A document runs it only when its [`build_hooks`](commands.md#commands-build-hooks) config names it:
+
+```python
+from md_doc.api import BuildHook, HookContext, Plugin
+
+def stamp(ctx: HookContext) -> None:
+    ctx.set_config("version", ctx.config.get("version", "draft") + "+review")
+    ctx.set_source(ctx.source.replace("DRAFT", "REVIEW"))
+
+def announce(ctx: HookContext) -> None:
+    if ctx.allow_side_effects:           # a build, not an editor preview
+        send_message(f"{ctx.doc_path.name} built: {[str(p) for p in ctx.outputs]}")
+
+plugin = Plugin(
+    name="notes",
+    build_hooks={
+        "stamp": BuildHook(stamp, events=frozenset({"pre_build"}), doc="Stamp the version"),
+        "announce": announce,            # any event
+    },
+)
+```
+
+The function gets a `HookContext`, which is a `DocumentContext` (`plugin`, `doc_path`,
+`repo_root`, `config`, `mode`, `options`, `state`) plus `event`, `stage`, `fmt`, `outputs`
+(the file at `after_write`, every file at `post_build`), `source` (at `pre_build` and
+`before_render`), `markdown` (the Markdown after Jinja, from `after_render` on) and `html` (at
+`after_html`). `md_doc.api.HOOK_EVENTS` lists the events in order.
+
+Only three events may change the build, and `ctx.changes` says what:
+
+- `pre_build` and `before_render`: `ctx.set_config(key, value)` and `ctx.set_source(text)`. The
+  change is for this build only: the file on disk is not touched, and the document's up-to-date
+  check still uses the config as written.
+- `after_html`: `ctx.set_html(html)` for PDF (the whole page WeasyPrint lays out) and Word (the
+  HTML the Word builder reads). Slides can only read it.
+
+Anywhere else `set_*` raises `HookError`, which counts as the hook failing. Raising any exception
+fails the hook, with the [failure rules](commands.md#commands-build-hooks) of its event. Plugin hooks run in
+every [render mode](#plugins-render-modes), editor previews included, so a hook with side effects
+checks `ctx.allow_side_effects`. `ctx.state` is shared by the plugin's hooks, Jinja functions and
+directives for one document, so a `pre_build` hook can leave something for `post_build`. Hooks
+run in the worker that builds the document (`-j`), and each is reported as a `hook:<event>` build
+stage under the plugin's name. `md-doc doctor` lists them as `hook NAME`.
 
 <a id="plugins-editor-extensions"></a>
 

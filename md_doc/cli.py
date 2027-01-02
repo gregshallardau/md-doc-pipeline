@@ -296,9 +296,14 @@ def _build_document(
     skip: frozenset[str] = frozenset(),
     plugin_options: Mapping[str, Any] | None = None,
     render_mode: str = "build",
+    allow_command_hooks: bool = False,
 ) -> dict[str, Any]:
     """Build one document to all its formats. Pure/worker-safe: returns a result
     dict (no console I/O) so it can run in a process pool.
+
+    The document's ``build_hooks`` run here too (in the worker that builds it);
+    *allow_command_hooks* lets command hooks run in a workspace the user has not
+    trusted (``--allow-command-hooks``).
 
     *plugin_options* are the plugin build option values (``--ai-refresh``);
     *render_mode* is ``"build"`` here and ``"preview"`` for editor previews, which
@@ -326,7 +331,10 @@ def _build_document(
             review=review,
             plugin_options=plugin_options,
             render_mode=render_mode,
+            allow_command_hooks=allow_command_hooks,
         )
+    if run.hooks is not None:
+        result["events"].extend(run.hooks.messages)
     result["stages"] = [event.to_dict() for event in run.events if event.kind == "end"]
     result["seconds"] = run.elapsed
     return result
@@ -347,8 +355,12 @@ def _build_document_stages(
     review: str | None,
     plugin_options: Mapping[str, Any] | None,
     render_mode: str,
+    allow_command_hooks: bool = False,
 ) -> dict[str, Any]:
     """:func:`_build_document` inside its stage run."""
+    from .hooks import HookConfigError, HookRunner
+    from .plugins import HookError
+
     events: list[tuple[str, str]] = []
     built = 0
     skipped = 0
@@ -366,7 +378,15 @@ def _build_document_stages(
     formats = get_output_formats(config) if fmt == "all" else [fmt]
     try:
         run.skip = run.skip | stages.config_skips(config)
-    except stages.StageError as exc:
+        runner = HookRunner.from_config(
+            config,
+            doc_path=doc_path,
+            repo_root=cascade_root,
+            mode=render_mode,
+            options=plugin_options,
+            allow_commands=allow_command_hooks,
+        )
+    except (stages.StageError, HookConfigError) as exc:
         config_stage.end("failed", str(exc))
         events.append(("error", str(exc)))
         return {
@@ -441,6 +461,31 @@ def _build_document_stages(
             "errored": errored,
         }
 
+    # Hooks only run for a document that is being built. They may change a copy
+    # of the config (and the source) at pre_build/before_render; the up-to-date
+    # signature stays on the config as written, so a stamping hook does not
+    # make every later build stale.
+    hook_config = dict(config)
+    plugin_state: dict[str, dict[str, Any]] = {}
+    render_kwargs: dict[str, Any] = {}
+    if runner is not None:
+        run.hooks = runner
+        runner.plugin_state = plugin_state
+        try:
+            render_kwargs = _run_pre_render_hooks(
+                runner, doc_path, cascade_root, config, hook_config
+            )
+        except HookError as exc:
+            events.append(("error", str(exc)))
+            return {
+                "rel": _rel(doc_path, root),
+                "formats": formats,
+                "events": events,
+                "built": built,
+                "skipped": skipped,
+                "errored": True,
+            }
+
     try:
         with stages.stage("render"):
             rendered_md = render(
@@ -449,7 +494,22 @@ def _build_document_stages(
                 strict=strict,
                 mode=render_mode,
                 options=plugin_options,
+                plugin_state=plugin_state,
+                **render_kwargs,
             )
+        if runner is not None:
+            runner.markdown = rendered_md
+            runner.document_event("after_render", hook_config)
+    except HookError as exc:
+        events.append(("error", str(exc)))
+        return {
+            "rel": _rel(doc_path, root),
+            "formats": formats,
+            "events": events,
+            "built": built,
+            "skipped": skipped,
+            "errored": True,
+        }
     except Exception as exc:
         msg = f"render failed: {type(exc).__name__}: {exc}"
         if verbose:
@@ -466,15 +526,18 @@ def _build_document_stages(
             "errored": True,
         }
 
+    outputs: list[Path] = []
     for format_name, out_path, review_mode in stale:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        build_config = {**config, "review_markup": review_mode} if review_mode else config
+        build_config = {**hook_config, "review_markup": review_mode} if review_mode else hook_config
         try:
             builder = _builder_for(format_name)
             if builder is None:
                 events.append(("warn", f"unknown format '{format_name}' — skipped"))
                 continue
             with stages.output_format(format_name):
+                if runner is not None:
+                    runner.begin_format(format_name, build_config)
                 try:
                     builder(
                         rendered_md,
@@ -485,12 +548,20 @@ def _build_document_stages(
                     )
                 except BaseException as exc:
                     stages.fail_open(exc)
+                    if runner is not None:
+                        runner.end_format(None)
                     raise
+                # after_write (and any after_ hook still due) runs once the file exists;
+                # a required one that fails leaves no up-to-date record, so the next
+                # build runs it again.
+                if runner is not None:
+                    runner.end_format([out_path])
             # Builders may initialise a default theme; record the final inputs.
             out_path.with_name("." + out_path.name + ".md-doc-state").write_text(
                 signature(cascade_root, config, theme_dep)
             )
             built += 1
+            outputs.append(out_path)
             if out_path.is_relative_to(root):
                 rel_out = str(out_path.relative_to(root))
             else:
@@ -518,6 +589,16 @@ def _build_document_stages(
             events.append(("error", msg))
             errored = True
 
+    if runner is not None:
+        if errored or not outputs:
+            runner.skip_document_event("post_build", "the document failed")
+        else:
+            try:
+                runner.document_event("post_build", hook_config, outputs=outputs)
+            except HookError as exc:
+                events.append(("error", str(exc)))
+                errored = True
+
     return {
         "rel": _rel(doc_path, root),
         "formats": formats,
@@ -526,6 +607,43 @@ def _build_document_stages(
         "skipped": skipped,
         "errored": errored,
     }
+
+
+def _run_pre_render_hooks(
+    runner: Any,
+    doc_path: Path,
+    cascade_root: Path,
+    config: Mapping[str, Any],
+    hook_config: dict[str, Any],
+) -> dict[str, Any]:
+    """Run ``pre_build`` and ``before_render``; the ``render()`` arguments their changes need.
+
+    The hooks change *hook_config* in place and may replace the source. A changed
+    key reaches Jinja and plugins through ``render(config=…)``; a changed source
+    replaces the file's text for this render only.
+    """
+    original = doc_path.read_text(encoding="utf-8")
+    source: str | None = original
+    for event in ("pre_build", "before_render"):
+        source = runner.document_event(event, hook_config, source=source)
+    kwargs: dict[str, Any] = {}
+    changed = {k: v for k, v in hook_config.items() if k not in config or config[k] != v}
+    removed = [k for k in config if k not in hook_config]
+    if changed or removed:
+        render_config = load_config(doc_path, repo_root=cascade_root)
+        render_config.update(changed)
+        for key in removed:
+            render_config.pop(key, None)
+        kwargs["config"] = render_config
+    if source is not None and source != original:
+        target = doc_path.resolve()
+        replaced = source
+
+        def _replace_source(raw: str, path: Path) -> str:
+            return replaced if Path(path).resolve() == target else raw
+
+        kwargs["source_transform"] = _replace_source
+    return kwargs
 
 
 def _builder_for(format_name: str) -> Any:
@@ -1227,6 +1345,7 @@ def _doctor_plugins() -> None:
             ", ".join(option.flag for option in plugin.build_options),
             ", ".join(f"{fn}()" for fn in sorted(plugin.jinja_globals)),
             ", ".join(f"<!-- {d}: -->" for d in sorted(plugin.directives)),
+            ", ".join(f"hook {h}" for h in sorted(plugin.build_hooks)),
             "editor" if plugin.editor is not None else "",
         ]
         detail = "; ".join(part for part in parts if part)
@@ -1377,6 +1496,16 @@ main.add_command(setup_cmd)
     help="Build this many documents in parallel (process pool). Default: 1 (sequential).",
 )
 @click.option(
+    "--allow-command-hooks",
+    is_flag=True,
+    default=False,
+    help=(
+        "Run the command hooks in build_hooks for this run, even in a workspace you "
+        "have not trusted in ~/.config/md-doc/hooks.yml. Without it, command hooks "
+        "in an untrusted workspace are skipped with a warning."
+    ),
+)
+@click.option(
     "--verbose", "-v", is_flag=True, default=False, help="Print full tracebacks on errors."
 )
 def build(
@@ -1393,6 +1522,7 @@ def build(
     force: bool,
     review: str | None,
     jobs: int,
+    allow_command_hooks: bool,
     verbose: bool,
 ) -> None:
     """Build all Markdown documents under ROOT to PDF and/or DOCX.
@@ -1494,6 +1624,7 @@ def build(
             review=review.lower() if review else None,
             skip=skip,
             plugin_options=plugin_values,
+            allow_command_hooks=allow_command_hooks,
         )
 
     built_total = 0
@@ -1533,6 +1664,7 @@ def build(
                         review=review.lower() if review else None,
                         skip=skip,
                         plugin_options=plugin_values,
+                        allow_command_hooks=allow_command_hooks,
                     )
                     for d in docs
                 ]

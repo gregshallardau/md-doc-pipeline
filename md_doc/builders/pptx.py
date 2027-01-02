@@ -49,6 +49,7 @@ from pptx.dml.color import RGBColor
 from pptx.util import Emu, Inches, Pt
 
 from .. import stages
+from ..hooks import after_html as after_html_hooks
 from ..accessibility import set_picture_alt
 from ..linebreaks import backslash_line_breaks
 from ..docx_theme import _hex_to_rgb, resolve_docx_theme
@@ -1039,6 +1040,8 @@ def build(
     )
     html_stage = stages.begin("html")
     html = _render_component_svgs(html, images)
+    # after_html build hooks observe the slides' HTML (they cannot change it).
+    after_html_hooks(html)
     html_stage.end()
 
     # "layout" for slides: segmenting the HTML into slides and placing them.

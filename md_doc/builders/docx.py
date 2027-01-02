@@ -53,6 +53,7 @@ from docx.oxml.ns import qn
 from docx.shared import Emu, Mm, Pt, RGBColor
 
 from .. import stages
+from ..hooks import after_html as after_html_hooks
 from ..accessibility import LOGO_ALT, mark_decorative, set_picture_alt
 from ..config import coerce_bool
 from ..forms import collapse_select_markup
@@ -5455,6 +5456,8 @@ def build(
     )
     html_stage = stages.begin("html")
     html = _render_component_svgs(html, mermaid_images)
+    # after_html build hooks see (and may change) the HTML the Word walker reads.
+    html = after_html_hooks(html)
     html_stage.end()
 
     # "layout" for Word: building the document model (page setup, header and

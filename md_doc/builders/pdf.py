@@ -37,6 +37,7 @@ import weasyprint  # noqa: E402
 from ..accessibility import LOGO_ALT  # noqa: E402
 from ..config import coerce_bool  # noqa: E402
 from .. import stages  # noqa: E402
+from ..hooks import after_html as after_html_hooks  # noqa: E402
 from ._cover import footer_band_geometry  # noqa: E402
 from ..forms import collapse_select_markup  # noqa: E402
 from ..renderer import BLANK_MARKER_RE  # noqa: E402
@@ -2275,6 +2276,8 @@ def build(
         doc_path=doc_path,
     )
     zoom = pdf_zoom(config)
+    # after_html build hooks see (and may change) the whole page WeasyPrint lays out.
+    html = after_html_hooks(html)
     html_stage.end()
     layout = stages.begin("layout")
     if review_geometry:
