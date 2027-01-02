@@ -1,0 +1,5 @@
+# Client folder: its own theme override (_pdf-theme.css) and header identity.
+author: Stormfront Account Team
+page_header_bar: true
+page_header_bar_color: "#7b241c"
+header_text: Stormfront Inc

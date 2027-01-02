@@ -10,6 +10,7 @@ Examples
     md-doc-edit --port 9000
     md-doc-edit serve workspace/acme/             # just this directory
     md-doc-edit --host 0.0.0.0                    # expose on the network
+    md-doc-edit --host 0.0.0.0 --allow-plugin-install   # ... and keep the Plugins menu's installs
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import uvicorn
 
+from .plugin_manager import PluginManager
 from .server import create_app
 from .workspaces import discover, find_project
 
@@ -38,6 +40,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_serve.add_argument("--host", default="127.0.0.1", help="Listen address.")
     p_serve.add_argument("--port", type=int, default=8765, help="Listen port.")
+    p_serve.add_argument(
+        "--allow-plugin-install",
+        action="store_true",
+        help="Let the Plugins menu install and remove plugins even when --host is not "
+        "a loopback address (it always may on 127.0.0.1).",
+    )
     p_serve.add_argument(
         "--no-browser",
         action="store_true",
@@ -64,9 +72,10 @@ def _run_serve(args: argparse.Namespace) -> int:
             "port can read and edit the workspace.",
             file=sys.stderr,
         )
+    plugins = PluginManager.for_host(args.host, args.allow_plugin_install)
     if args.workspace is None:
         project = find_project()
-        app = create_app(project=project, allowed_hosts=allowed_hosts)
+        app = create_app(project=project, plugin_manager=plugins, allowed_hosts=allowed_hosts)
         print(f"md-doc editor: project {project}")
         for ws in discover(project):
             note = "" if ws.available else "  (not available: not mounted?)"
@@ -77,7 +86,7 @@ def _run_serve(args: argparse.Namespace) -> int:
         if not workspace.is_dir():
             print(f"error: workspace path is not a directory: {workspace}", file=sys.stderr)
             return 2
-        app = create_app(workspace, allowed_hosts=allowed_hosts)
+        app = create_app(workspace, plugin_manager=plugins, allowed_hosts=allowed_hosts)
         print(f"md-doc editor: workspace {workspace}")
 
     url = f"http://{args.host}:{args.port}/"

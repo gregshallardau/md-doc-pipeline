@@ -69,6 +69,7 @@ def test_unresolved_image_falls_back_to_alt_text(tmp_repo):
 
 def test_mermaid_diagram_is_rasterized(tmp_repo):
     pytest.importorskip("cairosvg")
+    pytest.importorskip("md_doc_mermaid", reason="needs the mermaid plugin")
     out = _build(tmp_repo, '```mermaid\npie\n"Done" : 100\n```\n', {})
     assert len(_media_names(out)) == 1
     # The diagram source must not leak as literal text.
@@ -205,6 +206,12 @@ def test_footnotes_render_superscript_with_working_links(tmp_repo):
     assert "(#fn" not in xml and "(#fnref" not in xml
     assert 'w:val="superscript"' in xml
     assert 'w:anchor="fn_1"' in xml
+
+
+def test_page_footnotes_are_real_word_footnotes(tmp_repo):
+    out = _build(tmp_repo, "Fact.[^1]\n\n[^1]: The footnote text.\n", {"page_footnotes": True})
+    assert '<w:footnoteReference w:id="1"/>' in _part(out, "word/document.xml")
+    assert "The footnote text." in _part(out, "word/footnotes.xml")
 
 
 def test_sup_sub_strike_runs(tmp_repo):
@@ -351,6 +358,28 @@ def test_h1_page_break_before_from_theme(tmp_repo):
     second = next(p for p in d.paragraphs if p.text == "Second")
     assert not starts_new_page(first)
     assert starts_new_page(second)
+
+
+def test_class_qualified_heading_breaks_from_theme(tmp_repo):
+    # `h2.run-on { break-before: auto }` lets marked sections run on, and a class
+    # rule can also force a break the tag rule doesn't, as in the PDF.
+    (tmp_repo / "_pdf-theme.css").write_text(
+        "@page { size: A4; margin: 25mm 20mm 22mm 25mm; }\n"
+        ".report-body h2 { break-before: page; }\n"
+        ".report-body h2.run-on { break-before: auto; }\n"
+        "h3.chapter { page-break-before: always; }\n",
+        encoding="utf-8",
+    )
+    body = (
+        "intro\n\n## Breaks\n\ntext\n\n## Runs on {: .run-on }\n\ntext\n\n"
+        "### Plain h3\n\ntext\n\n### Forced h3 {: .chapter }\n\ntext\n"
+    )
+    d = Document(str(_build(tmp_repo, body, {})))
+    para = {p.text: p for p in d.paragraphs}
+    assert starts_new_page(para["Breaks"])
+    assert not starts_new_page(para["Runs on"])
+    assert not starts_new_page(para["Plain h3"])
+    assert starts_new_page(para["Forced h3"])
 
 
 def test_theme_default_footers_render_in_word(tmp_repo):

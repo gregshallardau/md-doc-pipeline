@@ -48,13 +48,14 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.util import Emu, Inches, Pt
 
+from .. import stages
+from ..accessibility import set_picture_alt
 from ..linebreaks import backslash_line_breaks
 from ..docx_theme import _hex_to_rgb, resolve_docx_theme
 from ._assets import (
     _EMU_PER_PX,
     _MERMAID_IMG_RE,
     _drop_empty_table_headers,
-    _render_mermaid_to_images,
     _resolve_asset,
 )
 
@@ -68,6 +69,7 @@ _MD_EXTENSIONS = [
     "abbr",
     "attr_list",
     "md_in_html",
+    "md_doc.lists",  # a change of list marker type starts a new list
 ]
 
 _SLIDE_BREAK_RE = re.compile(r"<!--\s*slide\s*-->", re.IGNORECASE)
@@ -125,8 +127,9 @@ class _Slide:
     background: str | None = None  # solid slide fill (hex)
     from_directive: bool = False  # created by <!-- slide: … --> (title adoption)
     paras: list[_Para] = field(default_factory=list)
-    images: list[tuple[int, int]] = field(default_factory=list)  # (mermaid idx, col)
-    files: list[tuple[Path, int]] = field(default_factory=list)  # (image file, col)
+    # (mermaid idx, col, alt) / (image file, col, alt); alt None = not given
+    images: list[tuple[int, int, str | None]] = field(default_factory=list)
+    files: list[tuple[Path, int, str | None]] = field(default_factory=list)
     tables: list[tuple[list[list[str]], int]] = field(default_factory=list)  # (rows, col)
     notes: list[str] = field(default_factory=list)
 
@@ -138,7 +141,7 @@ class _Slide:
 
     def n_cols(self) -> int:
         cols = [p.col for p in self.paras]
-        cols += [c for _, c in self.images] + [c for _, c in self.files]
+        cols += [c for _, c, _a in self.images] + [c for _, c, _a in self.files]
         cols += [c for _, c in self.tables]
         return max(cols, default=0) + 1
 
@@ -401,11 +404,11 @@ class _SlideParser(HTMLParser):
         src = attrs.get("src") or ""
         m = _MERMAID_IMG_RE.fullmatch(src)
         if m:
-            self._slide().images.append((int(m.group(1)), self._cur_col))
+            self._slide().images.append((int(m.group(1)), self._cur_col, attrs.get("alt")))
             return
         path = _resolve_asset(src, self._doc_path, self._repo_root)
         if path is not None:
-            self._slide().files.append((path, self._cur_col))
+            self._slide().files.append((path, self._cur_col, attrs.get("alt")))
         else:
             logger.warning("pptx: could not resolve image %r — skipped.", src)
 
@@ -643,8 +646,8 @@ def _render_body_region(
     cursor = top
     paras = [p for p in s.paras if col is None or p.col == col]
     tables = [rows for rows, c in s.tables if col is None or c == col]
-    imgs = [i for i, c in s.images if col is None or c == col]
-    files = [f for f, c in s.files if col is None or c == col]
+    imgs = [(i, a) for i, c, a in s.images if col is None or c == col]
+    files = [(f, a) for f, c, a in s.files if col is None or c == col]
 
     if paras:
         width_in = Emu(width).inches
@@ -667,17 +670,19 @@ def _render_body_region(
         h = _add_table(slide, rows, left, cursor, width, theme)
         cursor = Emu(cursor + h + Inches(0.2))
 
-    for idx in imgs:
+    for idx, alt in imgs:
         if idx >= len(images) or cursor >= bottom:
             continue
         png, w_px, h_px = images[idx]
-        cursor = _place_picture(slide, BytesIO(png), w_px, h_px, left, cursor, width, bottom)
+        cursor = _place_picture(
+            slide, BytesIO(png), w_px, h_px, left, cursor, width, bottom, alt=alt
+        )
 
-    for path in files:
+    for path, alt in files:
         if cursor >= bottom:
             break
         w_px, h_px = _image_size(path)
-        cursor = _place_picture(slide, str(path), w_px, h_px, left, cursor, width, bottom)
+        cursor = _place_picture(slide, str(path), w_px, h_px, left, cursor, width, bottom, alt=alt)
 
 
 def _image_size(path: Path) -> tuple[int, int]:
@@ -802,20 +807,20 @@ def _render_image_slide(prs, slide, s, images, theme) -> None:
     caption_h = Inches(0.45) if caption_paras else Inches(0)
     area_h = Emu(int(bottom - top - caption_h))
 
-    pictures: list[tuple[Any, int, int]] = []
-    for idx, _c in s.images:
+    pictures: list[tuple[Any, int, int, str | None]] = []
+    for idx, _c, alt in s.images:
         if idx < len(images):
             png, w_px, h_px = images[idx]
-            pictures.append((BytesIO(png), w_px, h_px))
-    for path, _c in s.files:
+            pictures.append((BytesIO(png), w_px, h_px, alt))
+    for path, _c, alt in s.files:
         w_px, h_px = _image_size(path)
-        pictures.append((str(path), w_px, h_px))
+        pictures.append((str(path), w_px, h_px, alt))
 
     if pictures:
         # Side-by-side when multiple pictures; each centred in its slot.
         n = len(pictures)
         slot_w = Emu(int(width / n))
-        for i, (source, w_px, h_px) in enumerate(pictures):
+        for i, (source, w_px, h_px, alt) in enumerate(pictures):
             slot_left = Emu(int(left + i * slot_w))
             disp_w = min(Emu(w_px * _EMU_PER_PX), Emu(int(slot_w - Inches(0.2))))
             disp_h = Emu(int(disp_w * h_px / max(w_px, 1)))
@@ -824,7 +829,7 @@ def _render_image_slide(prs, slide, s, images, theme) -> None:
                 disp_w = Emu(int(disp_h * w_px / max(h_px, 1)))
             x = Emu(int(slot_left + (slot_w - disp_w) / 2))
             y = Emu(int(top + (area_h - disp_h) / 2))
-            slide.shapes.add_picture(source, x, y, width=disp_w, height=disp_h)
+            _set_alt(slide.shapes.add_picture(source, x, y, width=disp_w, height=disp_h), alt)
 
     if caption_paras:
         box = slide.shapes.add_textbox(left, Emu(int(bottom - caption_h)), width, caption_h)
@@ -852,7 +857,11 @@ def _render_slide(
     title_layout,
     section_layout,
     content_layout,
+    fallback_title: str = "",
 ) -> None:
+    """Add slide *s*. A slide with no heading gets *fallback_title* as an
+    off-slide title: invisible, but every slide has a title for screen readers
+    and the outline (reading order)."""
     if s.kind == "title":
         slide = prs.slides.add_slide(title_layout)
         theme = _apply_background(slide, s, theme)
@@ -881,6 +890,8 @@ def _render_slide(
     if slide.shapes.title is not None:
         slide.shapes.title.text = s.title or ""
         _style_title(slide.shapes.title, theme, 2)  # content titles come from H2
+        if not s.title and fallback_title:
+            _offslide_title(prs, slide.shapes.title, fallback_title)
 
     if s.layout == "columns":
         _render_columns_slide(prs, slide, s, images, theme)
@@ -899,7 +910,23 @@ def _render_slide(
     _attach_notes(slide, s)
 
 
-def _place_picture(slide, source, w_px, h_px, left, top, max_width, bottom) -> Emu:
+def _offslide_title(prs: Presentation, shape: Any, text: str) -> None:
+    """Give an untitled slide a title that sits just above the visible slide."""
+    shape.text = text
+    height = shape.height or Inches(1)
+    shape.left, shape.width, shape.height = 0, prs.slide_width, height
+    shape.top = -int(height) - int(Inches(0.1))
+
+
+def _set_alt(picture: Any, alt: str | None) -> None:
+    """Alt text on a picture (empty = decorative); ``None`` = none was given."""
+    if alt is not None:
+        set_picture_alt(picture, alt)
+
+
+def _place_picture(
+    slide, source, w_px, h_px, left, top, max_width, bottom, alt: str | None = None
+) -> Emu:
     avail_h = bottom - top
     disp_w = min(Emu(w_px * _EMU_PER_PX), max_width)
     disp_h = Emu(int(disp_w * h_px / max(w_px, 1)))
@@ -907,7 +934,7 @@ def _place_picture(slide, source, w_px, h_px, left, top, max_width, bottom) -> E
         disp_h = Emu(int(avail_h))
         disp_w = Emu(int(disp_h * w_px / max(h_px, 1)))
     x = Emu(int(left + (max_width - disp_w) / 2))  # centre horizontally
-    slide.shapes.add_picture(source, x, top, width=disp_w, height=disp_h)
+    _set_alt(slide.shapes.add_picture(source, x, top, width=disp_w, height=disp_h), alt)
     return Emu(top + disp_h + Inches(0.15))
 
 
@@ -948,9 +975,20 @@ def build(
 
     from ..critic import prepare as prepare_review_markup
 
+    from ..components import expand_components
+
+    review = stages.begin("review")
     body = prepare_review_markup(_strip_frontmatter(rendered_md), config, "pptx")
+    review.end()
+    directives = stages.begin("directives")
+    # ``::: name`` figures become embedded pictures, as in Word
+    body = expand_components(body, "docx", config.get("callout_style"), config.get("callouts"))
     title = config.get("title") or _extract_title(body) or out_path.stem
     author = str(config.get("author", ""))
+    # Like `author`, the title slide shows a date only when one is configured:
+    # decks do not invent metadata (PDF and Word always print a date, so they
+    # fall back to md_doc.document_date). An explicit `date` reads the same
+    # in every format.
     date = str(config.get("date", ""))
     product = str(config.get("product", ""))
 
@@ -961,6 +999,8 @@ def build(
     # as top-level comments (a directive glued to a paragraph would be inline).
     body = _BLOCK_COMMENT_RE.sub(lambda m: f"\n\n{m.group(0)}\n\n", body)
     body = _SLIDE_BREAK_RE.sub('\n\n<hr class="md-doc-slide-break">\n\n', body)
+    directives.end()
+    html_stage = stages.begin("html")
     html = markdown.Markdown(extensions=_MD_EXTENSIONS).convert(backslash_line_breaks(body))
     html = _drop_empty_table_headers(html)
 
@@ -971,7 +1011,7 @@ def build(
     try:
         from .pdf import _resolve_css, _resolve_logo
         from ..docx_theme import _load_css_with_imports
-        from ..mermaid import diagram_theme
+        from ..diagram_theme import diagram_theme
 
         css = _resolve_css(config, repo_root, doc_path=doc_path)
         mermaid_theme = diagram_theme(
@@ -982,15 +1022,27 @@ def build(
         )
     except Exception:
         mermaid_theme = None
-    html, images = _render_mermaid_to_images(html, mermaid_theme)
-    from ..charts import render_to_images as _render_charts_to_images
+    # Fenced blocks plugins render (Mermaid, charts, ...) become pictures.
+    from ..fences import render_images as _render_fences
+    from .docx import _render_component_svgs
 
-    html = _render_charts_to_images(
+    images: list[tuple[bytes, int, int]] = []
+    html_stage.end()
+    html = _render_fences(
         html,
         mermaid_theme,
         images,
-        base_dir=(doc_path.parent if doc_path and doc_path.is_file() else doc_path),
+        fmt="pptx",
+        config=config,
+        doc_path=doc_path,
+        repo_root=repo_root,
     )
+    html_stage = stages.begin("html")
+    html = _render_component_svgs(html, images)
+    html_stage.end()
+
+    # "layout" for slides: segmenting the HTML into slides and placing them.
+    layout = stages.begin("layout")
 
     # Presentation base + slide size.
     template = (
@@ -1027,10 +1079,24 @@ def build(
     section_layout = _layout(prs, "Section Header", 2)
     content_layout = _layout(prs, "Title Only", 5)
 
+    last_title = title or "Presentation"
     for s in all_slides:
-        _render_slide(prs, s, images, theme, title_layout, section_layout, content_layout)
+        _render_slide(
+            prs,
+            s,
+            images,
+            theme,
+            title_layout,
+            section_layout,
+            content_layout,
+            fallback_title=f"{last_title} (continued)",
+        )
+        if s.title:
+            last_title = s.title
+    layout.end()
 
-    prs.save(str(out_path))
+    with stages.stage("write"):
+        prs.save(str(out_path))
 
 
 def _build_title_meta(product: str, author: str, date: str) -> list[_Para]:

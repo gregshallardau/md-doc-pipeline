@@ -161,7 +161,7 @@ class TestBuildIntegration:
         doc.write_text("# My Report\n\nSome content.\n")
         out = tmp_path / "report.pdf"
 
-        config = {"footer_left": "Acme Equine"}
+        config = {"footer_left": "Acme Widgets"}
 
         with patch("weasyprint.HTML") as mock_wp:
             mock_doc = MagicMock()
@@ -180,7 +180,7 @@ class TestBuildIntegration:
         mock_wp.assert_called_once()
         html_arg = mock_wp.call_args[1]["string"]
         assert "@bottom-left" in html_arg
-        assert "Acme Equine" in html_arg
+        assert "Acme Widgets" in html_arg
 
     def test_build_no_footer_keys_omits_bottom_rules(self, tmp_path):
         """build() with no footer_* keys does not inject @bottom-* rules."""

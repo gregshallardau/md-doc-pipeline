@@ -26,8 +26,12 @@ jobs:
             exit 1
           fi
 
+      # Core only: plugins are installed from the repository with `uv sync`, not released.
       - name: Build sdist + wheel
-        run: uv build
+        run: uv build --package md-doc-pipeline
+
+      - name: Core wheel lists no plugin distribution
+        run: python3 tools/check_core_wheel.py dist/md_doc_pipeline-*.whl
 
       - name: Extract release notes from CHANGELOG.md
         run: |

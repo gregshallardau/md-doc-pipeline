@@ -291,6 +291,160 @@ def test_dotx_build_is_served_with_the_template_media_type(tmp_path, monkeypatch
     assert response.headers["content-type"].endswith("wordprocessingml.template")
 
 
+def test_workspace_pdf_previews_inline_and_downloads_on_request(tmp_path):
+    """The file tree previews PDFs in the pane; the download button asks for an attachment."""
+    (tmp_path / "report.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+    (tmp_path / "report.docx").write_bytes(b"PK\x03\x04")
+    with TestClient(create_app(tmp_path)) as client:
+        inline = client.get("/api/asset", params={"path": "report.pdf"})
+        assert inline.headers["content-disposition"].startswith("inline")
+        attached = client.get("/api/asset", params={"path": "report.pdf", "download": "true"})
+        assert attached.headers["content-disposition"].startswith("attachment")
+        # Word bytes are fetched by the in-pane renderer regardless of disposition.
+        assert client.get("/api/asset", params={"path": "report.docx"}).content == b"PK\x03\x04"
+
+
+def test_word_preview_library_is_served_locally(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        for name in ("jszip.min.js", "docx-preview.min.js"):
+            assert client.get(f"/static/vendor/docx-preview-0.4.1/{name}").status_code == 200
+
+
+# ── /api/workspace/export ───────────────────────────────────────────────────
+
+
+class _FakeExportPopen:
+    """Stands in for the real ``md-doc build`` sidecar process."""
+
+    outputs = {"products/nova/doc.pdf": b"%PDF-1.4 fake"}
+    returncode = 0
+
+    def __init__(self, command, **kwargs):
+        self.command = command
+        out_dir = _path(command[command.index("--output") + 1])
+        for name, data in self.outputs.items():
+            target = out_dir / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        self.stdout = iter(
+            [
+                "  products/nova/doc.md  \u2192  pdf\n",
+                "    \u2713 wrote products/nova/doc.pdf\n",
+                "    \u2713 wrote products/nova/other.pdf\n",
+                "\u2713 Build complete. (2 built, 0.1s)\n",
+            ]
+        )
+
+    def wait(self):
+        return self.returncode
+
+
+def _path(value):
+    from pathlib import Path
+
+    return Path(value)
+
+
+def _wait_for_job(client, job_id, timeout=10.0):
+    import time
+
+    deadline = time.time() + timeout
+    data = {}
+    while time.time() < deadline:
+        data = client.get(f"/api/workspace/export/{job_id}").json()
+        if data["state"] in ("succeeded", "failed"):
+            return data
+        time.sleep(0.05)
+    raise AssertionError(f"job did not finish in time: {data}")
+
+
+class TestWorkspaceExport:
+    def test_export_builds_all_docs_and_zips_outputs(self, client, monkeypatch):
+        import subprocess
+        from md_doc_web_editor import server
+
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            if "--dry-run" in command:
+                return subprocess.CompletedProcess(
+                    command, 0, "  products/nova/doc.md  \u2192  pdf\n"
+                )
+            raise AssertionError("unexpected sync call: " + str(command))
+
+        monkeypatch.setattr(server.subprocess, "run", fake_run)
+        monkeypatch.setattr(server.subprocess, "Popen", _FakeExportPopen)
+
+        result = client.post("/api/workspace/export", json={})
+        assert result.status_code == 200, result.text
+        job_id = result.json()["job_id"]
+
+        data = _wait_for_job(client, job_id)
+        assert data["state"] == "succeeded", data
+        assert data["total"] == 1
+        assert data["done"] == 1
+
+        response = client.get(f"/api/workspace/export/{job_id}/download")
+        assert response.status_code == 200
+        assert response.content[:2] == b"PK"  # a real ZIP
+        import zipfile
+        import io
+
+        names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+        assert "products/nova/doc.pdf" in names
+        assert data["filename"] in response.headers["content-disposition"]
+
+    def test_export_invalid_format_rejected(self, client):
+        result = client.post("/api/workspace/export", json={"format": "epub"})
+        assert result.status_code == 400
+
+    def test_export_path_must_be_a_folder(self, client):
+        result = client.post("/api/workspace/export", json={"path": "products/nova/doc.md"})
+        assert result.status_code == 400
+
+    def test_export_unknown_job_404(self, client):
+        assert client.get("/api/workspace/export/nope").status_code == 404
+        assert client.get("/api/workspace/export/nope/download").status_code == 404
+
+    def test_export_reports_build_failure(self, client, monkeypatch):
+        import subprocess
+        from md_doc_web_editor import server
+
+        class _FailingPopen(_FakeExportPopen):
+            returncode = 1
+
+        monkeypatch.setattr(
+            server.subprocess,
+            "run",
+            lambda command, **kw: subprocess.CompletedProcess(
+                command, 0, "  products/nova/doc.md  \u2192  pdf\n"
+            ),
+        )
+        monkeypatch.setattr(server.subprocess, "Popen", _FailingPopen)
+        job_id = client.post("/api/workspace/export", json={}).json()["job_id"]
+        data = _wait_for_job(client, job_id)
+        assert data["state"] == "failed"
+        assert "Build failed" in (data["error"] or "")
+        assert client.get(f"/api/workspace/export/{job_id}/download").status_code == 404
+
+    def test_export_no_documents_fails(self, client, monkeypatch):
+        import subprocess
+        from md_doc_web_editor import server
+
+        monkeypatch.setattr(
+            server.subprocess,
+            "run",
+            lambda command, **kw: subprocess.CompletedProcess(
+                command, 0, "Dry run \u2014 nothing built.\n"
+            ),
+        )
+        job_id = client.post("/api/workspace/export", json={}).json()["job_id"]
+        data = _wait_for_job(client, job_id)
+        assert data["state"] == "failed"
+        assert "No Markdown documents" in (data["error"] or "")
+
+
 def test_unexpected_host_header_is_rejected(workspace):
     """A rebound DNS name must not be able to talk to the local editor."""
     app = create_app(workspace, allowed_hosts=["127.0.0.1", "localhost"])
@@ -304,3 +458,13 @@ def test_host_header_allows_bracketed_ipv6(workspace):
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
         assert client.get("/api/tree", headers={"host": "[::1]:8765"}).status_code == 200
         assert client.get("/api/tree", headers={"host": "[::2]:8765"}).status_code == 400
+
+
+def test_host_check_covers_mounted_static_files(workspace):
+    """Mounted apps (static assets, plugin files) sit behind the same Host check."""
+    app = create_app(workspace, allowed_hosts=["127.0.0.1", "localhost"])
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        assert client.get("/").status_code == 200
+        assert client.get("/", headers={"host": "evil.example"}).status_code == 400
+        assert client.get("/static/editor.js").status_code == 200
+        assert client.get("/static/editor.js", headers={"host": "evil.example"}).status_code == 400

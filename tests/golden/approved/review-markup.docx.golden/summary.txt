@@ -1,0 +1,13 @@
+P[Normal] Review markup · Golden Reviewer · 5 changes, 1 comment. Changes are tracked: accept or reject them on Word's Review tab.
+P[Heading1] Golden Review
+P[Normal] The deadline is [-Friday-][+Monday+]. Budget approval The project [-was delayed but-] is on track.
+P[ListBullet] [+A bullet the reviewer wants added+]
+P[ListBullet] An unchanged bullet
+TABLE 2x2
+  | COLUMN | VALUE
+  | Owner | AliceBob
+P[Normal] A callout with a [+new+] word.
+SECTION 11906x16838 portrait
+COMMENTS: Is this still current?
+FOOTER1: Golden Test Co	7 October 2026	Page [field]1 of [field]1
+HEADER1: 

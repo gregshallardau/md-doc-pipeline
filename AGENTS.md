@@ -9,14 +9,59 @@ workspace/          ← all live client/company projects go here
   acme/
   blueshift/
 examples/           ← reference examples, not production documents
-md_doc/             ← pipeline source code
-tests/
+md_doc/             ← pipeline source code (the core; never imports plugins/)
+plugins/            ← optional plugins; Python ones are uv workspace members
+  swatches/         ← the example plugin (imports only md_doc.api)
+  llm/              ← LLM-assisted authoring (md-doc ai, <!-- ai: -->, editor assistant)
+tests/              ← core tests (plugin tests live in plugins/<name>/tests/)
 ```
 
 Build a specific company: `md-doc build workspace/acme/`
 Build everything: `md-doc build workspace/`
 
 `md-doc build` without a path defaults to `.` (current directory) — run from a project folder or pass the path explicitly.
+
+## Branch names
+
+Never use auto-generated branch names (for example `claude/<adjective>-<name>-<hash>` or
+`codex/...`). Every branch is named `<type>/<short-kebab-description>`, where the type says
+what the work is:
+
+| Type | Use for |
+|------|---------|
+| `feature/` | New user-facing capability |
+| `fix/` | Bug fix |
+| `refactor/` | Restructuring with no behaviour change |
+| `docs/` | Documentation only |
+| `test/` | Tests only |
+| `chore/` | Tooling, dependencies, CI, housekeeping |
+
+Examples: `feature/llm-integration`, `refactor/plugin-architecture`, `fix/docx-table-spacing`.
+If your tool or harness starts you on an auto-named branch, create a correctly named branch
+before your first commit and push only to that one.
+
+## Working the backlog
+
+Work is tracked as GitHub issues. When asked to "work through the issues" (or pick up the next
+one):
+
+1. **Pick:** the earliest open milestone (`M1`, then `M2`, ...), then the lowest priority label
+   (`P0` before `P1` before `P2` before `P3`), then the oldest issue. Skip umbrella issues
+   (they only group sub-issues; work their sub-issues) and anything already assigned or with an
+   open PR.
+2. **Skip `needs-decision`:** those issues have open questions only the owner can answer. Don't
+   guess. List the questions and ask. Likewise, stop and ask whenever an issue marks something as
+   open or undecided.
+3. **Branch:** one issue per branch, named with the rule in [Branch names](#branch-names) plus the
+   issue number: `<type>/<issue#>-<short-kebab-description>`. Take the type from the issue's
+   label (`feature`, `fix`, `refactor`, `docs`, `test`, `chore`), e.g.
+   `test/100-golden-outputs`, `fix/87-chart-data-paths`. Branch from the latest `master`.
+4. **Scope:** only what the issue asks. Note anything else you find as a new issue rather than
+   fixing it in the same branch.
+5. **Finish:** tests and docs updated in the same change (see [Documentation](#documentation)),
+   `uv run pytest`, `ruff`, `black --check` and `mypy` passing, then open a PR that says
+   `Closes #<issue>` and summarises what changed and anything left open. One PR per issue. The
+   owner reviews and merges; never merge your own PR.
 
 ## Commands
 
@@ -38,13 +83,30 @@ uv run md-doc build workspace/               # incremental: skips docs whose out
                                              #   than the source, config, theme and templates
 uv run md-doc build workspace/ --force       # rebuild everything, ignoring the freshness check
 uv run md-doc build workspace/ -j 8          # build up to 8 documents in parallel
+uv run md-doc build workspace/acme/ --stages  # per-stage status, time, plugin, warnings
+uv run md-doc build workspace/ --skip diagrams  # turn a stage off (lint, diagrams); --no-lint = --skip lint
 
 # Scaffold
 uv run md-doc new folder clients/acme --in workspace/blueshift/  # new folder + _meta.yml
 uv run md-doc new doc proposal --in workspace/blueshift/clients/acme/  # new .md
 
+# Plugins and optional features (one uv sync that keeps what is installed)
+uv run md-doc setup                          # checklist, then md-doc doctor
+uv run md-doc setup --with mermaid,charts    # non-interactive (also --without, --all)
+uv run md-doc plugins list                   # what the checkout offers, what is installed
+uv run md-doc plugins install llm            # also: remove NAME, status, --dry-run
+
 # Fields
 uv run md-doc fields workspace/blueshift/clients/acme/  # show available [[fields]]
+
+# LLM integration (llm plugin; off unless llm: true; connection in ~/.config/md-doc/llm.yml)
+uv run md-doc ai ping
+uv run md-doc ai draft notes.txt -o workspace/acme/report.md [--as deck|letter|form|template]
+uv run md-doc ai review workspace/acme/proposal.md     # suggestions as CriticMarkup
+uv run md-doc ai fix workspace/acme/                   # fix lint issues
+uv run md-doc ai ask workspace/acme "question"         # read-only
+uv run md-doc ai agent workspace/acme ["instruction"]  # full agent / interactive
+uv run md-doc build workspace/ --ai-refresh            # regenerate <!-- ai: --> directives
 
 # Theme
 uv run md-doc theme init workspace/acme/     # full branded theme
@@ -72,11 +134,20 @@ uv run md-doc --quiet build workspace/   # errors only  (also: --log-level debug
 # Tests
 uv run pytest                    # All tests
 uv run pytest tests/test_renderer.py -v  # Single file
+uv run pytest tests/test_golden.py --update-golden  # approve intended PDF/DOCX output changes
+                                 #   (docs/handbook.md#word-and-pdf-golden-outputs)
 
 # Linting / formatting
 uv run ruff check .
 uv run black --check .
 uv run mypy md_doc/
+
+# Plugins (see "Plugins" under Architecture)
+uv sync --group llm                          # the llm plugin is opt-in; lint-imports needs every plugin
+uv run lint-imports                          # core never imports plugins/; plugins import only md_doc.api
+uv run pytest plugins/swatches/tests -o addopts="--import-mode=importlib"  # one plugin's tests
+uv sync --no-default-groups --group dev      # core only (CI's no-plugins job), then:
+uv run --no-sync pytest tests/
 ```
 
 ## Documentation
@@ -94,9 +165,21 @@ Every user-facing feature must be documented before it ships. Where things live:
 | Slides | `docs/handbook.md#slides` |
 | Export and extract | `docs/handbook.md#exporting`, `docs/handbook.md#extracting` |
 | Word/PDF parity and known differences | `docs/handbook.md#word-and-pdf` |
+| Accessibility (alt text, tagged PDF, lint checks, `lang`, contrast) | `docs/handbook.md#accessibility` |
 | Troubleshooting, Python API | `docs/handbook.md#troubleshooting`, `docs/handbook.md#python-api` |
 | Agent-assisted authoring | `docs/handbook.md` |
 | Workspace setup and theme maintenance | `docs/handbook.md#workspace-setup`, `docs/theme_upgrade.md` |
+| Plugins: installing, the API, writing one | `docs/handbook.md#plugins`, `plugins/<name>/README.md` (short, links to the handbook) |
+| Agent skills pack (task recipes) | `.agents/skills/*/SKILL.md` (hand-written); `references/` generated |
+
+`.agents/skills/` splits the handbook into task-sized Agent Skills. The `SKILL.md` recipes are
+written by hand; every `references/*.md` file is generated from `docs/handbook.md` and
+`docs/theme_upgrade.md` by `tools/build_skills.py` — never edit those directly. After changing
+the handbook run `uv run python tools/build_skills.py`; a new top-level handbook section must
+also be added to `PACK` in that script. `tests/test_skills_pack.py` fails when the references are
+stale, a handbook line is in no skill, a top-level handbook section starts no `PACK` span, or a
+recipe links to a missing file. Update a recipe when a
+feature changes the workflow it describes.
 
 `tests/test_docs_coverage.py` fails when a config key, CLI command or option, or `--mddoc-*`
 property is undocumented, when a guide is not linked from the README, or when a relative link in
@@ -127,6 +210,14 @@ cover_page: false  # default — applies to pdf and dotx; set true to add a cove
 
 ### Core pipeline (per document)
 
+Every step below is a named **build stage** (`md_doc/stages.py`: `config` → `lint` → `render` →
+`review` → `directives` → `diagrams` → `html` → `layout` → `finish` → `write`). Builders open
+and close stages with `stages.begin(name)` / `.end()`; `fences.py` times each plugin as a
+`diagrams` entry; `cli._build_document` wraps each document in `stages.run()` and returns its
+events as `result["stages"]`. `--stages`, `--skip`, `build_stages` and `--debug` timing all read
+that one stream (`md_doc.api.subscribe_stages` for other tools). Only `lint` and `diagrams` are
+skippable (`stages.SKIPPABLE`). Full mapping per format: `docs/handbook.md#commands-build-stages`.
+
 1. **Config resolution** (`config.py`) — walks filesystem from repo root to document directory, shallow-merging each `_meta.yml` encountered; document YAML frontmatter has highest precedence. Repo root is auto-detected via `.git/` or `pyproject.toml`.
 
 2. **Rendering** (`renderer.py`) — strips frontmatter (preserved verbatim), processes Markdown body through Jinja2. Template fragment search order: doc dir → `doc/templates/` → ancestor `templates/` dirs (deepest first) → repo-root `templates/`. A custom `_MarkdownLoader` handles `{% include %}` resolution.
@@ -134,18 +225,23 @@ cover_page: false  # default — applies to pdf and dotx; set true to add a cove
 3. **Building** (`builders/`):
    - `pdf.py` — Markdown → HTML → PDF via WeasyPrint. Theme cascade: at each directory level (doc dir → ancestors → repo root) looks for `_pdf-theme.css` first, then `_theme.css` (shared base). Auto-generates `_theme.css` at repo root if nothing found anywhere. Extracts first H1 as cover page title when `cover_page: true`. Key call: `weasyprint.HTML(...).write_pdf(path)`.
    - PDF forms — Add `pdf_forms: true` to any document's frontmatter or parent `_meta.yml` to produce interactive fillable PDFs. The standard `pdf.py` builder passes `pdf_forms=True` to WeasyPrint 68.x, which natively supports AcroForm fields. HTML `<input>`, `<select>`, `<textarea>` elements become real interactive fields. Output file gets a `-form` suffix: `onboarding.md` → `onboarding-form.pdf`. See `workspace/AGENTS.md` for authoring guidance.
-   - `docx.py` — Markdown → HTML → python-docx Document via a custom `_DocxBuilder` HTML walker. For copy-to-email use. Word theme cascade: at each directory level looks for `_docx-theme.css` first, then `_theme.css` (shared base), then `_pdf-theme.css` (legacy fallback). CSS `@import` in any of these files is resolved by `docx_theme.parse_css_for_word`. **PDF↔DOCX visual parity:**
+   - `docx.py` — Markdown → HTML → python-docx Document via a custom `_DocxBuilder` HTML walker. For copy-to-email use. Just before saving, `_ooxml_order.normalize_document` puts the children of every `w:pPr`/`w:rPr`/`w:tblPr`/`w:tcPr`/`w:sectPr`/border/margin container and `w:settings` into ECMA-376 schema order and drops repeated singletons (the last one wins) — Word refuses a file with misordered properties even though LibreOffice opens it, so hand-built `pPr.append(...)` is safe but must not be relied on for order. `tests/test_docx_schema_order.py` guards this. Word theme cascade: at each directory level looks for `_docx-theme.css` first, then `_theme.css` (shared base), then `_pdf-theme.css` (legacy fallback). CSS `@import` in any of these files is resolved by `docx_theme.parse_css_for_word`. **PDF↔DOCX visual parity:**
      - *Page breaks* — the docx builder injects the *same* page breaks the PDF builder does (explicit `<!-- pagebreak -->` via `_inject_page_breaks`, orientation sections via `pagination.inject_section_breaks`), honours custom theme page-break rules (default themes do not force heading or APPENDIX breaks), sets *keep-with-next* on headings, and uses matching paper/margin geometry parsed from the theme's `@page` — so both formats break at the same declared points. (Exact page-for-page identity isn't guaranteed: WeasyPrint and Word are different layout engines.)
      - *Adjacent tables* — Word merges back-to-back `w:tbl` elements into one table, so the builder inserts a tiny spacer paragraph (2pt mark + 8pt after, mirroring the PDF's `table + table { margin-top: 10pt }`) between consecutive tables.
+     - *Adjacent blockquotes/callouts* — Word joins consecutive paragraphs with identical `w:pBdr`/`w:shd` into one box, so `_finish_blockquote` inserts an unboxed spacer paragraph (2pt mark, exact line height = the larger of the two collapsed margins) between back-to-back blockquotes and zeroes both boxes' outer spacing; the spacer also stops `apply_change_bars` spreading a bar into the next box.
      - *Cover page* — mirrors the PDF cover element for element: the top bar/stripe are floating tables at the physical page edges (the PDF cover uses `@page cover { margin: 0 }`), the bottom bar is an in-flow full-bleed band exactly where the PDF lays it out, label/title/divider/meta use the PDF's sizes and colours (divider is `$primary`), `cover_logo`/`cover_bar_logo`/`cover_bar_position`/`cover_stripe`/`cover_footer_line` are honoured, author/date fall back to the same defaults as the PDF, and the cover footer is a text frame ~14mm from the page bottom. With `cover_page: false` the leading H1 stays in the body as a Heading 1 (same as the PDF).
      - *Headers & footers* — headers/footers are suppressed on the cover via Word's *different first page* (the PDF does this with `@page cover`); with no `footer_*` config the theme's default `@page @bottom-*` boxes (org name, running date, `Page N of M`) are parsed from the CSS and rendered as the Word footer with live PAGE/NUMPAGES fields; `page_header_bar` renders full-bleed at the physical page top with 8pt regular text and multi-logo slots, and drops the footer rule exactly like the PDF.
    - `dotx.py` — Extends `_DocxBuilder`; converts `[[field_name]]` markers to Word fields (Text Form Fields by default, MERGEFIELDs if `dotx_field_type: merge`). Patches the saved file's ZIP content type from `.docx` → `.dotx`. Applies Word CSS theme via the same cascade as `docx.py`.
-   - `pptx.py` — Markdown → HTML → python-pptx presentation. Unlike the flowing builders, it **segments** the document into slides: the first H1 (or `title`) → title slide, later H1s → section slides, each H2 → a content slide; `<!-- slide -->` forces a break and `<!-- notes: … -->` attaches speaker notes. `slide_split` (`h2` default | `h1` | `marker`) selects the strategy. Reuses the shared image/Mermaid helpers in `builders/_assets.py` (`_resolve_asset`, `_render_mermaid_to_images`, `_svg_to_png` — extracted so docx and pptx share them). Theme colours/fonts come from the same CSS cascade (`resolve_docx_theme`); an optional `_pptx-template.pptx`/`.potx` (via `pptx_template`) is used as the base for brand master slides.
-   - `pdf_features.py` — everything WeasyPrint offers beyond the basic HTML → PDF call, one config key each (full list and guide: `docs/handbook.md#pdf-features`). `pdf.py` calls it in four places: `expand_directives` (Markdown `<!-- columns: N -->` / `<!-- grid: N -->` blocks), `postprocess_html` (page footnotes, cross-reference classes, contents levels), `feature_css` + `head_meta` + `font_face_css` inside `_build_html` (bookmarks, typography, numbering, running titles, duplex, chapter breaks, marks/bleed, `<meta>` tags, `@font-face`), and `render_options` for `write_pdf()` (PDF variant, tags, attachments, image/size options, XMP). `_write_pdf` passes a `FontConfiguration`; a `finisher` chain runs the forms patcher and the `pdf_layout_check` inspection of the `Document`. Keep `_write_pdf`'s `options` dict to genuine WeasyPrint options — the web editor forwards it untouched. New keys must also go in `config_schema.py` (`KNOWN_KEYS`, plus `BOOL_KEYS` / `ENUM_KEYS` / `INT_KEYS`), the handbook key index, and the editor's `tokenizers.js`.
+   - `pptx.py` — Markdown → HTML → python-pptx presentation. Unlike the flowing builders, it **segments** the document into slides: the first H1 (or `title`) → title slide, later H1s → section slides, each H2 → a content slide; `<!-- slide -->` forces a break and `<!-- notes: … -->` attaches speaker notes. `slide_split` (`h2` default | `h1` | `marker`) selects the strategy. Reuses the shared image helpers in `builders/_assets.py` (`_resolve_asset`, `_svg_to_png` — extracted so docx and pptx share them); Mermaid and other plugin fences arrive through `fences.render_images`. Theme colours/fonts come from the same CSS cascade (`resolve_docx_theme`); an optional `_pptx-template.pptx`/`.potx` (via `pptx_template`) is used as the base for brand master slides.
+   - `pdf_features.py` — everything WeasyPrint offers beyond the basic HTML → PDF call, one config key each (full list and guide: `docs/handbook.md#pdf-features`). `pdf.py` calls it in four places: `expand_directives` (Markdown `<!-- columns: N -->` / `<!-- grid: N -->` blocks), `postprocess_html` (page footnotes, cross-reference classes, contents levels), `feature_css` + `head_meta` + `font_face_css` inside `_build_html` (bookmarks, typography, numbering, running titles, duplex, chapter breaks, marks/bleed, `<meta>` tags, `@font-face`), and `render_options` for `write_pdf()` (PDF variant, tags, attachments, image/size options, XMP). `_write_pdf` passes a `FontConfiguration`; a `finisher` chain runs the forms patcher and the `pdf_layout_check` inspection of the `Document`. Keep `_write_pdf`'s `options` dict to genuine WeasyPrint options — the web editor forwards it untouched. New core keys must also go in `config_schema.py` (`KNOWN_KEYS`, plus `BOOL_KEYS` / `ENUM_KEYS` / `INT_KEYS`), the handbook key index, and the editor's `tokenizers.js`; a plugin's keys are `ConfigKey`s in its own `Plugin.config_keys` and go in the handbook key index (`tests/test_docs_coverage.py` reads them from `plugins/`).
 
    - `critic.py` — CriticMarkup (`{++ ++}`, `{-- --}`, `{~~ ~> ~~}`, `{== ==}`, `{>> <<}`). Each builder calls `critic.prepare(body, config, fmt)` right after stripping frontmatter; `review_markup` (`accept` default | `reject` | `show` | `simple` | `hybrid`, CLI `--review`) resolves the marks, or in `show` mode turns them into `<ins class="critic-ins">`/`<del class="critic-del">`/`<mark class="critic-hl">`/`<span class="critic-comment" data-comment=…>`. PDF styles those (`margin_notes` groups the comment/change anchors of each block (`p`/`li`/heading/`tr`, via `_owner_spans`) into one absolutely positioned `.critic-card` (a `.critic-margin-note`) of `.critic-entry` rows, each with a swatch in the item's colour (`critic-c1`..`c10`, assigned in document order by `_Palette`; a highlight and its comment share one) with a tint on the text or a `.critic-tick` where there is none; with comments, `review_page`/`review_page_css` widen the page by `COLUMN_MM` and the PDF is scaled back with `zoom` so the document shrinks while the text area and page breaks stay identical, and `spread_margin_notes` (a measuring pre-render, via `pdf._measure_layout`; `_place_notes` centres each colliding stack on its anchors) separates colliding cards; `legend_html` sits above the text area, outside the placement; Word gets `legend_text` as a plain first paragraph); `_DocxBuilder` turns them into real `w:ins`/`w:del`, highlights and Word comments (table cells fall back to formatting); `pptx` treats `show`/`simple`/`hybrid` as `accept`; Word treats `hybrid` as `show` (`mode_for`). `hybrid` applies the changes with `<span class="critic-chg">` highlights, bar markers and `critic-change-note` anchors that `margin_notes` turns into colour-matched review-column notes (a deleted line's anchor rides on the line above). `simple` applies the changes and drops `<span class="critic-bar">` markers (PDF: `mark_changed_blocks` tags the block — paragraph, li, heading, `tr`, or the whole blockquote — `critic-changed`, and `pdf_features.change_bars_finisher` draws a bar in the right margin from each block's laid-out extent; Word: `_DocxBuilder.apply_change_bars` adds a right paragraph border after the document is built, and a right cell edge for table rows). `review_exports` (cli `_review_variants`) builds one suffixed file per variant. `extractors.py` reverses it for `.docx` (revisions → marks).
 
-4. **Mermaid diagrams** (`mermaid.py`) — fenced `mermaid` code blocks in Markdown are rendered to inline SVGs during the PDF build. Pure Python — no external rendering service required. Supported diagram types:
+4. **Plugins and fences** — `md_doc/plugins/` is the registry: `Plugin` objects found through the `md_doc.plugins` entry-point group on first use (`registry()`), plus the built-in in `plugins/builtin.py` (charts, which still lives in core). Phase-1 hooks: fence renderers by language (`render(source, RenderContext) -> [Figure] | None`), `ConfigKey`s (validated by `config_schema`; `merge="append"` is applied by `config._merge_config`), and lint rules (run by `linter.lint_file`). `md_doc/fences.py` is the single fence dispatcher every builder calls (`render_html` for PDF, `render_images` for docx/dotx/pptx, which appends PNGs to the shared `mermaid://N` picture list); a fence of a known plugin that is not installed stays code, with one build warning and a lint warning naming the plugin (`KNOWN_FENCES`/`INSTALL_HINTS`). `md_doc/api.py` is the versioned plugin API (`API_VERSION`); plugins import only it (import-linter contracts in `pyproject.toml`, `tests/test_plugin_boundary.py`). The shared theme, design tokens and text measurement are core: `md_doc/diagram_theme.py` (`diagram_theme`, `extract_theme_from_css`, `_tokens`, `_text_w`, `register_fonts`). Plugins are installed with `uv sync` through dependency groups, never extras, so the released core wheel names no plugin (`tools/check_core_wheel.py`, `tests/test_core_wheel.py`). First-party plugins: `plugins/mermaid` (`md_doc_mermaid`, in the default install through the `plugins` group), `plugins/llm` (`md_doc_llm`, opt-in: `uv sync --group llm`, not in the `plugins` group) and `plugins/swatches` (the example). New Python plugin: add it to `[tool.uv.workspace] members`, a dependency group (and the `plugins` group, unless it is opt-in like `llm`), `[tool.uv.sources]`, both import-linter contracts and the CI `plugin` matrix. Guide: `docs/handbook.md#plugins`.
+
+   **Extension points** (optional `Plugin` fields, additive to API 1; guide: `docs/handbook.md#plugins-extension-points`). `commands` (Click commands or zero-argument factories) are mounted by `plugins/cli.py`'s `PluginGroup`, the `md-doc` group class: core names are answered first and never trigger plugin discovery, a clash with a core command is refused with a warning. `build_options` (`BuildOption`) are added to `build`/`export` by `PluginOptionsCommand.get_params`; `invoke` moves their values out of the Click kwargs into `ctx.meta` (`option_values()`), and `_build_document(plugin_options=…, render_mode=…)` passes them to `render()` (pickled to `-j` workers); `forces_rebuild` sets `--force`. `jinja_globals` and `directives` run inside `renderer.render(mode=, options=, plugin_state=)` through `plugins/source.py`: globals are `_PluginGlobal` proxies (a config key of the same name wins) called as `fn(DocumentContext, *args)`; directives (`<!-- name opt=v: arg -->`, optional `<!-- /name -->` block) are expanded on the Jinja output before Markdown, outside fenced code, and fail the render with `DirectiveError`; each call is timed as a `render` stage under the plugin's name (`stages.stage("render", plugin=…)`), as fences are under `diagrams`. One `DocumentContext` per plugin per render (`state` dict shared by its globals and directives). Render modes: `build` (CLI build/export, side effects allowed), `preview` (default; editor previews via `worker.py`, `api.render_document`), `lint` (`md-doc lint --render`); plain lint only checks directive syntax (`source.directive_problems`) and treats plugin globals as defined. `doctor` hooks get a `DoctorReport` (`_doctor_plugins`). `editor` (`EditorExtension`) is read by `md-doc-web-editor/md_doc_web_editor/extensions.py`: routes mounted at `/api/plugins/<name>/` (the server middleware requires the session token on every method there), `static_dir` at `/static/plugins/<name>/` (mounted before `/static`), `preview_files` copied by `snapshots.make_snapshot`; `static/plugin-host.js` loads the scripts before the panel layout is restored and gives them `window.MdDocEditor` (`registerPanel`, `registerCommand`, `addTokens` → `tokenizers.js` `addMdDocTokens`, `fetch`, `on("file"|"preview")`). Tests: `tests/test_plugin_extensions.py`, `md-doc-web-editor/tests/test_editor_extensions.py` (demo plugin in `md-doc-web-editor/tests/demo_plugin`), `tests/browser/plugins.cjs`.
+
+5. **Mermaid diagrams** (the `mermaid` plugin: `plugins/mermaid/md_doc_mermaid/render.py`, fence glue in `fence.py`, tests in `plugins/mermaid/tests/`) — fenced `mermaid` code blocks in Markdown are rendered to inline SVGs during the PDF build (PNG pictures in Word/PowerPoint), through the fence dispatcher. Pure Python — no external rendering service required. The plugin imports only `md_doc.api`; core never imports it. `md_doc/mermaid.py` is a deprecated re-export shim (`DeprecationWarning`, removed in the next minor release) that resolves theme names from `diagram_theme` and the rest from the plugin by name. Without the plugin a `mermaid` fence stays a code block with a build warning and a lint warning (`uv sync --group mermaid`). Supported diagram types (also `bpmn`, BPMN 2.0, and many more — see the handbook):
    - `flowchart`/`graph` — directed graphs with 8 node shapes (rect, diamond, stadium, rounded, circle, cylinder, hexagon, subroutine), edge styles (solid `-->`, dotted `-.->`, thick `==>`, no-arrow `---`), pipe labels (`-->|label|`), and subgraph grouping
    - `pie` — pie charts with title, labelled slices, percentage labels, and legend
    - `donut` — donut charts (same data as pie, with centre hole and total label)
@@ -157,11 +253,20 @@ cover_page: false  # default — applies to pdf and dotx; set true to add a cove
    - `mindmap` — hierarchical mind maps with root, branch, and leaf nodes
    - `erDiagram` — entity-relationship diagrams with entities, attributes, and relationship lines
    - `stateDiagram` / `stateDiagram-v2` — state diagrams with states, transitions, start/end markers
-   - Diagram colours come from the document's merged theme CSS (`@import`s followed; the later declaration wins), via `mermaid.extract_theme_from_css`: primary/accent/text/muted/font from `h1`/`h2`/`body`/`h3`, or explicit `--mddoc-diagram-primary|accent|text|muted|font|surface|mode` custom properties; colours may be hex, `rgb()`, `hsl()`, names or `var()`. Chart series start from the brand colours (`--mddoc-diagram-palette` sets them; `default` keeps the validated palette). PDF, DOCX and PPTX all read the merged CSS (`docx_theme._load_css_with_imports`). Full guide: `docs/handbook.md#themes-diagram-colours`
+   - Diagram colours come from the document's merged theme CSS (`@import`s followed; the later declaration wins), via `diagram_theme.extract_theme_from_css`: primary/accent/text/muted/font from `h1`/`h2`/`body`/`h3`, or explicit `--mddoc-diagram-primary|accent|text|muted|font|surface|mode` custom properties; colours may be hex, `rgb()`, `hsl()`, names or `var()`. Chart series start from the brand colours (`--mddoc-diagram-palette` sets them; `default` keeps the validated palette). PDF, DOCX and PPTX all read the merged CSS (`docx_theme._load_css_with_imports`). Full guide: `docs/handbook.md#themes-diagram-colours`
 
-5. **Syncing** (`sync/`) — discovers `*.pdf`, `*.docx` (optionally `*.md`) outputs and uploads via the configured backend: `azure_files.py` (Azure File Share), `s3.py` (AWS S3), or `local.py`. Directory structure is preserved relative to the search root.
+6. **LLM integration** (the `llm` plugin: `plugins/llm/md_doc_llm/`, off unless `llm: true`; guide: `docs/handbook.md#llm`) — stdlib-only, built entirely on the extension points above; core and editor contain no LLM code.
+   - `__init__.py` builds the `Plugin` (light: everything else is imported lazily): `commands={"ai": …}` (`cli.py`), `BuildOption("--ai-refresh", forces_rebuild=True)`, the `ai` Jinja global and block directive (`generate.py`), `config_keys` (`llm*` and `brief`), `lint` (`lint.py`), `doctor` (`doctor.py`) and an `EditorExtension` (`editor.py` routes, `static/assistant.js`/`.css`, `preview_files=(".md-doc/ai-cache/*.json",)`).
+   - `settings.py` — `resolve_settings(project_config, overrides)`: defaults < `~/.config/md-doc/llm.yml` (`MD_DOC_LLM_CONFIG`) < project cascade < `MD_DOC_LLM_*` env < CLI flags. **Security rule:** `CONNECTION_KEYS` (`llm_provider`, `llm_base_url`, `llm_api_key_env`) are ignored with a warning when they come from a project `_meta.yml`/frontmatter (a cloned repo must not redirect the user's key or launch a CLI agent); keys are only ever an env-var *name*; the lint rule errors on `*_api_key` keys. No built-in model: HTTP providers need `llm_model`.
+   - `providers.py` — one `complete(system, messages, tools) -> Reply` interface: `OpenAICompatible`, `Anthropic`, `ClaudeCodeCLI`, `CodexCLI`. HTTP via `urllib` with retry on 429/5xx.
+   - `agent.py` — `ToolBox` sandboxed to read the repo root and write only the target folder (text suffixes, no hidden/`.env` paths), diff + confirm per write; it reaches core only through `md_doc.api` (`load_config`, `lint_file`, `build_document`, `extract_markdown`, `load_merge_fields`). `run_tool_loop` drives HTTP models; Claude Code/Codex are delegated to (`cli_agent_command`). `handbook.py` serves `docs/handbook.md` of the checkout (`MD_DOC_HANDBOOK` overrides); `prompts.py` holds the prompts.
+   - **Brief** — the `brief` config key (normal cascade, deepest wins; `prompts.brief_of(config)`), sent with every request and part of the generation cache key. There is no `_brief.md` file or `md-doc brief` command.
+   - `generate.py` — `<!-- ai: … -->` (context=document|section|none), `<!-- ai: … -->…<!-- /ai -->` blocks and `{{ ai("…") }}`. Calls the model only when `ctx.allow_side_effects` (render mode `build`); `preview`/`lint` read `.md-doc/ai-cache/`. Cache key = prompt + context + brief + metadata (not the model). Per-render events (`ctx.state["events"]`: cached/missing/generated) reach callers through `render_document(plugin_state=…)`.
+   - Editor (`editor.py`, routes under `/api/plugins/llm/`): **AI never writes user files there** — each request runs in `EditorContext.snapshot(...)` (project + unsaved buffers) and changed files come back as proposals the browser applies to buffers as one undoable edit (`host.replaceSource`/`host.createFile`). Only `.md-doc/ai-cache` entries are copied into the project (Generate). Tests: `plugins/llm/tests/` (fakes in `llm_helpers.py`, no network), `tests/browser/assistant.cjs`.
 
-6. **Registering** (`register.py`) — scans build outputs, resolves metadata from config cascade, writes `register.json` / `register.md` / `register.csv`.
+7. **Syncing** (`sync/`) — discovers `*.pdf`, `*.docx` (optionally `*.md`) outputs and uploads via the configured backend: `azure_files.py` (Azure File Share), `s3.py` (AWS S3), or `local.py`. Directory structure is preserved relative to the search root.
+
+8. **Registering** (`register.py`) — scans build outputs, resolves metadata from config cascade, writes `register.json` / `register.md` / `register.csv`.
 
 ### Merge field schema (`_merge_fields.yml`)
 
@@ -230,8 +335,8 @@ heading titles that slide instead of splitting to another. Overlong slides shrin
 
 `background=#hex` works on any directive; dark fills flip text to white automatically.
 Unknown layout names degrade to the default content layout with a warning.
-`docs/handbook.md#slides` holds a ready-made LLM prompt that converts raw content
-into a valid deck file in this schema.
+`.agents/skills/md-doc-slides/SKILL.md` is a ready-made agent recipe that converts raw
+content into a valid deck file in this schema.
 
 **Per-section alignment in Markdown (docx/dotx):**
 

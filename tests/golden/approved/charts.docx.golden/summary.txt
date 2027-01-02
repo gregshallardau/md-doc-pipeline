@@ -1,0 +1,9 @@
+P[Heading1] Golden Charts
+P[Normal] Vega-Lite charts need the charts extra (vl-convert). Without it the golden suite skips this document.
+P[Normal] [image]
+P[Normal] [image]
+SECTION 11906x16838 portrait
+FOOTER1: Golden Test Co	7 October 2026	Page [field]1 of [field]1
+HEADER1: 
+MEDIA .png 1248x640
+MEDIA .png 1248x640

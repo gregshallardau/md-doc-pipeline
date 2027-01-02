@@ -8,6 +8,11 @@
  *
  * Usage (inside the Monaco require() callback):
  *   registerMdDocLanguages(monaco);
+ *
+ * Plugins add rules for their own syntax with addMdDocTokens({ rules, colors })
+ * (exposed to plugin scripts as MdDocEditor.addTokens, see plugin-host.js). Their rules
+ * run first in the Markdown root state; their colours extend the mddoc-light theme.
+ * Either order works: rules added after registration re-register the tokenizer.
  */
 
 (function (global) {
@@ -23,12 +28,14 @@
         // Output control
         'outputs', 'output_filename', 'output_dir', 'imported_from', 'imported_on',
         'pdf_forms', 'dotx_field_type', 'body_text_align', 'include_md_in_share',
+        'callout_style', 'callouts',
         // Cover page
         'cover_page', 'cover_label', 'cover_text_align', 'cover_background',
         'cover_logo', 'cover_bar_logo', 'cover_divider',
         'cover_bar', 'cover_bar_position', 'cover_bar_height',
         'cover_bar_top_height', 'cover_bar_bottom_height', 'cover_text_on_bar',
         'cover_stripe', 'cover_stripe_height', 'cover_stripe_width',
+        'cover_stripe_color', 'cover_stripe_text', 'cover_subtitle', 'cover_meta_detail',
         'cover_footer', 'cover_footer_text', 'cover_footer_line',
         'cover_footer_color', 'cover_meta_label', 'cover_meta_author', 'cover_meta', 'cover_date', 'cover_subtitle', 'cover_version', 'bullet_style', 'bullet_color', 'toc_title', 'toc_depth', 'toc_page_numbers',
         // Page header bar
@@ -60,13 +67,15 @@
         'pdf_bookmarks', 'pdf_bookmark_depth', 'pdf_layout_check',
         'description', 'keywords', 'print_marks', 'bleed',
         // Typography, numbering, navigation and page layout (PDF)
-        'lang', 'fonts', 'font_features', 'tabular_numbers', 'hyphenate',
+        'lang', 'accessibility', 'fonts', 'font_features', 'tabular_numbers', 'hyphenate',
         'page_footnotes', 'xref_pages', 'numbered_headings', 'numbered_headings_depth',
         'heading_number_style', 'duplex', 'binding_margin', 'chapter_break',
         'header_first_page', 'header_layout', 'footer_layout',
         'columns', 'column_gap', 'column_rule', 'image_fit', 'image_resolution',
         // Review markup (CriticMarkup)
         'review_markup', 'review_author', 'review_exports',
+        // Build pipeline
+        'build_stages',
         // Client / engagement fields (common user-defined cascade keys)
         'client', 'client_abn', 'client_contact', 'account_manager',
         'support_email', 'alert_email',
@@ -467,6 +476,42 @@
         colors: {},
     };
 
+    // ── Plugin additions ──────────────────────────────────────────────────────
+
+    const PLUGIN_RULES = [];
+    const PLUGIN_COLORS = [];
+    let registeredMonaco = null;
+
+    function markdownDefinition() {
+        if (!PLUGIN_RULES.length) return MDDOC_MARKDOWN_DEF;
+        const [frontmatter, ...rest] = MDDOC_MARKDOWN_DEF.tokenizer.root;
+        return {
+            ...MDDOC_MARKDOWN_DEF,
+            tokenizer: {
+                ...MDDOC_MARKDOWN_DEF.tokenizer,
+                // The frontmatter rule stays first (it must see line 1); plugins come next.
+                root: [frontmatter, ...PLUGIN_RULES, ...rest],
+            },
+        };
+    }
+
+    function lightTheme() {
+        return { ...MDDOC_LIGHT_THEME, rules: [...MDDOC_LIGHT_THEME.rules, ...PLUGIN_COLORS] };
+    }
+
+    /**
+     * Add Monarch rules (e.g. [/<!--\s*ai:.*?-->/, 'directive.ai']) and theme colours
+     * (e.g. { token: 'directive.ai', foreground: '8b5cf6' }) for a plugin's syntax.
+     */
+    function addMdDocTokens(spec) {
+        for (const rule of (spec && spec.rules) || []) PLUGIN_RULES.push(rule);
+        for (const color of (spec && spec.colors) || []) PLUGIN_COLORS.push(color);
+        if (registeredMonaco) {
+            registeredMonaco.languages.setMonarchTokensProvider('mddoc-markdown', markdownDefinition());
+            registeredMonaco.editor.defineTheme('mddoc-light', lightTheme());
+        }
+    }
+
     // ── Registration ──────────────────────────────────────────────────────────
 
     /**
@@ -479,7 +524,7 @@
 
         // mddoc-markdown
         monaco.languages.register({ id: 'mddoc-markdown' });
-        monaco.languages.setMonarchTokensProvider('mddoc-markdown', MDDOC_MARKDOWN_DEF);
+        monaco.languages.setMonarchTokensProvider('mddoc-markdown', markdownDefinition());
         monaco.languages.setLanguageConfiguration('mddoc-markdown', {
             comments: { lineComment: '//' },
             brackets: [
@@ -533,10 +578,12 @@
         });
 
         // Custom light theme
-        monaco.editor.defineTheme('mddoc-light', MDDOC_LIGHT_THEME);
+        monaco.editor.defineTheme('mddoc-light', lightTheme());
+        registeredMonaco = monaco;
     }
 
     // Export
     global.registerMdDocLanguages = registerMdDocLanguages;
+    global.addMdDocTokens = addMdDocTokens;
 
 }(window));

@@ -9,7 +9,9 @@ document_type: Reference handbook
 One guide for people and agents: authoring documents, forms, templates and slide decks,
 plus the complete configuration, theme and command references. Paste this **entire file**
 into an agent with your draft; no separate authoring prompt is needed. For reading, use
-the contents below to jump to the task you are working on.
+the contents below to jump to the task you are working on. Agents that support skills can
+load the [agent skills pack](../.agents/skills/README.md) instead: this handbook split into
+task recipes, each with only the sections it needs.
 
 ## Using this handbook with a draft
 
@@ -37,6 +39,9 @@ When acting as the authoring agent:
   material ambiguity prevents a usable result; otherwise use the defaults above.
 - For decks, condense slide text while retaining source detail and caveats in speaker notes.
   Do not invent metrics or quotes to fill a layout.
+- If the project sets a `brief` (in a `_meta.yml` or the frontmatter, see
+  [the brief](#llm-brief)), follow it: it says who reads the documents, the tone and the
+  house rules.
 - If repository tools are available, inspect project instructions/config, lint and build the
   specific document, and report what was actually checked. Otherwise return the source without
   claiming build validation. Live company documents belong in `workspace/`, not `examples/`.
@@ -51,12 +56,15 @@ When acting as the authoring agent:
 - [Themes](#themes)
 - [Word and PDF](#word-and-pdf)
 - [PDF features](#pdf-features)
+- [Accessibility](#accessibility)
 - [Configuration reference](#configuration)
 - [Command reference](#commands)
 - [Exporting](#exporting)
 - [Extracting](#extracting)
 - [Troubleshooting](#troubleshooting)
 - [Python API](#python-api)
+- [Plugins](#plugins)
+- [LLM integration](#llm)
 - [Set up a company workspace](#workspace-setup)
 - [Upgrade an existing theme](theme_upgrade.md)
 
@@ -81,33 +89,113 @@ Get up and running with your first document in 10 minutes.
 ```bash
 git clone https://github.com/gregshallardau/md-doc-pipeline
 cd md-doc-pipeline
+./init.sh          # Windows: init.bat
+```
 
-# Create and activate virtual environment
-uv venv
-source .venv/bin/activate  # on Windows: .venv\Scripts\activate
+`init.sh` checks Python, installs uv if it is missing, creates `.venv`, installs md-doc with the
+browser editor and the default plugins, and on Linux offers to install WeasyPrint's system
+libraries. It then hands over to **`md-doc setup`**, a checklist of the
+[plugins](#plugins) and optional features the checkout offers (Mermaid, charts, the LLM
+assistant, the browser editor, Excel import, S3 and Azure sync), each with a one-line
+description and what it installs. Type the numbers to switch items on or off and press
+Enter: setup installs your choice in one `uv sync` and finishes with
+[`md-doc doctor`](#commands-doctor).
 
-# Install dependencies
-uv sync --group dev
+```text
+Plugins
+  1. [ ] charts    Vega-Lite charts from ```chart blocks (the engine of the built-in charts plugin)
+                   installs: vl-convert-python, a 31 MB download
+  2. [ ] llm       LLM-assisted authoring (md-doc ai), build-time <!-- ai: --> generation ...
+  3. [x] mermaid   Mermaid diagrams (flowcharts, sequence, Gantt, BPMN and more) in pure Python  (installed, default)
+  ...
+Numbers to switch on or off (e.g. 3 5), a = all, n = none, Enter = apply, q = quit:
+```
+
+Run `uv run md-doc setup` again at any time to add or remove items, or use
+[`md-doc plugins`](#commands-plugins) for one at a time (`uv run md-doc plugins install llm`).
+In scripts and CI, skip the checklist: `uv run md-doc setup --with mermaid,charts` or
+`--all`. Without the init script, the same steps are:
+
+```bash
+uv sync               # core, the browser editor, the default plugins and dev tools
+uv run md-doc setup   # choose the rest, then md-doc doctor
 ```
 
 <a id="getting-started-browser-editor"></a>
 
 #### Browser editor
 
-From the repository root, install the editor in the same `.venv`:
+The editor is installed by default (`editor` in `md-doc setup`). Start it from the
+repository root:
 
 ```bash
-uv venv  # skip if .venv already exists
-uv sync --group editor
 uv run --offline --no-sync md-doc-edit --no-browser
 ```
 
 Open http://127.0.0.1:8765/. `--offline --no-sync` launches the installed
-environment without dependency downloads or syncing. If you choose to sync
-again, include `--group editor` to retain the editor. Activation is optional. For activated commands: `source .venv/bin/activate`
+environment without dependency downloads or syncing. If you sync by hand with
+`--no-default-groups`, include `--group editor` to keep the editor. The plug button in
+the header opens the **Plugins** menu: the same list as `md-doc setup`, with **Install** and
+**Remove** buttons (only while the editor listens on `127.0.0.1`; see
+[md-doc plugins](#commands-plugins)). Activation is optional. For activated commands: `source .venv/bin/activate`
 (Linux/macOS), `.\.venv\Scripts\Activate.ps1` (PowerShell), or
 `.venv\Scripts\activate.bat` (Command Prompt), then run
 `md-doc-edit`. See the [editor guide](../md-doc-web-editor/README.md) for details.
+
+The editor is laid out in dockable panels, like VS Code: Files, Editor, Preview, Inspector,
+Problems (workspace lint results) and Output. Drag a panel's tab to dock it beside, below or
+on top of another panel, drag the handles between panels to resize them, and double-click a
+tab to maximise it. The layout is saved per workspace; **Change layout → Reset layout** puts
+everything back. **Move preview to new window** in the preview header opens the preview in its
+own window (for a second monitor) until you close it.
+**Ctrl/⌘+B** toggles the sidebar (outside the text editor, where it stays Bold),
+**Ctrl/⌘+Shift+V** toggles the preview and **F6** moves focus to the next panel. The
+[editor guide](../md-doc-web-editor/README.md#panels) has the details.
+
+The Files panel behaves like VS Code's Explorer. New documents and folders are named in the
+tree itself: a name field appears, **Enter** creates, **Escape** cancels. A new folder is
+empty; right-click it → **Add folder settings** to create its `_meta.yml`. Rename edits the
+name in place with only the part before the extension selected, and asks before you change
+an extension. Folders rename the same way (the whole name is selected); open files in the
+folder follow it, and their history moves with them. Right-click any file or folder for the
+same actions as the toolbar. Dialogs close on **Escape**, **Cancel** or a finished action,
+never on a click outside them, so nothing you typed is lost.
+
+Nothing you delete or discard is lost straight away:
+
+- **Delete** moves a file, or a folder with everything in it, to the editor's trash after a
+  confirmation. The toast's **Undo** puts it back.
+- **Show trash** (right-click any file or folder, or the **Trash** command) lists what you
+  deleted, newest first, for 30 days. **Restore** puts a file or folder back where it was; if
+  something else has taken its name since, move that out of the way first.
+- **Discard** when closing an unsaved tab, and **Use disk version** when a file changed on
+  disk, both offer **Undo** in a toast: it reopens the file with the discarded text as an
+  unsaved change.
+
+A folder that contains links, or that is larger than 128 MiB, cannot go to the trash; delete it
+outside the editor. Save or close the files open in a folder before you rename or delete it.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl/⌘+P | Quick open a file |
+| Ctrl/⌘+K, Ctrl/⌘+Shift+P or F1 | Commands |
+| Ctrl/⌘+S | Save |
+| Ctrl/⌘+N | New document: choose a kind, then name it in the tree (Ctrl/⌘+Alt+N where the browser keeps Ctrl+N) |
+| F2 *(Files tree)* | Rename the focused file or folder in place |
+| Delete *(Files tree)*, ⌘+Backspace on macOS | Move the focused file or folder to the trash; **Undo** in the toast restores it |
+| Enter *(Files tree)* | Open the focused file in the editor |
+| Shift+F10 or the Menu key *(Files tree)* | Context menu for the focused file or folder |
+| ↑ ↓ / ← → *(Files tree)* | Move between rows / collapse and expand a folder |
+| Ctrl/⌘+B | Toggle the sidebar (Bold inside the text editor) |
+| Ctrl/⌘+Shift+V | Toggle the preview |
+| F6 / Shift+F6 | Focus the next / previous panel |
+| Escape | Close a dialog or cancel an inline name |
+
+The *(Files tree)* keys act only while a row in the tree has focus (a click on a file keeps
+focus there), never while you type in the editor. Use ⌘ instead of Ctrl on macOS.
+
+The editor keeps file history, the trash and your layout in a per-user database outside the
+workspace (see [editor-state](#commands-editor-state)); the workspace holds only your documents.
 
 
 ---
@@ -442,7 +530,7 @@ extensions:
 |---------|--------|-------|
 | Tables | pipe tables, `:---`, `:---:`, `---:` alignment | See [Tables](#markdown-tables). |
 | Fenced code | ```` ```lang ```` | Code, inline code and escaped `\$` stay literal; never treated as math. |
-| Footnotes | `text[^1]` and `[^1]: note` | Real footnotes in PDF and Word. |
+| Footnotes | `text[^1]` and `[^1]: note` | Collected at the end of the document; `page_footnotes: true` puts them at the foot of the page in PDF and Word. |
 | Definition lists | `Term` then `: definition` | |
 | Abbreviations | `*[HTML]: Hypertext Markup Language` | |
 | Attribute lists | `{: .class #id }` | Use for CSS hooks in PDF. |
@@ -489,6 +577,12 @@ Use **bold**, *italic*, and `inline code`. Visit the [authoring guide](#authorin
 2. Build the output.
 
 > A quote or callout keeps supporting information separate from the body.
+
+A change of marker type starts a new list: a numbered list straight after a bullet list
+(or the reverse, at the same indentation) is a list of its own, with or without a blank line
+between them. Items of one type stay one list even with blank lines between them (a loose
+list), and `-`, `*` and `+` bullets mix freely. Number items with `1.`, `2.`, …: the
+`1)` form is not a list marker, and a list numbers from 1 whatever its first number.
 
 ### Callout boxes
 
@@ -544,29 +638,64 @@ a picture bullet in Word. Set both from a theme with
 In Word the list becomes a real contents field; Word fills it in when the
 document is opened (accept the "update fields" prompt).
 
-### Requirement callouts (must / should / may)
+### Callouts
 
-For standards and guidance documents, mark a requirement with a fenced block.
-The block is shaded and ruled in red (`must`), orange (`should`) or green
-(`may`), carries a MUST / SHOULD / MAY label, and works in PDF, DOCX and DOTX:
+A fenced `::: callout` block sets a paragraph or list apart in a ruled, tinted
+box. It works in PDF, DOCX and DOTX with no configuration:
 
 ```markdown
-::: must
-Providers must identify and manage risks to participants.
-:::
-
-::: should
-Providers should consider diverse participant needs when planning.
-:::
-
-::: may
-Providers may use additional guidance where appropriate.
+::: callout
+Back up the database before you run the migration.
 :::
 ```
 
-The text and background pairs meet WCAG AA contrast. A theme can restyle the
-boxes through the `.callout`, `.callout-label` and `.callout-must` /
-`.callout-should` / `.callout-may` classes (PDF).
+No other kinds are built in. Declare your own with the `callouts` key (in a
+`_meta.yml` or frontmatter), one entry per kind, each with an optional label
+and colours:
+
+```yaml
+callouts:
+  warning: {label: WARNING, color: "#c0392b"}
+  tip:     {label: Tip, color: "#2e9e5b", background: "#e7f4ec"}
+  aside:   {color: "#6b7280"}          # no label
+```
+
+```markdown
+::: warning
+Do not restart the service during business hours.
+:::
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `label` | none | Text shown in bold above the body (`box` style only). |
+| `color` | `#2563eb` | Left rule colour (`#rgb` or `#rrggbb`). |
+| `background` | a light tint of `color` | Box fill. |
+| `label_color` | `color`, darkened to meet WCAG AA on the fill | Label text colour. |
+
+Names are letters, digits, `-` and `_`, starting with a letter; they cannot reuse
+a figure name (`rings`, `flow`, …) or `list-of`. Redeclare `callout` to recolour
+the neutral box. Like every config key, `callouts` is merged shallowly: a deeper
+`_meta.yml` that sets `callouts` replaces the parent's list, so repeat any kinds
+you still need. A theme can restyle the boxes through the `.callout`,
+`.callout-label` and `.callout-<kind>` classes (PDF).
+
+Callout text is set upright in the body text colour in every format; ordinary `>` quotes
+keep the theme's quote style. A `>` quote written straight after a callout stays a separate
+quote.
+
+`callout_style` (config) chooses how every callout looks, in PDF, DOCX and DOTX;
+the Markdown stays the same:
+
+| `callout_style` | Look |
+|---|---|
+| `box` (default) | tinted box, coloured left rule and the kind's label, if it has one |
+| `rule` | coloured left rule only: no fill, no label, body text colour |
+| `plain` | ordinary body text, no box (the block keeps its `callout` / `callout-plain` classes) |
+
+```yaml
+callout_style: plain   # _meta.yml or frontmatter
+```
 
 ### Concentric rings figure
 
@@ -576,7 +705,7 @@ crisp SVG in PDF and an embedded image in Word. Describe it in YAML:
 ```markdown
 ::: rings
 title: The framework
-caption: Figure 1 Components of the framework
+caption: "Figure 1: Components of the framework"
 rings:
   - {label: Context, fill: "#e5e7eb", text: "#1f2937"}
   - {label: Management, fill: "#1f4e79", text: "#ffffff"}
@@ -612,6 +741,21 @@ tiers:
 ```
 
 Each tier takes `title`, `subtitle`, `description`, and optional `fill`, `badge` and `accent` colours.
+Text never shrinks below a readable minimum however many tiers there are: a tier grows taller to
+fit a long subtitle or description, the indent narrows as tiers are added, and a tier without a
+`subtitle` has its title centred. Six tiers:
+
+**Rendered example:**
+
+::: tiers
+tiers:
+  - {title: Standard, subtitle: The common foundation, description: Overarching requirements that apply to everyone.}
+  - {title: Core guide, subtitle: Practice for every activity, description: Practical guidance for daily work.}
+  - {title: Topic guides, subtitle: Specific activities, description: Detail for particular tasks and risks.}
+  - {title: Procedures, subtitle: Step by step, description: How each task is done locally.}
+  - {title: Templates, description: Forms and checklists ready to use.}
+  - {title: Records, subtitle: Evidence, description: What is kept to show the work was done.}
+:::
 
 **`::: cards`** — up to four cards in a row, with arrows down to a banner:
 
@@ -624,6 +768,32 @@ cards:
 banner: {title: Profile required, subtitle: Verified by the provider}
 :::
 ```
+
+A card title too long for one line wraps, pushes its subtitle and items down, and every card in
+the row grows to the tallest. Quote any value with a comma in it, as the banner subtitle below
+does (see [Component options](#markdown-component-options)):
+
+```markdown
+::: cards
+title: Why it matters
+cards:
+  - {title: Untraceable knowledge, subtitle: Decisions live in inboxes, items: [Lost context, Repeat work]}
+  - {title: Disconnected systems, subtitle: Each team keeps its own records, items: [Re-keying]}
+  - {title: Handling a complaint, subtitle: Takes weeks and many hand-offs, items: [Delays]}
+banner: {title: One shared record, subtitle: "Context, sources and guardrails"}
+:::
+```
+
+**Rendered example:**
+
+::: cards
+title: Why it matters
+cards:
+  - {title: Untraceable knowledge, subtitle: Decisions live in inboxes, items: [Lost context, Repeat work]}
+  - {title: Disconnected systems, subtitle: Each team keeps its own records, items: [Re-keying]}
+  - {title: Handling a complaint, subtitle: Takes weeks and many hand-offs, items: [Delays]}
+banner: {title: One shared record, subtitle: "Context, sources and guardrails"}
+:::
 
 **`::: matrix`** — a heat-map grid (for example a risk matrix). With no options it draws a 5 by 5 likelihood and consequence matrix. Otherwise give `columns`, `rows`, a `grid` of rating names, `levels` (rating to `fill` and `text`), and optionally `x_label`, `y_label` and `legend: false`.
 
@@ -648,9 +818,83 @@ edges:
 
 Nodes take `id`, `label`, `at: [column, row]` (fractions are allowed), and optionally `shape` (`box`, `pill` or `diamond`), `span` (columns wide), `fill` and `text`. An edge is `[from, to, label]` or a mapping with `exit` and `enter` sides (`top`, `bottom`, `left`, `right`) and `via: left | right` to route round the outside.
 
+`groups` draws a tinted, rounded frame with a label behind a set of nodes, sized to their
+bounding box plus padding. Each group takes `label`, `nodes` (a list of node ids) and optional
+`fill`, `stroke` and `text` (label colour). Frames sit underneath the arrows, so no edge is
+hidden, and they work the same in PDF, Word and PowerPoint:
+
+```markdown
+::: flow
+col_width: 230
+nodes:
+  - {id: g1, label: Policy, at: [0, 0]}
+  - {id: g2, label: Regulation, at: [0, 1]}
+  - {id: g3, label: Enforcement, at: [0, 2]}
+  - {id: i1, label: Standards, at: [1, 0]}
+  - {id: i2, label: Compliance, at: [1, 1]}
+  - {id: i3, label: Reporting, at: [1, 2]}
+edges:
+  - [g1, g2]
+  - [g2, g3]
+  - [i1, i2]
+  - [i2, i3]
+  - [g2, i2, regulates]
+  - {from: i3, to: i1, via: right}
+groups:
+  - {label: Government, nodes: [g1, g2, g3], fill: "#dbeafe", stroke: "#1d4ed8", text: "#1e3a8a"}
+  - {label: Industry, nodes: [i1, i2, i3], fill: "#ccfbf1", stroke: "#0f766e", text: "#134e4a"}
+:::
+```
+
+**Rendered example:**
+
+::: flow
+col_width: 230
+nodes:
+  - {id: g1, label: Policy, at: [0, 0]}
+  - {id: g2, label: Regulation, at: [0, 1]}
+  - {id: g3, label: Enforcement, at: [0, 2]}
+  - {id: i1, label: Standards, at: [1, 0]}
+  - {id: i2, label: Compliance, at: [1, 1]}
+  - {id: i3, label: Reporting, at: [1, 2]}
+edges:
+  - [g1, g2]
+  - [g2, g3]
+  - [i1, i2]
+  - [i2, i3]
+  - [g2, i2, regulates]
+  - {from: i3, to: i1, via: right}
+groups:
+  - {label: Government, nodes: [g1, g2, g3], fill: "#dbeafe", stroke: "#1d4ed8", text: "#1e3a8a"}
+  - {label: Industry, nodes: [i1, i2, i3], fill: "#ccfbf1", stroke: "#0f766e", text: "#134e4a"}
+:::
+
+<a id="markdown-component-options"></a>
+
+**Text alternative.** Every figure component takes `alt:` (its text for screen readers and the
+Word/PowerPoint alt text); without it the diagram's own title or kind is used, and `alt: ""`
+marks it decorative. See [Accessibility](#accessibility-text-alternatives).
+
+**Component options.** The options are YAML, so in a `{...}` mapping an unquoted comma starts a
+new key: `banner: {title: X, subtitle: Context, sources and guardrails}` silently drops "sources
+and guardrails" from the subtitle and adds it as a key of its own. Quote such values
+(`subtitle: "Context, sources and guardrails"`). `md-doc lint` warns about any key a component
+does not know, which catches this slip as well as typos:
+
+```
+warn   proposal.md: line 14: '::: cards': unknown option 'sources and guardrails' in cards.banner
+       (a comma inside an unquoted value in {...} starts a new key; quote the value, ...)
+warn   proposal.md: line 31: '::: flow': unknown option 'colour' in flow.nodes[2]
+```
+
 ### Captions and lists
 
-A diagram's `caption:` and any line written as `Table 8.1: Support levels` on its own are captions. They are numbered by you, linked, and styled as captions. Two blocks list them:
+A diagram's `caption:` and any line written as `Table 8.1: Support levels` on its own are captions. They are numbered by you, linked, and styled as captions. Two blocks list them below.
+
+A caption is `Figure` or `Table`, a number, then `:` or `.` and a space, then the title:
+`Figure 1.1: Title`, `Figure 1.1. Title`, `Figure 3: Title`, `Table 5.1. Title`,
+`Table Q.1: Title`. The separator is required, so body text that starts with a reference,
+such as "Table 5.1 shows the ratios." or "Figure 1.1 in the guide …", stays ordinary text.
 
 ```markdown
 ::: list-of
@@ -679,6 +923,10 @@ A statement with a supporting note.[^core-example]
 
 [^core-example]: This is the example footnote.
 ```
+
+Footnotes are collected at the end of the document. With `page_footnotes: true` each one is
+printed at the foot of the page that cites it, in PDF and as real Word footnotes (see
+[Page-bottom footnotes](#pdf-features-footnotes)).
 
 **Rendered example:**
 
@@ -711,7 +959,26 @@ A statement with a supporting note.[^core-example]
 **Column widths.** Put `<!-- col-widths: 30, 70 -->` on the line before a table, or set
 `table_col_widths: [30, 70]` for every table. The counts must match the column count or the
 widths are ignored. PDF, DOCX and DOTX all honour them; without them columns are sized to
-their content, as in PDF.
+their content, as in PDF. A column is never made narrower than its longest word (plus cell
+padding), so no word is broken in the middle: a column that needs more room takes it from the
+others, which keep the proportions you gave. Very long tokens such as URLs may still wrap
+anywhere.
+
+```markdown
+<!-- col-widths: 10, 60, 30 -->
+| Responsibility | Description | Owner |
+|----------------|-------------|-------|
+| Interdepartmental | Coordination of the programme across agencies | Commissioner |
+| Implementation | Delivery and reporting against the plan | Superintendent |
+```
+
+**Rendered example** (the first column widens to fit "Interdepartmental"):
+
+<!-- col-widths: 10, 60, 30 -->
+| Responsibility | Description | Owner |
+|----------------|-------------|-------|
+| Interdepartmental | Coordination of the programme across agencies | Commissioner |
+| Implementation | Delivery and reporting against the plan | Superintendent |
 
 **Grouped striping.** Put `<!-- table-striping: group -->` on the line before a table to
 alternate the row background by group. Each nonblank first cell starts a new group, even
@@ -1059,7 +1326,11 @@ encoding:
   the same way. A chart that matches none of the wizard's types is left for you to edit by hand, and the
   wizard says so. In the deck studio you can also right-click a chart on the slide.
 - **Data.** Inline with `data: {values: [...]}`, or `data: {url: file.csv}` (`.csv`, `.tsv` or `.json`)
-  read relative to the document. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
+  read relative to the document. The file must be inside the project: the path is resolved (symlinks
+  followed) and refused if it ends up outside the project root (the folder with `.git` or
+  `pyproject.toml`, else the topmost `_meta.yml`), so `../` cannot climb out and an absolute path is
+  accepted only when it points inside the project. A refused file fails that chart like any unreadable
+  data file, and `md-doc lint` reports it as an error. Full Vega's named datasets (`data: [{name: table, url: file.csv}]`)
   use the same resolution, including built-in maps. Local JSON keeps `format` settings such as
   `property` and TopoJSON `feature`. Remote URLs are not fetched at build time.
 - **Built-in maps.** `data: {url: "vega-datasets:world-110m"}` (countries; ISO 3166-1 numeric ids) and
@@ -1067,10 +1338,16 @@ encoding:
   The map charts below match your data to them by name, ISO code or FIPS code.
 - **Theme.** The spec holds data and encodings only. Colours, fonts, gridlines and the series palette
   come from the same theme as Mermaid diagrams (`--mddoc-diagram-*` properties and the brand colours;
-  the series lead with the brand primary), and anything under the spec's own `config` wins.
+  the series lead with the brand primary), and anything under the spec's own `config` wins. Fonts
+  added with the [`fonts`](#pdf-features-fonts) key are used to measure and draw chart text.
 - **Size.** `width` and `height` size the whole chart including axes and legend. The default width is
   the text column (at most 720px) and the default height 320px; `width: container` means the default.
   Charts that carry their own layout (the full-Vega ones, repeats and facets) keep their own size.
+- **Axes end on a label.** A Vega-Lite quantitative axis is rounded to the ticks the axis actually draws,
+  so values up to 55 give a 0–60 axis labelled every 10 rather than an unlabelled 0–55 axis with the
+  tallest bar touching the top edge. A `scale: {nice: …}` or `domain` you set yourself is kept, and
+  full Vega specs are drawn as written. (Vega-Lite in the browser rounds for ten ticks, so a short
+  browser chart can still end between ticks.)
 - **Same chart every time.** A build never uses random numbers, so a chart is identical on every build
   and between a document and a slide. Where Vega-Lite would bootstrap a confidence interval from random
   resamples, the wizard uses mean ± 1.96 standard errors (or standard error, standard deviation, or
@@ -1078,7 +1355,7 @@ encoding:
 - **Formats.** PDF gets vector SVG; Word and PowerPoint get a 2x PNG. Interactive features (tooltips,
   selections, bound controls) show only in the presentation framework, which runs the same spec in the
   browser.
-- **Install.** Needs the optional `charts` extra: `uv sync --extra charts`. Without it, or when a spec is
+- **Install.** Needs the optional `charts` extra: `md-doc plugins install charts` (or `md-doc setup`). Without it, or when a spec is
   invalid (including malformed or unreadable data files), the build warns and leaves the block as a code block.
 
 Use Mermaid for flowcharts, sequences and the other diagrams below, and `chart` for data.
@@ -1301,6 +1578,16 @@ Fenced `mermaid` blocks render to inline SVG in PDF with no external service, co
 theme. In Word and PowerPoint they are embedded as images (this needs the `[mermaid]` extra,
 which installs `cairosvg`; without it the code block stays as text).
 
+Each diagram gets a text alternative for screen readers and Word/PowerPoint alt text: write
+Mermaid's `accTitle:` / `accDescr:`, or an `<!-- alt: … -->` comment before the fence; without
+either a description is generated ("Pie chart: Sales by region, 4 slices"). See
+[Accessibility](#accessibility-text-alternatives).
+
+Diagrams are drawn by the `mermaid` [plugin](#plugins) (`plugins/mermaid`), which a plain
+`uv sync` installs. In an install without it (`uv sync --no-default-groups`, or the released
+core wheel) a `mermaid` block stays a code block and `md-doc lint` names the plugin to install
+(`uv sync --group mermaid`).
+
 | Diagram | Keyword |
 |---------|---------|
 | Flowchart (13 node shapes, 4 edge styles, labels, classes, subgraphs) | `flowchart` / `graph` |
@@ -1330,6 +1617,7 @@ which installs `cairosvg`; without it the code block stays as text).
 | Use case (UML) | `usecase-beta` |
 | Swimlanes | `swimlane-beta` |
 | Agent flow | `agentflow-beta` |
+| BPMN 2.0 (ISO/IEC 19510) | `bpmn` |
 | Tree view | `treeView-beta` |
 | Ishikawa (fishbone) | `ishikawa-beta` |
 | Venn | `venn-beta` |
@@ -1368,25 +1656,64 @@ drawing is supported:
 | `A -- text --> B`, `A -->\|text\| B`, `A -. text .-> B`, `A == text ==> B` | labelled edges, quoted or not |
 | `A --o B`, `A --x B`, `A <--> B`, `A o--o B` | circle and cross ends, two-way arrows |
 | `A --> B & C`, `B & C --> D` | fan out and in |
+| `A ~~~ B` | invisible link: places `B` after `A` in the layout without drawing a line |
 | `A([x])`, `A((x))`, `A[(x)]`, `A{{x}}`, `A[[x]]`, `A>x]`, `A[/x/]`, `A[\x\]`, `A[/x\]`, `A[\x/]` | stadium, circle, cylinder, hexagon, subroutine, flag, parallelograms, trapezoids |
 | `classDef name fill:#d4edda,stroke:#28a745,color:#14532d`, `A:::name`, `class A,B name`, `style A fill:#fff` | per-node overrides (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `color`) |
 | `linkStyle 0,2 stroke:#dc3545,stroke-width:2px`, `linkStyle default ...` | per-edge overrides, numbered in the order edges appear |
 | `subgraph id [Title]`, `subgraph "Title"`, nested `subgraph` | framed groups |
+| a node listed inside a `subgraph` block (alone or in an edge such as `A --> B`) | joins that group, even if it appeared earlier in the diagram; a node already in a group that closed first (an inner group, or an earlier one listing it too) stays there, as in Mermaid. A group with no nodes is still drawn as an empty frame |
+| `direction TB` (or `LR`, `RL`, `BT`) inside a `subgraph` | that group flows its own way, whatever the parent's direction |
+| `style GroupId fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a`, `class GroupId name` | colour a group's frame (`fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `fill-opacity`; `color` sets the title, which otherwise picks dark or white to read on the fill) |
 | `A@{ shape: doc, label: "Spec" }` | Mermaid 11 shape names and aliases (`rect`, `rounded`, `stadium`, `diam`, `hex`, `cyl`, `doc`, `circle`, `lean-r`, `subproc`, ...) |
-| `A --> Group`, `Group --> B` | edges to and from a subgraph attach to its first or last member |
+| `A --> Group`, `Group --> B`, `GroupA --> GroupB` | edges to and from a subgraph meet its frame, not a node inside it |
 
 Nodes are laid out in ranks with crossings minimised, long and looping edges run in their own
 lanes, and edges leaving one node fan out instead of sharing a line. Override individual nodes
 with `classDef` or `style`.
 
+When a group sets its own `direction`, or an edge starts or ends on a group, every group is laid
+out as one block: its contents are arranged in the group's direction and the block takes its
+place in the parent's flow, so frames never overlap. An edge that leaves its group is routed at
+right angles around any frame in its way (and off other lines and frame titles), and edge labels
+move apart rather than overprint each other. See the
+[coloured groups example](#markdown-gallery-coloured-groups).
+
 **How diagrams look.** Every diagram type shares one design system, so a document's diagrams
 read as a set:
 
 - *Size.* A diagram renders at its natural size, with 12px labels that sit beside body text.
-  When a flowchart, state, ER or class diagram would be wider than the text column, long node
-  labels wrap, and if it is still too wide it is laid out in the other direction (left-to-right
-  becomes top-down) instead of shrinking its text. Turn that off for one diagram with
+  When a flowchart, state, ER or class diagram would be wider than the text column, it is fitted
+  without shrinking its text:
+  - a single left-to-right chain (`A --> B --> C ...`), or nodes with no links at all, wraps into
+    rows that still read left to right, like a line of text
+    ([example](#markdown-gallery-wrapped-rows));
+  - otherwise long node labels wrap, and if it is still too wide it is laid out in the other
+    direction (left-to-right becomes top-down).
+
+  Keep the declared direction for one diagram with
+  `%%{init: {"flowchart": {"keepDirection": true}}}%%`, or the equivalent
+  `%%{ mddoc: { keep_direction: true } }%%`; the diagram then stays as written and shrinks to
+  the column instead. Turn fitting off altogether with
   `%%{init: {"flowchart": {"autoFit": false}}}%%`. Word and PowerPoint use the same sizes.
+- *Bundled fans.* When three or more lines leave (or arrive at) one side of a node along a
+  channel, they travel together as one trunk (drawn like any other line) on the node's centre
+  line and split later. A trunk never runs along another edge's line, and unrelated lines that
+  share a channel are kept at least 14px apart so two never read as one. Switch bundling off with
+  `%%{ mddoc: { bundle_edges: false } }%%`.
+- *Tall diagrams.* A flowchart, state, use case or agent flow diagram taller than the page's
+  text area is split across pages, in PDF and in Word: it is cut between ranks (or between
+  wrapped rows), never through a node, with extra space opened at each cut. Every line that
+  crosses a cut ends in a small lettered circle (an off-page connector) at the bottom of one part
+  and starts again from the same letter at the top of the next, so you can follow it over the
+  page. A group frame that spans a cut continues in the next part. Each part is a figure of its
+  own, so a part that does not fit below the text above it starts on the next page.
+  PowerPoint slides are never split (a slide shrinks the diagram to fit). See the
+  [example](#markdown-gallery-spans-pages).
+- *Checks.* A line md-doc cannot read in a flowchart, sequence, Gantt or pie diagram is left out
+  with a warning that quotes it, and a diagram that would draw nothing warns instead of leaving a
+  blank space. A diagram still taller than a page, because it cannot be cut (another diagram
+  type, a single huge node, or left-to-right columns with no clear gap between rows), warns that
+  the PDF and Word output will cut it off; split it into smaller diagrams.
 - *Fonts.* Diagrams use the theme's `body` font. Boxes are sized by measuring text with the font
   file that will actually draw it, so wide faces such as DejaVu Sans never overflow. Fonts added
   with the [`fonts`](#configuration) key are used in diagrams too, including the images embedded
@@ -1409,14 +1736,14 @@ read as a set:
 
 | Diagram | Supported beyond the basics |
 |---------|------------------------------|
-| Sequence | `participant A as Alice`, `actor`, `autonumber`, `Note left of / right of / over A,B`, `loop` / `alt` / `else` / `opt` / `par` / `and` / `critical` / `break` / `rect` blocks, `activate` / `deactivate` and `->>+` / `-->>-`, arrows `->>` `-->>` `->` `-->` `-x` `--x` `-)` `--)` `<<->>` |
+| Sequence | `participant A as Alice`, `actor`, `autonumber`, `Note left of / right of / over A,B`, `loop` / `alt` / `else` / `opt` / `par` / `and` / `critical` / `break` blocks, `rect rgb(...) ... end` highlight regions in that colour, `box <colour> <Label> ... end` around participant declarations (a tinted band behind their lifelines; `box Label` alone is outlined), `activate` / `deactivate` and `->>+` / `-->>-`, arrows `->>` `-->>` `->` `-->` `-x` `--x` `-)` `--)` `<<->>` |
 | Pie / donut | `pie showData title …` on the first line; legend with percentages (and values with `showData`) |
 | Bar | `xychart-beta`, `title`, `x-axis "Title" [..]`, `y-axis "Title" 0 --> 200`, several `bar [..]` and `line [..]` series, `horizontal` |
 | Gauge | `title`, `value`, `min`, `max`, `label`, written as `value 72` or `value: 72` |
-| Gantt | `done`, `active`, `crit` and `milestone` tags, `after id`, durations or end dates; bars coloured by section on a calendar-aligned axis |
+| Gantt | `done`, `active`, `crit` and `milestone` tags, `after id`, durations or end dates; bars coloured by section on a calendar-aligned axis; `classDef name fill:#hex,stroke:#hex,color:#hex` with `section Name:::name`, `Task:::name : ...` or `class taskId,Section name` to set the colours (a task's class beats `crit`, which beats its section's) |
 | ER | attribute keys (`int id PK`, `string ref FK`, `PK,FK`), identifying `--` and non-identifying `..` links, crow's-foot ends for every cardinality |
 | Timeline | `title`, `section`, several events per period (`2022 : A : B`, or a line starting with `:`) |
-| Mind map | node shapes `((x))`, `(x)`, `[x]`, `{{x}}`, `))x((`; branches balanced either side of the root, one colour per branch |
+| Mind map | node shapes `((x))`, `(x)`, `[x]`, `{{x}}`, `))x((`; branches balanced either side of the root, one colour per branch; `classDef name fill:...,stroke:...,color:...` with `id[Label]:::name`, a `:::name` line under a node, `class id name` or `style id fill:...` (by id or label); a styled node's colour carries on to its branch's links and child borders |
 | Class | `class X { ... }` bodies or `X : +member`, visibility `+ - # ~`, static `$` (underlined), abstract `*` (italic), generics `List~int~`, `<<interface>>` and other stereotypes, `direction`, `namespace`, `note for X "..."`, relationships `<\|--` `*--` `o--` `-->` `--` `..>` `..\|>` `..` (either way round) with cardinalities `"1" --> "*"` and `: labels` |
 | User journey | `title`, `section`, `Task: score: Actor, Actor` (score 1-5 drawn as a satisfaction curve in good-to-bad status colours, actors as dots with a legend) |
 | Git graph | `commit` (`id`, `tag`, `type: HIGHLIGHT \| REVERSE`, `msg`), `branch` (`order`), `checkout` / `switch`, `merge` (`id`, `tag`), `cherry-pick id: "..."`, `gitGraph TB:` for a vertical graph |
@@ -1433,9 +1760,10 @@ read as a set:
 | Use case | `actor Name`, `Id("Use case")` ellipses, `Id[Label]` boxes, `systemBoundary Name ... end`, `A --> B`, `A ..> : include B` / `: extend B` (drawn as «include» / «extend»), `A --\|> B` generalisation, `direction LR \| TB` |
 | Swimlanes | `swimlane-beta LR \| TB`; each top-level `subgraph` is a lane, steps sit in their lane in flow order; full flowchart node and edge syntax |
 | Agent flow | `agentflow-beta TB \| LR`, `flow id["Agent"] ... end` groups, `global ... end`, typed shapes `@{ shape: task \| tool \| input \| decision \| refdoc \| action }`, `id@{ view: collapsed }` folds a flow into one node, `--x` failure edges in red |
+| BPMN | `bpmn LR \| TB`; elements `id@{ shape: start-event \| intermediate-event \| end-event \| task \| user-task \| service-task \| script-task \| manual-task \| send-task \| receive-task \| business-rule-task \| subprocess \| xor-gateway \| and-gateway \| or-gateway \| event-gateway \| data-object \| data-store, label: "Text", trigger: message \| timer \| error \| signal \| escalation \| terminate }`; `pool Name ... end` and `lane Name ... end`; `-->` sequence flow, `-.->` message flow, `-.-` association |
 | Tree view | indented lines or pasted `tree` output (`├──`, `└──`); names ending `/` are folders, `## note` adds a description, `:::highlight` marks a row, `icon(...)`; config `treeView.showIcons` |
 | Ishikawa | first line is the effect; indented categories alternate above and below the spine, with causes and sub-causes nested under them |
-| Venn | `title`, `set Id["Label"]:size`, `union A,B["Label"]:size` (two or more sets), indented `text Id["Label"]` items, `style Id fill:...,color:...,stroke:...,fill-opacity:...` |
+| Venn | `title`, `set Id["Label"]:size`, `union A,B["Label"]:size` (two or more sets), indented `text Id["Label"]` items, `style Id fill:...,color:...,stroke:...,fill-opacity:...`, `classDef name ...` with `set Id:::name`, `union A,B:::name` or `class A,B name` (a `style` on the same set still wins) |
 | Cynefin | `title`, `complex` / `complicated` / `clear` / `chaotic` / `confusion` blocks of quoted items, transitions `complex --> complicated : "Label"`; config `cynefin.showDomainDescriptions`, `cynefin.boundaryAmplitude` |
 | Wardley map | `title`, `size [w, h]`, `evolution A -> B -> C` (with `@0.3` widths and `Label / Sub` pairs), `anchor` and `component Name [visibility, evolution]` with `label [dx, dy]` and `(inertia)`, `(build)`, `(buy)`, `(outsource)`, `(market)`; links `->`, `-.->`, `+>`, `+<`, `+<>`, `+'label'>`, `A -> B; label`; `evolve`, `pipeline X { ... }`, `note`, `annotations` / `annotation N,[v, e] "text"`, `accelerator`, `deaccelerator` |
 | Railroad | EBNF (`=` or `::=`, `\|`, `,`, `[ ]`, `{ }`, `?`, `*`, `+`, `A - B`, `? special ?`, comments), ABNF (`/`, `*A`, `1*A`, `2*4A`, `%x41-5A`, `;` comments), PEG (`<-`, `/`, `&A`, `!A`, `.`, `#` comments) and IR constructors (`sequence`, `choice`, `optional`, `zeroOrMore`, `oneOrMore`, `terminal`, `nonterminal`, `special`); long rules wrap onto several rows |
@@ -1541,6 +1869,138 @@ flowchart TD
     D --> E([Done])
 ```
 
+<a id="markdown-gallery-coloured-groups"></a>
+
+##### Flowchart with coloured groups
+
+`flowchart` with `subgraph`, `direction` and `style`. Each group is a coloured column that runs
+top to bottom inside a left-to-right flow. `GOV --> REG` joins the frames themselves, and the
+dotted `consults` link from one group to another goes round the frame between them.
+
+````markdown
+```mermaid
+flowchart LR
+    subgraph GOV["Government"]
+        direction TB
+        G1[Minister] --> G2[Department] --> G3[Agency]
+    end
+    subgraph REG["Regulator"]
+        direction TB
+        R1[Board] --> R2[Inspectors]
+    end
+    subgraph IND["Industry"]
+        direction TB
+        I1[Operators] --> I2[Suppliers] --> I3[Customers]
+    end
+    GOV -->|funds| REG
+    REG -->|licenses| IND
+    G2 -.->|consults| I2
+    style GOV fill:#dbeafe,stroke:#1d4ed8
+    style REG fill:#fef3c7,stroke:#b45309
+    style IND fill:#ccfbf1,stroke:#0f766e
+```
+````
+
+```mermaid
+flowchart LR
+    subgraph GOV["Government"]
+        direction TB
+        G1[Minister] --> G2[Department] --> G3[Agency]
+    end
+    subgraph REG["Regulator"]
+        direction TB
+        R1[Board] --> R2[Inspectors]
+    end
+    subgraph IND["Industry"]
+        direction TB
+        I1[Operators] --> I2[Suppliers] --> I3[Customers]
+    end
+    GOV -->|funds| REG
+    REG -->|licenses| IND
+    G2 -.->|consults| I2
+    style GOV fill:#dbeafe,stroke:#1d4ed8
+    style REG fill:#fef3c7,stroke:#b45309
+    style IND fill:#ccfbf1,stroke:#0f766e
+```
+
+<a id="markdown-gallery-wrapped-rows"></a>
+
+##### Flowchart that wraps into rows
+
+`flowchart LR` with a chain too long for one line. It wraps into rows that still read left to right, instead of turning top-down.
+
+````markdown
+```mermaid
+flowchart LR
+    A[Receive the complaint] --> B[Log it in the register] --> C[Assign an investigator]
+    C --> D[Investigate the issue] --> E[Agree on the remedy] --> F[Close and report back]
+```
+````
+
+```mermaid
+flowchart LR
+    A[Receive the complaint] --> B[Log it in the register] --> C[Assign an investigator]
+    C --> D[Investigate the issue] --> E[Agree on the remedy] --> F[Close and report back]
+```
+
+<a id="markdown-gallery-invisible-links"></a>
+
+##### Flowchart with invisible links
+
+`A ~~~ B` orders nodes without drawing a line, here to set out three themes in a row before the one link that matters.
+
+````markdown
+```mermaid
+flowchart LR
+    P[Policy] ~~~ Q[Process] ~~~ R[People]
+    R --> S[Outcomes]
+```
+````
+
+```mermaid
+flowchart LR
+    P[Policy] ~~~ Q[Process] ~~~ R[People]
+    R --> S[Outcomes]
+```
+
+<a id="markdown-gallery-spans-pages"></a>
+
+##### Flowchart that spans pages
+
+`flowchart TD` too tall for one page. It is cut between ranks and each line over the cut
+continues from a lettered connector at the top of the next part (the cut may fall on a new
+page here, depending on what precedes it).
+
+````markdown
+```mermaid
+flowchart TD
+    S([Complaint received]) --> A1[Acknowledge within 2 days]
+    A1 --> A2[Log in the register] --> A3[Assess severity]
+    A3 --> A4[Assign an investigator] --> A5[Gather records]
+    A5 --> A6[Interview the people involved] --> A7[Draft findings]
+    A7 --> D{Findings agreed?}
+    D -->|no| A6
+    D -->|yes| A8[Agree the remedy] --> A9[Write to the complainant]
+    A9 --> A10[Apply the remedy] --> A11[Check it worked]
+    A11 --> A12[Record lessons learned] --> A13[Report to the board]
+    A13 --> E([Closed])
+```
+````
+
+```mermaid
+flowchart TD
+    S([Complaint received]) --> A1[Acknowledge within 2 days]
+    A1 --> A2[Log in the register] --> A3[Assess severity]
+    A3 --> A4[Assign an investigator] --> A5[Gather records]
+    A5 --> A6[Interview the people involved] --> A7[Draft findings]
+    A7 --> D{Findings agreed?}
+    D -->|no| A6
+    D -->|yes| A8[Agree the remedy] --> A9[Write to the complainant]
+    A9 --> A10[Apply the remedy] --> A11[Check it worked]
+    A11 --> A12[Record lessons learned] --> A13[Report to the board]
+    A13 --> E([Closed])
+```
+
 ##### Sequence
 
 `sequenceDiagram`. Participants, messages, notes and `alt` / `loop` blocks.
@@ -1587,6 +2047,50 @@ sequenceDiagram
     end
     Note over W,P: All calls are idempotent
     W-->>-C: Order confirmed
+```
+
+<a id="markdown-gallery-sequence-boxes"></a>
+
+##### Sequence with boxes and highlights
+
+`box <colour> <Label> ... end` groups participants on a tinted band; `rect <colour> ... end` highlights a run of messages.
+
+````markdown
+```mermaid
+sequenceDiagram
+    box rgb(219, 234, 254) Government
+        participant M as Minister
+        participant D as Department
+    end
+    box rgb(204, 251, 241) Industry
+        participant O as Operator
+    end
+    participant P as Public
+    M->>D: Set policy
+    rect rgb(254, 243, 199)
+        D->>O: Issue licence
+        O-->>D: Report
+    end
+    O->>P: Provide service
+```
+````
+
+```mermaid
+sequenceDiagram
+    box rgb(219, 234, 254) Government
+        participant M as Minister
+        participant D as Department
+    end
+    box rgb(204, 251, 241) Industry
+        participant O as Operator
+    end
+    participant P as Public
+    M->>D: Set policy
+    rect rgb(254, 243, 199)
+        D->>O: Issue licence
+        O-->>D: Report
+    end
+    O->>P: Provide service
 ```
 
 ##### State
@@ -1697,6 +2201,42 @@ mindmap
       Training
 ```
 
+<a id="markdown-gallery-mindmap-colours"></a>
+
+##### Mind map with a colour key
+
+`classDef` and `:::name` give branches a shared colour key; each class colours its node and the links and borders of its branch.
+
+````markdown
+```mermaid
+mindmap
+  root((Regulation))
+    gov[Government]:::gov
+      Policy
+      Funding
+    ind[Industry]:::ind
+      Operators
+      Suppliers
+    Public
+  classDef gov fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+  classDef ind fill:#ccfbf1,stroke:#0f766e,color:#134e4a
+```
+````
+
+```mermaid
+mindmap
+  root((Regulation))
+    gov[Government]:::gov
+      Policy
+      Funding
+    ind[Industry]:::ind
+      Operators
+      Suppliers
+    Public
+  classDef gov fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
+  classDef ind fill:#ccfbf1,stroke:#0f766e,color:#134e4a
+```
+
 ##### Timeline
 
 `timeline`. Periods with one or more events.
@@ -1755,6 +2295,44 @@ gantt
     Backend    :b1, 2026-01-26, 30d
     Frontend   :crit, 2026-02-09, 25d
     Launch     :milestone, 2026-03-10, 0d
+```
+
+<a id="markdown-gallery-gantt-colours"></a>
+
+##### Gantt with a colour key
+
+`classDef` with `section Name:::name` colours a whole section; `Task:::name` colours one task.
+
+````markdown
+```mermaid
+gantt
+    dateFormat YYYY-MM-DD
+    classDef gov fill:#1d4ed8
+    classDef ind fill:#0f766e
+    classDef risk fill:#b45309,stroke:#78350f
+    section Government:::gov
+    Draft policy    :p1, 2026-01-05, 20d
+    Consult         :p2, after p1, 15d
+    section Industry:::ind
+    Prepare systems :i1, 2026-01-20, 25d
+    Pilot:::risk    :i2, after i1, 10d
+    Go live         :milestone, i3, after i2, 0d
+```
+````
+
+```mermaid
+gantt
+    dateFormat YYYY-MM-DD
+    classDef gov fill:#1d4ed8
+    classDef ind fill:#0f766e
+    classDef risk fill:#b45309,stroke:#78350f
+    section Government:::gov
+    Draft policy    :p1, 2026-01-05, 20d
+    Consult         :p2, after p1, 15d
+    section Industry:::ind
+    Prepare systems :i1, 2026-01-20, 25d
+    Pilot:::risk    :i2, after i1, 10d
+    Go live         :milestone, i3, after i2, 0d
 ```
 
 ##### Pie
@@ -2599,6 +3177,76 @@ agentflow-beta TB
   ok --x|no| draft
 ```
 
+##### BPMN
+
+`bpmn`. Business processes drawn with the BPMN 2.0 symbols of ISO/IEC 19510: events (a thin
+ring starts, a double ring is intermediate, a thick ring ends), tasks (rounded boxes with a
+type marker), gateways (diamonds marked X, +, O or a pentagon), data objects and stores, pools
+and lanes. A `-->` line is a sequence flow, `-.->` a message flow (open circle at the sender,
+open arrowhead), `-.-` an association.
+
+Every element is typed with `@{ shape: ... }`; `trigger:` adds an event symbol (message,
+timer, error, signal, escalation, terminate). `pool` and `lane` open a frame that `end`
+closes, nested like flowchart groups.
+
+The renderer also checks the diagram against the standard and logs a warning for each
+departure: no start or end event; a start event with an incoming flow or an end event with an
+outgoing one; an element with no incoming or outgoing flow; a gateway that neither splits nor
+joins; an exclusive or inclusive split with an unlabelled outgoing flow; a sequence flow that
+crosses pools or a message flow inside one pool; a data element used in a sequence flow.
+
+````markdown
+```mermaid
+bpmn LR
+  pool Requester
+    start@{ shape: start-event, label: "Need identified" }
+    raise@{ shape: user-task, label: "Raise request" }
+  end
+  pool Purchasing
+    review@{ shape: user-task, label: "Review request" }
+    ok@{ shape: xor-gateway, label: "Approved?" }
+    order@{ shape: service-task, label: "Raise order" }
+    erp@{ shape: data-store, label: "ERP" }
+    placed@{ shape: end-event, label: "Order placed" }
+    notify@{ shape: intermediate-event, trigger: message, label: "Tell requester" }
+    rejected@{ shape: end-event, trigger: terminate, label: "Rejected" }
+  end
+  start --> raise
+  raise -.-> review
+  review --> ok
+  ok -->|yes| order
+  ok -->|no| notify
+  notify --> rejected
+  order --> placed
+  order -.- erp
+```
+````
+
+```mermaid
+bpmn LR
+  pool Requester
+    start@{ shape: start-event, label: "Need identified" }
+    raise@{ shape: user-task, label: "Raise request" }
+  end
+  pool Purchasing
+    review@{ shape: user-task, label: "Review request" }
+    ok@{ shape: xor-gateway, label: "Approved?" }
+    order@{ shape: service-task, label: "Raise order" }
+    erp@{ shape: data-store, label: "ERP" }
+    placed@{ shape: end-event, label: "Order placed" }
+    notify@{ shape: intermediate-event, trigger: message, label: "Tell requester" }
+    rejected@{ shape: end-event, trigger: terminate, label: "Rejected" }
+  end
+  start --> raise
+  raise -.-> review
+  review --> ok
+  ok -->|yes| order
+  ok -->|no| notify
+  notify --> rejected
+  order --> placed
+  order -.- erp
+```
+
 ##### Tree view
 
 `treeView-beta`. Folder trees with notes and highlights.
@@ -2697,6 +3345,34 @@ venn-beta
   union Feasible,Viable["Sustainable"]
   union Desirable,Viable["Marketable"]
   union Desirable,Feasible,Viable["Ship it"]
+```
+
+<a id="markdown-gallery-venn-colours"></a>
+
+##### Venn with a colour key
+
+`classDef` with `set Id:::name` (or `class Id name`) colours the sets from the same key as the other diagrams.
+
+````markdown
+```mermaid
+venn-beta
+  title Shared responsibility
+  set GOV["Government"]:::gov
+  set IND["Industry"]:::ind
+  union GOV,IND["Co-regulation"]
+  classDef gov fill:#1d4ed8,stroke:#1d4ed8
+  classDef ind fill:#0f766e,stroke:#0f766e
+```
+````
+
+```mermaid
+venn-beta
+  title Shared responsibility
+  set GOV["Government"]:::gov
+  set IND["Industry"]:::ind
+  union GOV,IND["Co-regulation"]
+  classDef gov fill:#1d4ed8,stroke:#1d4ed8
+  classDef ind fill:#0f766e,stroke:#0f766e
 ```
 
 ##### Cynefin
@@ -3342,6 +4018,11 @@ What is the maximum value horse on agistment? | $ ?[number: max_value]
 ?[/row]
 ```
 
+**Labels stay with their field.** A paragraph directly above a
+`?[textarea]`, a `?[signature]` or a `?[row]` holding a signature is kept on
+the same page as the field, so a page break never leaves the label at the foot
+of one page and the signature line on the next (PDF, `.docx` and `.dotx`).
+
 **Fillable cells in ordinary markdown tables** — put a field in a cell and it
 renders borderless, filling the cell:
 
@@ -3373,7 +4054,9 @@ documented in any AcroForm viewer.
 
 - **`.dotx`** — `?[...]` fields become real Word form fields: text-ish types →
   Text Form Fields, `checkbox`/`yesno` → legacy checkboxes (FORMCHECKBOX),
-  `select`/`radio` → dropdowns (FORMDROPDOWN). Protect the template for
+  `select`/`radio` → dropdowns (FORMDROPDOWN). A `signature` is a Text Form
+  Field on a ruled line with the `SIGNATURE` caption under it, as in the PDF
+  and `.docx`. Protect the template for
   filling in Word (Review → Restrict Editing → Filling in forms).
 - **`.docx`** — fields render as bordered, PDF-sized boxes (grid cells stay blank, `?[row]` inputs become rules, signatures keep their rule and caption) for print-and-write; the submit button is omitted.
 
@@ -3863,9 +4546,9 @@ through it, but decks read best when they're **written as decks** — short
 bullets, one idea per slide, and the layout directives below. A complete
 worked example lives at `examples/blueshift/decks/quarterly-review.md`.
 
-> **Authoring with an LLM?** `docs/llm-deck-prompt.md` contains a ready-made
-> prompt: give any LLM that prompt plus your raw content and it produces a
-> valid deck file in this schema.
+> **Authoring with an LLM?** The `md-doc-slides` agent skill
+> (`.agents/skills/md-doc-slides/SKILL.md`) is a ready-made recipe: give an agent
+> that recipe plus your raw content and it produces a valid deck file in this schema.
 
 <a id="slides-setup"></a>
 
@@ -4035,6 +4718,14 @@ the slide's text to white.
   "Title Slide", "Section Header", and "Title Only" layouts carry your brand.
 - Unknown layout names degrade to the default content layout with a warning —
   a typo won't break the build.
+- **The same file as a web deck.**
+  [presentation-framework](https://github.com/gregshallardau/presentation-framework)'s
+  `npm run deck -- import <deck.md>` reads this dialect and turns each slide into a reveal.js
+  slide:
+  - the directives map onto its layouts, with backgrounds, notes and Mermaid kept;
+  - `{{ variables }}` are resolved from the file's own front matter only, not parent
+    `_meta.yml` files;
+  - `deck theme import` brings the theme's colours and font across.
 
 
 <a id="themes"></a>
@@ -4109,6 +4800,7 @@ content (texts, logo files) stay in YAML.
   --mddoc-cover-bar-bottom-height: 132mm;   /* cover_bar_bottom_height */
   --mddoc-cover-stripe-height: 120mm;       /* cover_stripe_height */
   --mddoc-cover-stripe-width: 6mm;          /* cover_stripe_width */
+  --mddoc-cover-stripe-color: #1e4632;      /* cover_stripe_color */
   --mddoc-cover-footer-color: "#ffffff";    /* cover_footer_color */
   --mddoc-section-bar-color: #2563eb;       /* section_bar_color */
   --mddoc-section-bar-text-color: #ffffff;  /* section_bar_text_color */
@@ -4118,7 +4810,8 @@ content (texts, logo files) stay in YAML.
 ```
 
 They are read from whichever theme file the builder resolves (PDF and Word each use their own
-order above), so put them in the shared `_theme.css` unless the formats should differ.
+order above), including the files it `@import`s, so put them in the shared `_theme.css` unless
+the formats should differ.
 
 <a id="themes-per-document-assets-and-values-css_vars"></a>
 
@@ -4157,6 +4850,10 @@ asset cascade and becomes `url("file://…")`.
 Mermaid diagrams are drawn from the theme CSS the PDF builder uses, and Word and PowerPoint use
 that same theme, so a diagram has the same colours in every format. Nothing needs configuring:
 a branded theme gives branded diagrams. To control them, describe the palette in the theme.
+
+The core reads these colours (`md_doc.api.diagram_theme` and `theme_tokens`), so the Mermaid
+plugin, charts, tables and any other [plugin](#plugins) that draws a figure share one palette,
+one type scale and one set of measured fonts.
 
 **What is read.** Where a theme has several layers (a client theme that `@import`s the brand
 theme), the declaration that comes last wins, so a client override changes its diagrams too. A
@@ -4203,6 +4900,12 @@ series yourself:
 - Put these properties in the shared `_theme.css` so the PDF, Word and PowerPoint builds agree.
 - A diagram's own `themeVariables` (`primaryColor`, `secondaryColor`, ...) still override the
   theme for that one diagram.
+- The same brand drives a reveal.js deck built with
+  [presentation-framework](https://github.com/gregshallardau/presentation-framework):
+  `npm run deck -- theme import <path/to/_theme.css> --name <skin>` reads this theme with the
+  rules above (the `--mddoc-diagram-*` properties first, then the heading, link and body
+  colours and the body font), and writes a deck skin. Re-run it after a brand change, so the
+  documents, their diagrams and the deck stay one brand.
 
 <a id="themes-page-setup"></a>
 
@@ -4239,12 +4942,36 @@ Word output is built with python-docx, not a browser, so it reads a defined subs
 - **Simple selectors.** `body`, `h1`–`h4`, `a`, `strong`, `em`, `code`, `pre`, `blockquote`
   (and `blockquote p`), `hr`, `li` (also `ul li`, `ol li`), `table`, `th`, `td`,
   `tr:nth-child(even) td`, `tr:last-child td`, `label`, text inputs, `textarea`, `select`,
-  single-class `display: flex` rows, and `@page`. Descendant chains such as `.report-body td`
-  are PDF-only.
-- **Properties:** fonts and sizes, heading colours and sizes, table header colours,
-  cell padding and borders, zebra and last-row rules, code and `pre` box model, blockquote
-  border and background, `hr` margins, list spacing (`li { margin; line-height }`), body
-  `line-height`, and the form-input box (below).
+  single-class `display: flex` rows, `p.class` paragraph styles and `p + p` (both also under
+  `.report-body`), `.md-footnote`, the cover's `.cover-meta`, `.cover-meta strong` and
+  `.cover-footer`, and `@page`. Other descendant chains such as
+  `.report-body td` are PDF-only.
+- **Properties:** fonts and sizes, heading colours and sizes, the table font
+  (`table`/`td { font-family }`), table header colours, cell padding and borders, zebra and
+  last-row rules, code and `pre` box model, blockquote border and background, `hr` margins,
+  list spacing (`li { margin; line-height }`), body `line-height`, and the form-input box
+  (below).
+- **Paragraph classes.** Each `p.name` rule becomes a Word paragraph style called `name`,
+  applied to paragraphs given that class (with an attribute list, `{: .name }`, on the line
+  after the paragraph). Word takes its `font-family`, `font-size`, `font-weight`,
+  `font-style`, `color`, `margin-top`/`margin-bottom`, `text-indent`, unitless
+  `line-height` and `text-align`. `p.caption` updates Word's built-in Caption style.
+- **Book-style indents.** `p + p { text-indent: 1em }`-style rules in absolute units
+  (for example `10pt`) give a body paragraph that directly follows another one a first-line
+  indent, as in the PDF. Paragraphs after headings, lists, quotes and tables are not indented.
+- **Header and footer rules.** A `border-bottom` on an `@top-left`, `@top-center` or
+  `@top-right` box draws the same rule across the Word header, its `margin-bottom` above the
+  text. The rule above the Word footer follows the `border-top` of the `@bottom-*` boxes; a
+  theme with footer boxes but no `border-top` gets no rule.
+- **Cover "Prepared by" block and footer.** `.cover-meta` gives the metadata lines' `font-size`,
+  `color` and `line-height`; `.cover-meta strong` the label's `color` and `font-weight` (it
+  inherits the `.cover-meta` colour when unset). `.cover-footer` gives the footer's
+  `font-size`, `font-family`, `color`, `line-height`, `left`, `right`, `bottom`, `border-top`
+  and `padding-top`; `cover_footer_color` still wins over its colour. A footer that wraps grows
+  upward from `bottom` in both formats.
+- **Hidden cover parts.** `display: none` or `visibility: hidden` on `.cover-footer`,
+  `.cover-meta`, `.cover-label`, `.cover-subtitle`, `.cover-divider`, `.cover-version`,
+  `.cover-logo` or `.cover-bar-logo` leaves that part off the Word cover too.
 
 Cell and list spacing example, applied to both formats:
 
@@ -4262,7 +4989,8 @@ td { padding: 5pt 9pt; }
 
 Both builders insert the same page breaks (`<!-- pagebreak -->` and any explicitly configured
 page-break rules in a custom theme), the same cover geometry, header bars, section bars
-and footers, and a spacer between adjacent tables. Exact line-for-line pagination is not
+and footers, and a spacer between adjacent tables and between adjacent quotes or callouts.
+Exact line-for-line pagination is not
 guaranteed because WeasyPrint and Word lay text out differently. The
 [Word and PDF parity](#word-and-pdf) page lists the known differences.
 
@@ -4329,10 +5057,16 @@ known to differ.
   `hr` spacing follow the theme (CSS margin collapsing is emulated in Word).
 - **Tables.** Column widths come from the PDF's own layout (or `col-widths`), zebra rows follow
   CSS counting, header rows repeat, adjacent tables stay separate.
+- **Quotes and callouts.** Back-to-back blockquotes or `:::` callouts stay separate boxes in
+  Word (it would otherwise join paragraphs with the same border and fill into one box), with
+  the same gap as the PDF.
 - **Forms.** `?[box]` and `?[row]` grids take their row heights from the PDF layout of the same
   markup; input boxes, choice lines, signatures and captions scale with the theme's font sizes
   and use the same theme-tinted colours.
 - **Math and diagrams.** Equations are native Office Math in Word; diagrams are embedded images.
+- **Accessibility.** Pictures, diagrams and charts carry the same text alternative in both
+  formats (alt text in Word, `alt`/`/Alt` in the PDF); decorative ones are marked so; the
+  language and title are set in both. See [Accessibility](#accessibility).
 
 See the [theming guide](#themes) for what Word reads from a theme and the
 [Markdown reference](#markdown) for per-feature differences.
@@ -4345,6 +5079,9 @@ See the [theming guide](#themes) for what Word reads from a theme and the
 - `tests/parity/` renders controlled fixtures with LibreOffice and asserts physical geometry
   (page size, bands, footers, fonts) against the PDF within stated tolerances. It runs in CI as
   *Rendered Word/PDF parity*.
+- `tests/test_golden.py` builds reference documents to PDF and DOCX and compares them with
+  approved outputs, so a change that moves something elsewhere is caught (see
+  [Golden-output tests](#word-and-pdf-golden-outputs)). It runs in the normal test job.
 - `tools/build_sample_gallery.py` and `tools/inspect_sample_gallery.py` build every sample in
   `examples/` as PDF and DOCX and record page counts and vertical drift for review.
 
@@ -4357,6 +5094,60 @@ uv run --group parity python tools/inspect_sample_gallery.py --output build/samp
 
 Install LibreOffice Writer (and its Math component for equations) and the fonts first. A gallery
 run does not label samples pass or fail; it is a review aid.
+
+<a id="word-and-pdf-golden-outputs"></a>
+
+#### Golden-output tests
+
+`tests/golden/documents/` holds a few reference documents with a small `_meta.yml` and theme
+cascade: a report (cover page, header bar, section bars, lists, callouts, footnotes, adjacent and
+headerless tables, maths, page and section breaks), Mermaid diagrams and Mermaid charts,
+Vega-Lite charts, a fillable form, a reviewed draft built in all five review variants, and a client
+folder with an override theme. `tests/test_golden.py` builds them with `md-doc build` and
+compares every output with its approved copy in `tests/golden/approved/`:
+
+- **PDF**, by structure rather than bytes: page count and size, and per page every text run with
+  its font, size, colour and position, every rectangle (fills and rules), image, link and form
+  field. Positions are rounded to 0.5pt and may move by 1pt; text, fonts, colours and sizes must
+  match. Each page is also rendered at 36 DPI, and no more than 0.1% of its pixels may differ
+  (after a 1px blur) from the approved PNG, which catches diagrams and other drawings.
+- **DOCX**, by the XML of the body, styles (only those the document uses), headers, footers,
+  footnotes and comments, with rsids and dates removed, plus `summary.txt`, an outline of
+  paragraphs and styles, tables, sections, headers, footers and embedded images.
+
+When a change alters the output on purpose, approve the new output and commit it with the change,
+so the reviewer sees exactly what moved in the pull request:
+
+```sh
+uv run pytest tests/test_golden.py               # compare (part of the normal test run)
+uv run pytest tests/test_golden.py --update-golden   # rewrite the approved outputs
+git diff --stat tests/golden/approved/           # review what changed before committing
+MD_DOC_GOLDEN_ARTIFACTS=build/golden uv run pytest tests/test_golden.py  # keep actual outputs
+```
+
+A failure lists the differences beyond the tolerances and a diff of the summary. With
+`MD_DOC_GOLDEN_ARTIFACTS` set, the actual PDFs, Word files, summaries, page PNGs and a
+`page-N-difference.png` (changed pixels in red) are written there; CI uploads them when the
+test job fails. To add a fixture, add the document (or its output) under
+`tests/golden/documents/`, list its outputs in `OUTPUTS` in `tests/test_golden.py`, and approve it.
+
+The outputs are deterministic: the fixtures fix `date` and `author`, the test sets
+`SOURCE_DATE_EPOCH`, and every font in the fixture theme is `Golden Sans`, which the `fonts` key
+binds to the Liberation Sans files (SIL Open Font License) that ship with the browser editor's
+pdf.js, copied into the build at test time. The Word builder also looks fonts up on the machine (it
+resolves CSS fallback lists such as `'Golden Sans', sans-serif` and sizes table columns, code lines
+and form rows with the installed fonts), so the test builds under a fontconfig file whose only
+installed font is the same Liberation Sans renamed `Golden Sans`, and registers it with Vega-Lite
+too; otherwise the `.docx` would name the machine's default sans (Inter on one system, DejaVu Sans
+on another). `test_word_fonts_are_pinned` fails if any other font reaches the Word output. Two
+builds produce byte-identical approved files. Machine fonts are therefore never used; a glyph
+missing from Liberation Sans has no fallback in the test and draws as a missing-glyph box, so keep
+fixture text to Latin characters. The text layout itself comes from the system's Pango and HarfBuzz:
+the approved files are made on Ubuntu 24.04, the same as CI, and the position and pixel tolerances
+absorb sub-point shaping differences on other systems. On a very different system, run the suite
+before changing anything; if it already fails, compare against CI rather than approving local
+output. The Vega-Lite document needs the `charts` extra (`uv sync --group dev --extra charts`) and
+is skipped without it.
 
 <a id="word-and-pdf-known-differences"></a>
 
@@ -4372,7 +5163,14 @@ run does not label samples pass or fail; it is a review aid.
   logo differs by about 9pt horizontally.
 - **Tables** that overflow the right margin in the PDF (for example with oversized
   `col-widths`) are clamped to the text width in Word.
-- **`.section-note` and other class-based styles** in a theme are not translated to Word.
+- **Class-based styles** other than `p.class` paragraph styles (for example `.section-note`)
+  are not translated to Word.
+- **Cover styling.** The Word cover follows the cover config keys, the theme's heading colours,
+  the theme's `.cover-meta`, `.cover-meta strong` and `.cover-footer` rules, and any cover
+  part the theme hides (see
+  [What Word reads](#themes-what-word-reads)). Other `.cover-*` rules (label, title, subtitle, version) are not
+  read, so their fonts and sizes can differ from a custom PDF cover.
+- **Footnote content** in Word keeps bold, italic, code and line breaks; links become plain text.
 - **Renderer artifacts.** LibreOffice keeps heading space-before at automatic page breaks (Word
   and the PDF drop it); this shows up only when checking with LibreOffice.
 - **Review marks.** `review_markup: show` gives real tracked changes and comments in Word but
@@ -4385,8 +5183,14 @@ run does not label samples pass or fail; it is a review aid.
   breaks, print marks and bleed have no Word equivalent; Word flows the content normally (see
   [PDF features](#pdf-features)). Word does take the `description` and `keywords` metadata and
   the `{chapter}`, `{section}` and `{title}` header and footer tokens.
+- **Accessibility gaps.** A decorative image is *Mark as decorative* in Word but a figure with no
+  text in a tagged PDF; the Word cover title is formatted text while the PDF tags it `H1`; the
+  PDF's language defaults to `en` while Word keeps its own default until `lang` is set (see
+  [What is not covered](#accessibility-not-covered)).
 - **Fonts and emoji.** Unsupported emoji glyphs, and fonts that are not installed on the viewing
-  machine, fall back differently per application.
+  machine, fall back differently per application. A family added with the
+  [`fonts`](#pdf-features-fonts) key counts as available when the Word file is built: Word gets
+  that family name and its tables are laid out with those files, as in the PDF.
 
 
 <a id="pdf-features"></a>
@@ -4416,7 +5220,7 @@ pdf_bookmarks: false      # no outline at all
 ### Metadata, standards and accessibility
 
 The PDF carries the document's `title`, `author`, `description` (Subject), `keywords` (falling
-back to `tags`), a creation date and the generator. With `pdf_custom_metadata` (on by default)
+back to `tags`), a creation date (the document's [date](#configuration-default-date)) and the generator. With `pdf_custom_metadata` (on by default)
 `version`, `status`, `product` and `document_type` are written as custom properties too. Word
 output receives the same Subject and Keywords.
 
@@ -4437,7 +5241,9 @@ pdf_identifier: true        # file identifier (PDF/A turns this on by itself)
 | `pdf/x-1a`, `pdf/x-3`, `pdf/x-4`, `pdf/x-5g` | Print production. |
 
 `pdf_tags: true` adds the tag structure that screen readers use without claiming a full
-standard. `pdf_version` pins the PDF version (for example `2.0`). A standard variant normally
+standard (see [Accessibility](#accessibility-tagged-pdf) for what is tagged and what each build
+does regardless). Every PDF with a `title` asks the viewer to show it in place of the file name
+(*DisplayDocTitle*). `pdf_version` pins the PDF version (for example `2.0`). A standard variant normally
 sets the version and identifier itself.
 
 <a id="pdf-features-attachments"></a>
@@ -4491,8 +5297,12 @@ fonts:
     weight: 500
 ```
 
-Then refer to the family in the theme (`font-family: "Inter", sans-serif`). Word cannot embed
-fonts, so the font must be installed for Word to use it; the PDF always has it.
+Then refer to the family in the theme (`font-family: "Inter", sans-serif`). The PDF always has
+the font. Word output names the family too, whatever fonts the build machine has installed, and
+table column widths, code line spacing and form row heights are measured with these files, so
+the same source gives the same `.docx` on every machine. Charts are measured and drawn with
+them as well. Word cannot embed fonts, so the font must be installed where the `.docx` is
+opened for Word to draw it.
 
 ```yaml
 lang: de                              # hyphenation dictionary and PDF language
@@ -4561,7 +5371,10 @@ xref_pages: true       # "see Results (p. 12)"
 ```
 
 Footnotes use the normal Markdown syntax (`text[^1]` … `[^1]: note`); without
-`page_footnotes` they are collected at the end of the document as before.
+`page_footnotes` they are collected at the end of the document as before. Word output gets real
+Word footnotes, numbered by Word; their text keeps bold, italic, code and line breaks, and takes
+its `font-family` and `font-size` from the theme's `.md-footnote` rule. In PDF, style the notes
+with `.md-footnote`, `::footnote-call`, `::footnote-marker` and `@page { @footnote { … } }`.
 
 An internal link with **no text** takes the heading's text: `[](#results)` renders as the
 heading "Results". With `xref_pages`, every internal link outside the contents list is followed
@@ -4657,6 +5470,151 @@ needed: `@counter-style`, `@page :nth()` and `@page :blank` selectors, `float: f
 `position: running()`, `string-set`, `font-variant-*` and `display: grid`.
 
 
+<a id="accessibility"></a>
+
+## Accessibility
+
+Every build gives assistive technology what it needs without the author knowing the rules:
+real headings, header rows on tables, the document's language and title, and a text
+alternative for every picture, diagram and chart. What only the author can fix (a missing
+description, a skipped heading level, low-contrast theme colours) is reported by
+[`md-doc lint`](#accessibility-lint). The reference document
+`tests/fixtures/accessibility/reference.md` is built to PDF/UA-1 in CI and checked with
+veraPDF (see [How it is checked](#accessibility-checking)).
+
+<a id="accessibility-what-every-build-does"></a>
+
+### What every build does
+
+| | PDF | Word (`docx`, `dotx`) | PowerPoint |
+|---|---|---|---|
+| **Headings** | Heading outline (bookmarks) on by default; tagged as `H1`-`H6` in a [tagged PDF](#accessibility-tagged-pdf), the cover title as `H1`. | Real *Heading 1-6* styles, section-bar headings included. | Every slide has a title. A slide with no heading gets "*previous title* (continued)", placed just above the visible slide so it is read but not seen. |
+| **Pictures** | `![alt](file)` becomes the image's `alt`, the `/Alt` of its figure when tagged. | Alt text (*Description*). | Alt text. |
+| **Decorative pictures** | `![](file)` or `<img alt="">`: no text alternative. | *Mark as decorative*. | *Mark as decorative*. |
+| **Diagrams and charts** | SVG with `role="img"`, `<title>` and `<desc>`; a figure with `/Alt` when tagged. | Alt text on the picture. | Alt text on the picture. |
+| **Logos, bands, rules** | Logos get the alt text "Logo". Cover bars, stripes, backgrounds and rules are drawn as backgrounds and borders, which a tagged PDF marks as artifacts. | Logos: "Logo". Cover bands and page background: decorative. | (none) |
+| **Tables** | Header cells are `<th>` (`TH` with header references when tagged). | The header row is marked *Repeat as header row* (only when it has text: a [headerless table](#markdown-tables) has none). | Header row styled as such. |
+| **Language** | `lang` in `/Lang` (default `en`). | `lang`, when set, becomes the proofing language and `dc:language`. | (none) |
+| **Title** | `title` in the metadata, shown in the viewer's title bar (*DisplayDocTitle*). | *Title* property. | Title slide. |
+| **Form fields** | Each fillable field has an accessible name (`/TU`): its `title=`, else a checkbox's label text, else the field name in words (`contact_email` → "Contact email"). | `.dotx` form fields keep their names. | (none) |
+
+<a id="accessibility-text-alternatives"></a>
+
+### Text alternatives for diagrams and charts
+
+A diagram or chart gets its text from the first of these that is present:
+
+1. An `<!-- alt: … -->` comment on the line before the fence. An empty `<!-- alt: -->` marks
+   the figure decorative.
+2. The source's own accessibility text: Mermaid's `accTitle:` (short text) and `accDescr:` or
+   `accDescr { … }` (longer description); a chart spec's `title` and `description`; the `alt:`
+   option of a [`:::` figure](#markdown-component-options).
+3. A generated description of the figure's kind, title and size, such as
+   "Pie chart: Sales by region, 4 slices", "Flowchart: 6 steps" or "Bar chart: Revenue".
+   Generated text is English; write `accTitle` or an `alt` comment for another language.
+
+````markdown
+<!-- alt: Orders move from cart to delivery in four steps -->
+```mermaid
+flowchart LR
+  Cart --> Checkout --> Payment --> Delivery
+```
+
+```mermaid
+pie title Revenue by region
+  accTitle: Revenue by region
+  accDescr: North 45%, South 30%, West 25%
+  "North": 45
+  "South": 30
+  "West": 25
+```
+````
+
+The short text is the SVG's `<title>` and the picture's alt text; the long description is the
+SVG's `<desc>` and is appended to the alt text in Word, PowerPoint and the PDF's `/Alt`. A
+diagram split across pages adds "(part 2 of 3)" to each part.
+
+<a id="accessibility-tagged-pdf"></a>
+
+### Tagged PDF and PDF/UA
+
+A tagged PDF carries the structure (headings, paragraphs, lists, tables, figures with their
+text) that screen readers and reflow use. It is opt-in, because it changes every PDF:
+
+```yaml
+pdf_tags: true          # tagged PDF
+pdf_variant: pdf/ua-1   # or claim PDF/UA-1 conformance (implies pdf_tags)
+```
+
+Tagging costs little: on the golden fixtures and `examples/` the difference in PDF build time
+was within measurement noise (a few percent either way). In a tagged PDF every inline SVG (Mermaid, charts, `:::` figures)
+is a *Figure* with its text alternative; WeasyPrint on its own tags only `<img>` that way.
+Running headers and footers made with `header_*` / `footer_*` are page-margin content and are
+left out of the structure, as PDF/UA asks.
+
+<a id="accessibility-lint"></a>
+
+### Lint checks
+
+`md-doc lint` reports these as warnings, each with its line where it has one:
+
+- an image with no alt text (`![](file)` is read as decorative, so describe it if it carries
+  information; write `<img src="file" alt="">` for a purely decorative image), and an `<img>`
+  with no `alt` attribute at all;
+- a skipped heading level (`#` followed by `###`);
+- a link with no text (except `[](#heading)`, whose text the build fills in) or with text that
+  does not say where it goes ("click here", "here", "read more", "link", "more");
+- a table whose header row is empty (fine for a layout table such as a signature block);
+- no `lang` at any level of the cascade, or a `lang` that is not a language tag;
+- theme colours below the WCAG 2.2 AA contrast minimum: body text on the page background
+  (4.5:1), `h1`-`h4` (3:1, large text), the page header bar's text on its bar (4.5:1) and the
+  section bar's text on its bar (3:1), each read from the theme CSS and the config.
+
+```yaml
+accessibility: strict   # warn (default) | strict (report as errors) | off
+```
+
+`strict` makes them errors, so `md-doc lint` exits non-zero; a CI job can hold documents to it.
+In the browser editor, the **Accessibility** button in the Problems panel shows only these
+findings; select one to jump to its line.
+
+<a id="accessibility-checking"></a>
+
+### How it is checked
+
+- `tests/test_accessibility.py` builds the reference document to PDF/UA-1, Word and
+  PowerPoint and checks that every figure, picture and slide has its text, the language and
+  title are set, and table headers repeat. With veraPDF installed it also validates the PDF
+  against the PDF/UA-1 profile; set `VERAPDF` to the command (for example
+  `VERAPDF="java -cp '/opt/verapdf/lib/*' org.verapdf.apps.GreenfieldCliWrapper"`) or put
+  `verapdf` on `PATH`. CI's *Accessibility (veraPDF)* job installs veraPDF from Maven Central
+  and runs it.
+- `tests/test_golden.py` checks that every picture in the golden Word outputs has alt text or
+  is decorative and that headings never skip a level.
+- To check your own PDF: `verapdf -f ua1 document.pdf`, or Adobe Acrobat's accessibility
+  checker. For Word, *Review → Check Accessibility*.
+
+<a id="accessibility-not-covered"></a>
+
+### What is not covered
+
+- **Decorative images in a tagged PDF.** WeasyPrint cannot mark an image as an artifact, so
+  `![](file)` becomes a figure with no text, which PDF/UA validators reject. Describe the
+  image, or move a purely decorative one into the theme as a background.
+- **Fillable forms under PDF/UA.** WeasyPrint does not nest form widgets in *Form* structure
+  elements, so a `pdf_forms` document is not PDF/UA-conformant even though every field has an
+  accessible name.
+- **The page header bar** (`page_header_bar`) is fixed-position content, so a tagged PDF reads
+  its text and logo on every page instead of treating it as a running header.
+- **The Word cover title** is formatted text, not a heading (a heading would also appear in the
+  Word table of contents, which the PDF's does not list); the PDF tags it as `H1`.
+- **Reading order** follows the Markdown: the cover, then the body, `<!-- columns -->` column
+  by column, a review margin note after the paragraph it belongs to.
+- **Colour alone.** Chart and diagram palettes come from the theme; series are labelled in the
+  legend and on slices and bars where they fit, but md-doc does not add patterns. Check custom
+  palettes yourself.
+
+
 <a id="configuration"></a>
 
 ## Configuration reference
@@ -4682,7 +5640,7 @@ outputs: [pdf]
 |-----|------|---------|-------------|
 | `title` | string | First H1 in document | Document title. Used on cover page and in metadata. |
 | `author` | string | `"Document Producer"` | Author name. Shown on cover page and page footer. |
-| `date` | string | Today's date | Date string for cover page (free-form, e.g. `"April 2026"`). |
+| `date` | string | When the content last changed ([default date](#configuration-default-date)) | Date string for the cover page and running date (free-form, e.g. `"April 2026"`). |
 | `outputs` | list | `[pdf]` | Output formats to generate. Values: `pdf`, `docx`, `dotx`, `pptx`. |
 | `output_filename` | string | `<source name>` | Override the output file name for every format. Jinja2 variables are allowed (`"{{ product }}-proposal"`); the extension is added automatically. |
 | `output_dir` | string | *(alongside source)* | Directory to write built outputs into. Set at any `_meta.yml` level — cascades down, overridden by deeper levels or document frontmatter. CLI `--output` always takes precedence. Supports `~` expansion. |
@@ -4693,6 +5651,36 @@ outputs: [pdf]
 | `slide_split` | string | `"h2"` | Slide boundaries for `pptx` output: `"h2"` (each H2 → a slide), `"h1"` (only H1s), or `"marker"` (only `<!-- slide -->`). |
 | `slide_size` | string | `"16:9"` | Slide aspect for `pptx`: `"16:9"` or `"4:3"`. Quote it so YAML doesn't read `16:9` as a number. |
 | `pptx_template` | string | *(built-in)* | Path to a `.pptx`/`.potx` used as the base for `pptx` output (brand master slides/layouts). Resolved doc dir → ancestors → repo root. |
+
+<a id="configuration-default-date"></a>
+
+#### Default date
+
+Without a `date`, a document is dated by when its **content** last changed, not by the day you
+build it, so rebuilding an unchanged document keeps its date. PDF and Word (cover, running date,
+PDF metadata creation date) use one rule, in this order:
+
+1. An explicit `date` in frontmatter or any `_meta.yml` always wins, shown as written.
+2. `SOURCE_DATE_EPOCH` (seconds since 1970, UTC), if set, for reproducible builds.
+3. Otherwise, the latest change across the document's content inputs:
+   - the document's body (frontmatter excluded; its keys count as below);
+   - every template fragment it actually includes or imports, including fragments those
+     include, so changing a shared template re-dates every document that uses it;
+   - each config key the content actually reads (`{{ client_name }}`, names used in
+     `output_filename`, and keys those values reference). A key counts from the day its
+     *resolved* value changed: moving a key to another `_meta.yml` level with the same value
+     does not re-date anything, and keys the content never reads (cover options, colours,
+     `outputs`) never do.
+
+   For each input, an uncommitted change means today; otherwise the date of the last git commit
+   that changed it; an untracked file, or a folder outside git, uses the file's modification
+   time. Themes and `[[fields]]` never count.
+
+The date is displayed as `20 December 2026`. In a shallow clone (CI with `fetch-depth: 1`)
+inputs whose history stops at the clone boundary fall back to their modification time; use
+`fetch-depth: 0` or set `date` / `SOURCE_DATE_EPOCH` for stable dates there. Slide decks show a
+date on the title slide only when `date` is set. Editor previews are dated from the real
+project, so they match a build; unsaved edits to the document or its inputs date them today.
 
 **Slides (`pptx`):** the first `# H1` (or `title`) becomes a title slide, later `# H1`s become section slides, and each `## H2` a content slide. Use `<!-- slide -->` to force a break and `<!-- notes: … -->` to add speaker notes. Mermaid diagrams embed as images (needs the `[mermaid]` extra / `cairosvg`).
 
@@ -4740,6 +5728,20 @@ cover_meta: false
 > **What it does:** `cover_subtitle` adds a line under the title (class `.cover-subtitle`); `cover_version` adds a line below the divider (class `.cover-version`). Both are optional, styled by the theme, and appear in PDF and Word. `cover_date: false` removes the "Date" line and `cover_meta: false` removes the whole "Prepared by / Date" block.
 >
 > **Defaults:** no subtitle, no version, `cover_date: true`, `cover_meta: true`
+
+<a id="configuration-cover-meta-detail"></a>
+
+#### Cover detail line
+
+```yaml
+cover_meta_label: ""
+cover_meta_detail: "Submitted in fulfilment of the requirements\nfor the degree of Doctor of Philosophy"
+```
+
+> **What it does:** adds one or more lines between the author and the date (PDF class
+> `.cover-meta-detail`); use `\n` for line breaks. With `cover_meta_label: ""` the author's name
+> shows without a label. Works in PDF and Word, and is hidden with the rest of the block by
+> `cover_meta: false`.
 
 <a id="configuration-text-alignment"></a>
 
@@ -4931,6 +5933,14 @@ cover_stripe_width: 6mm
 | `cover_stripe` | boolean | `false` |
 | `cover_stripe_height` | string | `"120mm"` |
 | `cover_stripe_width` | string | `"6mm"` |
+| `cover_stripe_color` | string | theme accent |
+| `cover_stripe_text` | string | — |
+
+`cover_stripe_color` sets the stripe colour (hex) for PDF and Word; the theme can set it
+with `--mddoc-cover-stripe-color`. `cover_stripe_text` writes text up the stripe, read from
+bottom to top and starting 30mm above the foot of the stripe; style it in PDF with
+`.cover-stripe-text`. A full-height spine is `cover_stripe_height: 297mm` with
+`cover_bar: false`.
 
 ---
 
@@ -5506,7 +6516,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 |-----|------|---------|-------------|
 | `title` | string | first H1 | Document title (cover page, metadata). |
 | `author` | string | `"Document Producer"` | Author name for the cover and footer. |
-| `date` | string | today | Date shown on the cover and as the running date. |
+| `date` | string | last content change | Date shown on the cover and as the running date. Unset: when the content last changed (git, else file times; `SOURCE_DATE_EPOCH` overrides). See [Default date](#configuration-default-date). |
 | `product` | string | — | Free metadata; available as `{{ product }}`. |
 | `document_type` | string | — | Informational label used in the document register. |
 | `version` | string | — | Free metadata; available as `{{ version }}`. |
@@ -5521,6 +6531,8 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `pdf_theme` | string | cascade | Theme file overriding the normal search for all formats. |
 | `dotx_field_type` | enum | `form` | `form` (fillable Word fields) or `merge` (MERGEFIELDs). |
 | `body_text_align` | enum | theme | Word body alignment: `justify`, `left`, `center`, `right`. |
+| `callout_style` | enum | `box` | How `:::` callouts look (PDF/Word): `box`, `rule` or `plain`. |
+| `callouts` | mapping | — | Callout kinds: name → `{label, color, background, label_color}`; `::: callout` is the only built-in. |
 | `preserve_blank_lines` | boolean | `true` | Each blank line beyond the first adds one line of vertical space (PDF/Word); `false` collapses them like plain Markdown. Code blocks are untouched. |
 | `preserve_line_breaks` | boolean | `false` | Keep single line breaks inside a paragraph or list item as line breaks (PDF/Word); off, Markdown joins them with a space (end a line with a backslash or two spaces for one break). |
 | `table_col_widths` | list | auto | Relative column widths for every table, e.g. `[30, 70]`; per table use `<!-- col-widths: 30, 70 -->`. |
@@ -5554,6 +6566,9 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `cover_stripe` | boolean | `false` | Vertical accent stripe on the cover. |
 | `cover_stripe_height` | length | `120mm` | Stripe height. |
 | `cover_stripe_width` | length | `6mm` | Stripe width. |
+| `cover_stripe_color` | string | theme accent | Stripe colour (hex). |
+| `cover_stripe_text` | string | — | Text running up the stripe, read bottom to top. |
+| `cover_meta_detail` | string | — | Line(s) between the author and the date on the cover; `\n` for line breaks. |
 | `header_logo` | path | — | Logo in the page header (document folder, ancestors, repo root). |
 | `header_logo_position` | enum | `right` | `left`, `center` or `right`. |
 | `header_logo_height` | length | intrinsic, max 8mm | Exact logo height. |
@@ -5583,7 +6598,8 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `section_bar_headings` | string | `h1,h2` | Which headings get bars. |
 | `description` | string | — | One-line summary written to the PDF Subject (and Word Subject) property. |
 | `keywords` | list | `tags` | PDF Keywords (and Word Keywords); a list or comma-separated string, falling back to `tags`. |
-| `lang` | string | `en` | Document language (BCP 47, e.g. `en-GB`, `de`) for hyphenation, screen readers and PDF metadata. |
+| `lang` | string | `en` (PDF) | Document language (BCP 47, e.g. `en-GB`, `de`) for hyphenation, screen readers and PDF metadata; when set, also Word's proofing language. `md-doc lint` warns when no level sets it ([Accessibility](#accessibility-lint)). |
+| `accessibility` | `warn` / `strict` / `off` | `warn` | How `md-doc lint` reports [accessibility checks](#accessibility-lint): warnings, errors, or not at all. |
 | `pdf_variant` | enum | — | PDF standard: `pdf/a-1b`…`pdf/a-4f` (archival), `pdf/ua-1`/`pdf/ua-2` (accessible), `pdf/x-1a`…`pdf/x-5g` (print). |
 | `pdf_version` | string | variant's | PDF version such as `1.7` or `2.0`. |
 | `pdf_identifier` | boolean or string | — | `true` writes an automatic file identifier; a string sets it. PDF/A variants always get one. |
@@ -5612,7 +6628,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `numbered_headings` | boolean | `false` | Number headings 1, 1.1, 1.1.1 (and the contents entries). |
 | `numbered_headings_depth` | integer | `3` | Deepest numbered level (1-4). |
 | `heading_number_style` | enum | `decimal` | Top-level style: `decimal`, `decimal-leading-zero`, `upper-roman`, `lower-roman`, `upper-alpha`, `lower-alpha`. |
-| `page_footnotes` | boolean | `false` | Markdown footnotes appear at the foot of the page that cites them. |
+| `page_footnotes` | boolean | `false` | Markdown footnotes appear at the foot of the page that cites them (PDF, and real Word footnotes in DOCX/DOTX). |
 | `xref_pages` | boolean | `false` | Internal links read "(p. N)" after the link text. |
 | `header_layout` | enum | `box` | `box` (margin boxes) or `running` (one flex row with logo, text and live titles). |
 | `footer_layout` | enum | `box` | Same choice for the footer. |
@@ -5630,6 +6646,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `review_markup` | enum | `accept` | What a build does with CriticMarkup review marks: `accept` every change, `reject` every change, `show` them (PDF colours and comment footnotes, Word tracked changes and comments), `simple` (final text with change bars, highlights and comments), or `hybrid` (final text with a light highlight and bars, the changes and comments written out in a margin column). |
 | `review_author` | string | `Reviewer` | Author name on Word tracked changes and comments (`show` and `simple` modes). |
 | `review_exports` | list | — | Build several review versions at once, one file each: `clean`, `original`, `simple`, `hybrid`, `markup` (alias `full`). Files get a `-clean`, `-original`, `-simple`, `-hybrid` or `-markup` suffix. |
+| `build_stages` | mapping | all on | Turn [build stages](#commands-build-stages) on or off: stage → `true`/`false`, e.g. `{lint: false, diagrams: false}`. Only `lint` and `diagrams` can be turned off. **Merges** down the cascade entry by entry. `md-doc build --skip` adds to it. |
 | `sync_target` | enum | — | `azure`, `s3` or `local`. |
 | `sync_config` | mapping | — | Backend settings; `${NAME}` is replaced from the environment. |
 | `export` | boolean | `false` | Mark a note for `md-doc export` (inheritable from `_meta.yml`). |
@@ -5638,7 +6655,20 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `export_filename` | string | source name | Output name for an exported note. |
 | `export_folder` | string | `SOURCE/Exports` | Default export destination (in `_meta.yml`); relative paths resolve against the source. |
 | `tags` | list | — | Tags for `md-doc export --tag`. |
+| `swatch_size` | int | `40` | [swatches plugin](#plugins-the-swatches-example-plugin): side of each swatch in px (16–96). |
+| `swatch_brand` | list | — | [swatches plugin](#plugins-the-swatches-example-plugin): swatch lines shown first in every block. **Appends** down the cascade: each folder level adds its own. |
 | `draft` | boolean | `false` | Skip this note when exporting. |
+| `brief` | string | — | [llm plugin](#llm-brief): what the documents are for (audience, tone, house rules). Sent with every LLM request about the document or folder; the deepest one wins. |
+| `llm` | boolean | `false` | [llm plugin](#llm): turn on `md-doc ai` and build-time `<!-- ai: … -->` generation. |
+| `llm_provider` | enum | `openai` | [llm plugin](#llm-setup): `openai` (any OpenAI-compatible API), `anthropic`, `claude-code` or `codex`. **User-level only** (`~/.config/md-doc/llm.yml`, env, CLI). |
+| `llm_base_url` | string | per provider | [llm plugin](#llm-setup): endpoint, e.g. `https://openrouter.ai/api/v1`. **User-level only.** |
+| `llm_api_key_env` | string | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | [llm plugin](#llm-setup): *name* of the environment variable holding the API key. **User-level only.** |
+| `llm_model` | string | — (required for `openai` and `anthropic`; the CLI's default for `claude-code`/`codex`) | [llm plugin](#llm-setup): model id. |
+| `llm_temperature` | number | provider default | [llm plugin](#llm-setup): sampling temperature, 0–2. |
+| `llm_max_tokens` | integer | `8192` | [llm plugin](#llm-setup): longest reply per request. |
+| `llm_timeout` | integer | `300` | [llm plugin](#llm-setup): seconds to wait for one request. |
+| `llm_cache` | boolean | `true` | [llm plugin](#llm-generation): save build-time generations in `.md-doc/ai-cache/`. |
+| `llm_agent_max_steps` | integer | `30` | [llm plugin](#llm-commands): most tool rounds the agent takes before stopping. |
 
 Details and examples for each group are in the sections above, the [authoring guide](#authoring), the [theming guide](#themes), the [slides guide](#slides), the [PDF forms guide](#forms) and the [export guide](#exporting).
 
@@ -5666,7 +6696,7 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 |--------|-------------|
 | `--version` | Show the version and exit. |
 | `--log-level [debug\|info\|warning\|error]` | Logging verbosity (default `warning`). |
-| `--debug` | Shortcut for `--log-level debug`: sync retries, config and theme warnings, per-document timing. |
+| `--debug` | Shortcut for `--log-level debug`: sync retries, config and theme warnings, per-document and per-[stage](#commands-build-stages) timing. |
 | `--quiet` | Shortcut for `--log-level error`: errors only. |
 
 <a id="commands-commands-at-a-glance"></a>
@@ -5686,7 +6716,16 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 | [`sync`](#commands-sync) | Upload built files to Azure, S3 or a local folder. |
 | [`register`](#commands-register) | Write a document register (JSON, Markdown, CSV). |
 | [`workspaces`](#commands-workspaces) | List named remote workspaces. |
+| [`setup`](#commands-setup) | Choose plugins and optional features from a checklist, install them, then run `doctor`. |
+| [`plugins`](#commands-plugins) | List, install and remove plugins and optional features one at a time. |
 | [`doctor`](#commands-doctor) | Check that the environment can build documents. |
+| [`editor-state`](#commands-editor-state) | Inspect, prune and migrate the browser editor's state database. |
+| [`ai`](#commands-ai) | LLM-assisted authoring: draft, review, fix, ask, agent. From the [llm plugin](#llm); needs `llm: true`. |
+
+Installed [plugins](#plugins-cli-commands) can add commands of their own (for example
+`md-doc ai …`); `md-doc --help` lists them after the core commands. A plugin cannot replace a
+core command: the core command runs and the plugin's is refused with a warning, which
+`md-doc doctor` repeats.
 
 <a id="commands-build"></a>
 
@@ -5699,6 +6738,13 @@ md-doc build [ROOT] [options]
 Builds every document under `ROOT` (default: the current directory) to the formats named by its
 `outputs` config. A pre-flight lint runs first; lint errors abort the build.
 
+Build, lint and `register` never look inside hidden folders (any folder below `ROOT` whose name
+starts with `.`, such as the `.editor-history/` and `.editor-trash/` folders older web editors
+wrote) or tooling
+folders (`node_modules`, `venv`, `build`, `dist`, `__pycache__`, `site-packages`). Files named
+`_*.md`, `README.md`, `AGENTS.md` and similar, and anything under `templates/` or `themes/`, are
+not built as documents.
+
 | Option | Description |
 |--------|-------------|
 | `-o, --output DIRECTORY` | Write outputs under this directory, mirroring the source tree. Wins over the `output_dir` config key. Default: next to each source file. |
@@ -5706,7 +6752,9 @@ Builds every document under `ROOT` (default: the current directory) to the forma
 | `-f, --format [pdf\|docx\|dotx\|pptx\|all]` | Force the output format(s), overriding each document's `outputs`. |
 | `-t, --theme FILE` | Use this `_pdf-theme.css` instead of the normal cascade for this build. |
 | `--strict` | Fail on undefined Jinja2 variables instead of rendering them empty. |
-| `--no-lint` | Skip the pre-flight lint (to build anyway while iterating). |
+| `--no-lint` | Skip the pre-flight lint (to build anyway while iterating). Same as `--skip lint`. |
+| `--skip STAGE` | Turn a [build stage](#commands-build-stages) off for this run; repeatable. Only `lint` and `diagrams` can be skipped; asking to skip any other stage is refused with an error. Adds to the `build_stages` config key. |
+| `--stages` | Print each document's [build stages](#commands-build-stages) after its outputs: status, time, the plugin that ran it and its warnings. |
 | `--dry-run` | Print what would be built without building. |
 | `--force` | Rebuild everything. By default a document is skipped when its outputs are newer than its source, config, theme, templates and the md-doc code itself. |
 | `--review [accept\|reject\|show\|simple\|hybrid]` | What to do with CriticMarkup review marks for this build, overriding `review_markup` and `review_exports` (see [review markup](#markdown-review-markup)). |
@@ -5724,6 +6772,83 @@ md-doc build -w acme                               # a named remote workspace
 PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` becomes
 `intake-form.pdf`.
 
+**Plugin options.** Installed plugins can add options to `build` (and most of them to
+`export`), for example `--ai-refresh`; `md-doc build --help` lists them after the core
+options. See [build options](#plugins-build-options).
+
+| Plugin option | Description |
+|--------|-------------|
+| `--ai-refresh` | ([llm plugin](#llm)) Regenerate every `<!-- ai: … -->` directive and `{{ ai() }}` call instead of reusing [cached results](#llm-generation) (needs `llm: true`). Implies `--force`. Also on `export`. |
+
+<a id="commands-build-stages"></a>
+
+#### Build stages
+
+A build is a sequence of named stages. Every stage reports when it starts and ends, how long it
+took, its status (`ok`, `warning`, `failed` or `skipped`), the warnings md-doc logged while it
+ran, and the plugin that ran it (`core` for md-doc itself):
+
+| Stage | What it does |
+|-------|--------------|
+| `config` | Resolves the `_meta.yml` cascade and frontmatter, the output paths and the freshness check. Once per document. |
+| `lint` | The pre-flight lint. Once per build, before any document. |
+| `render` | Jinja2: variables, includes, macros, then plugin [directives](#plugins-directives). Once per document. Each plugin's directives and [Jinja functions](#plugins-jinja-functions) are also reported as a `render` entry under the plugin's name. |
+| `review` | CriticMarkup review marks (`review_markup`). |
+| `directives` | Page and section breaks, `<!-- columns -->`/`<!-- grid -->` blocks, `?[…]` form fields, `:::` components, slide markers. |
+| `diagrams` | Fenced blocks a plugin draws (Mermaid, charts, …). One entry per plugin; when a plugin drew more than one block the view shows how many. |
+| `html` | Markdown to HTML and the HTML clean-up (tables, footnotes, review notes), then the page itself. Diagrams are drawn from the converted HTML, so `html` is timed on both sides of `diagrams` and shown as one total. |
+| `layout` | PDF: WeasyPrint lays out the pages and builds the PDF objects (including the measuring pass for margin notes). Word: building the document (page setup, header and footer, cover, body). Slides: splitting the content into slides and placing it. |
+| `finish` | PDF: form-field metadata, change bars and the layout check. Word: change bars, contents and caption fields, schema order. Slides have no `finish`. |
+| `write` | Writing the file (Word: and its theme and compatibility patches). |
+
+`md-doc build --stages` prints them under each document, in that order (`render` and `config` once,
+then one block per format):
+
+```
+  report.md  →  pdf
+    ✓ wrote report.pdf
+      ✓ config                           0.9 ms
+      ✓ render                           1.0 ms
+      ✓ pdf/review                       0.1 ms
+      ✓ pdf/directives                   0.4 ms
+      ! pdf/diagrams [mermaid]          42.1 ms  1 warning(s)
+          Mermaid flowchart: could not read 'graph TD; A' …
+      ✓ pdf/html                        29.9 ms
+      ✓ pdf/layout                     109.6 ms
+      ✓ pdf/finish                       0.1 ms
+      ✓ pdf/write                        1.3 ms
+```
+
+`✓` is ok, `!` a warning, `✗` failed (with the error) and `–` skipped. A document that is already
+up to date shows only `config`. `--debug` prints the same lines in the log, with each document's
+total time. The `lint` line appears once, above the documents.
+
+**Turning stages off.** `lint` and `diagrams` can be turned off; every other stage is needed to
+produce the output, and asking to skip one is refused with an error that lists the stages you can
+skip. With `diagrams` off, fenced diagram blocks stay code blocks, which is quicker while you are
+editing text. Use `--skip` for one run, or the `build_stages` config key in frontmatter or any
+`_meta.yml`:
+
+```yaml
+build_stages:
+  lint: false       # this folder's drafts build without the pre-flight lint
+  diagrams: false   # leave diagram blocks as code
+```
+
+`build_stages` cascades **entry by entry**: a deeper level that sets `diagrams: false` keeps its
+parent's `lint: false`, and `lint: true` turns lint back on below a folder that turned it off.
+`--skip` adds to what the config turns off. A required stage set to `false` (for example
+`html: false`) is an error in `md-doc lint` and stops that document's build.
+
+The pre-flight lint skips documents whose `build_stages` turns lint off; templates and `_meta.yml`
+files are still linted.
+
+**Watching the stream from Python.** `md_doc.api.subscribe_stages(callback)` calls `callback`
+with every stage event in the process (a `StageEvent`: `kind` `start` or `end`, `stage`,
+`plugin`, `doc`, `fmt`, `duration`, `status`, `warnings`, `error`) and returns a function that
+unsubscribes. `md_doc.api.STAGES` lists the stages in order. See
+[the plugin API](#plugins-writing-a-plugin).
+
 <a id="commands-lint"></a>
 
 ### lint
@@ -5737,8 +6862,18 @@ formats; Jinja2 syntax is valid; `{{ variables }}` (body and frontmatter strings
 config cascade (warning); `{% include %}` targets resolve (error); `[[fields]]` exist in the
 `_merge_fields.yml` cascade (warning, when a schema is present); config keys are known and well
 typed; PDF form fields have valid types and unique names; CriticMarkup marks are closed, and a
-`status: final` document has none left (warning). Exits non-zero on errors; warnings do
-not affect the exit code.
+`status: final` document has none left (warning); `::: figure` component options (`cards`,
+`tiers`, `flow`, `rings`, `matrix`, `process`) are valid YAML with known keys (warning, naming
+the component, the key and its line; see [Component options](#markdown-component-options));
+`chart` data files stay inside the project (error; see
+[Charts](#markdown-charts-vega)); accessibility: images without alt text, skipped heading
+levels, empty or vague link text, tables without a header row, a missing `lang` and low-contrast
+theme colours (warning, or error with `accessibility: strict`; see
+[Lint checks](#accessibility-lint)); a paragraph, list or quote of 80 characters or more that
+repeats, or is at least 90% similar to, a paragraph of a template the document can include (a
+`templates/` folder on its include path) is named with its line and the template (warning:
+include the template instead, or see [refactor](#commands-refactor)).
+Exits non-zero on errors; warnings do not affect the exit code.
 
 | Option | Description |
 |--------|-------------|
@@ -5756,6 +6891,46 @@ md-doc fields [DIRECTORY] [-w NAME]
 
 Lists every `[[merge field]]` available at `DIRECTORY` (default: current folder), grouped by the
 `_merge_fields.yml` file that defines it, shallowest first. Deeper files add to their parents.
+
+<a id="commands-ai"></a>
+
+### ai
+
+```
+md-doc ai ping [PATH]
+md-doc ai agent [PATH] [INSTRUCTION] [--read-only]
+md-doc ai draft SOURCE… -o FILE.md [--as report|letter|deck|form|template] [-i TEXT]
+md-doc ai review DOCUMENT [-o FILE.md] [--focus TEXT]
+md-doc ai fix [PATH] [-i TEXT]
+md-doc ai ask PATH QUESTION
+md-doc ai cache list [PATH]
+md-doc ai cache clear [PATH] [--yes]
+```
+
+The [LLM integration](#llm) commands, added by the `llm` plugin (install it with `md-doc plugins install llm`). All
+but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
+[brief](#llm-brief) that applies at `PATH`.
+
+| Command | What it does |
+|---|---|
+| `ai ping` | Prints the resolved provider, model, endpoint and whether the key variable is set, then sends one short request. |
+| `ai agent` | Runs the authoring agent on `PATH` with `INSTRUCTION`; with no instruction it starts an interactive session (`exit` to leave). `--read-only` offers no tools that change files. |
+| `ai draft` | Turns `SOURCE` files (notes, `.docx`, `.pdf`, `.pptx`, …) into a new document at `-o, --output` (required), shaped by `--as` (default `report`); `-i, --instructions` adds guidance. Sources outside the project are read by md-doc and passed to the model. |
+| `ai review` | Proofreads `DOCUMENT` and writes CriticMarkup suggestions into it, or into `-o, --output`. `--focus` names what to look at. |
+| `ai fix` | Lints `PATH` (default: current folder), fixes the issues and lints again until clean. `-i, --instructions` adds guidance. |
+| `ai ask` | Answers `QUESTION` about the documents or settings at `PATH`. Read-only. |
+| `ai cache list` | Lists cached build-time generations for documents under `PATH`. |
+| `ai cache clear` | Deletes them (they regenerate at the next build); `-y, --yes` skips the confirmation. |
+
+Options shared by the commands that talk to the model:
+
+| Option | Description |
+|---|---|
+| `--provider [openai\|anthropic\|claude-code\|codex]` | Provider for this run, overriding `llm_provider`. |
+| `-m, --model NAME` | Model for this run, overriding `llm_model`. |
+| `--base-url URL` | Endpoint for this run, overriding `llm_base_url`. |
+| `-y, --yes` | (`agent`, `draft`, `review`, `fix`) Write changes without asking. |
+| `--dry-run` | (`agent`, `draft`, `review`, `fix`) Show the proposed changes; write nothing. |
 
 <a id="commands-new"></a>
 
@@ -5830,28 +7005,105 @@ source name and a `.md` extension. `--force` overwrites without prompting. See t
 md-doc refactor [DIRECTORY] [options]
 ```
 
-Finds sections that appear word for word in several documents under `DIRECTORY` (a company
-profile, an "about us" blurb, legal wording) and moves them into a shared template. Text is
-compared block by block (paragraph, list, table, fenced code) after collapsing whitespace, and the
-longest shared run of blocks is claimed first. Files starting with `_` and `templates/` folders are
-skipped as sources, but their fragments are compared with the documents: text that duplicates an
-existing template (even in a single document) is reported as matching it, and `--apply` replaces
-it with an include of that template without creating a new file. Without `--apply` it only reports.
+Finds text repeated across the documents under `DIRECTORY` (a company profile, an "about us"
+blurb, legal wording) and moves it into shared templates. Without `--apply` it only reports.
 
-With `--apply`, each section is saved as a fragment in a `templates/` folder next to the
-documents' closest shared parent folder (named after its first heading) and every copy is replaced
-by `{% include "name.md" %}`. Every affected document is rendered before and after; if any output
-differs, all files are restored. Only identical text matches, so make the varying part a
-`{{ variable }}` first. See [`{% include %}`](#authoring--include----template-fragments).
+**What counts as a match.** Documents are compared as normalised Markdown, so copies that are
+written differently but render the same still match: `-`, `*` and `+` bullets, list numbers,
+`**` and `__`, curly and straight quotes, and soft line wraps inside a paragraph. A match can be:
+
+- a run of whole blocks (paragraphs, headings, lists, tables, fenced code), the longest shared run
+  first;
+- a run that is shared apart from one paragraph inserted in some copies. It is applied as two
+  fragments, the parts before and after the inserted paragraph, which stays where it is;
+- part of a block: consecutive list items, table rows (under any header), or sentences at the
+  start or end of a paragraph (a copy with one extra sentence still shares the rest);
+- a near-duplicate: copies that differ in a few words, such as a client name or an amount. Each
+  match has a score (1 is identical once normalised).
+
+Files starting with `_` and `templates/` folders are skipped as sources, but their fragments are
+compared with the documents: text that duplicates an existing template (even in a single document)
+is reported as matching it, and `--apply` replaces it with an include of that template without
+creating a new file.
+
+With `--apply`, each match is saved as a fragment in a `templates/` folder in the documents'
+closest shared parent folder (named after its first heading) and every copy is replaced by
+`{% include "name.md" %}`. Sentence fragments have no trailing newline and are included inline.
+A near-duplicate becomes one fragment with a `{{ variable }}` for each span where the copies
+differ. When every copy's value is exactly what an existing config key holds for that document
+(say `client_name` from each client's `_meta.yml`), the fragment reads that key. Otherwise the
+value is passed where the include is used:
+
+```markdown
+{% with days = "30" %}{% include "payment.md" %}{% endwith %}
+```
+
+Copies only count as near-duplicates when they differ in a few short spans (a name, a date, an
+amount), never a whole sentence or a list marker.
+
+**Scope.** `DIRECTORY` is compared with every document in the project (or `--within`), so text
+it shares with a sibling folder is found too; a match is reported when at least one copy is under
+`DIRECTORY`, and its template goes to the `templates/` folder of the closest folder all the copies
+share.
+
+**Reviewing and applying.** Matches are listed largest first (characters times copies), each with
+an id in brackets, its score, where each copy is (file and lines), the values each copy passes,
+and why it cannot be applied if it cannot. `--preview` adds the template that would be written and
+a diff of every file that would change, and for near-duplicates how each copy differs from the
+first. `--match ID` limits the report, the preview and `--apply` to chosen matches, and `--name
+ID=NAME` names the template (the suggestion comes from its first heading).
+
+**Undo and inline.** `--apply` records the change in your per-user state database (the same one
+the editor uses, never the workspace) and prints `md-doc refactor --undo <id>`. Undo puts every
+file back and deletes the templates it created; it refuses if any of those files changed since,
+unless you add `--force`. `--inline FILE` replaces an include in one document with the template's
+text, so that document can diverge on purpose; values passed with `{% with %}` are written in,
+variables read from config stay `{{ variables }}`, and the output must not change. It can be
+undone the same way. Recorded refactors are kept for 30 days.
+
+`md-doc lint` points at copies the scan would find one by one: a paragraph that repeats or is at
+least 90% similar to a paragraph of a template the document can already include is reported as a
+warning, for example `line 12: this paragraph is 93% similar to templates/about.md`.
+
+**Frontmatter.** A frontmatter key with the same value in every document under a folder is
+suggested for that folder's `_meta.yml` (the highest folder where it holds). When at least 75% of
+the documents agree and the others set their own value, it moves *with overrides*: those documents
+keep their key, which still wins over `_meta.yml`. A key that any document lacks is never
+suggested, and `export_path`, `export_filename` and `export_format` stay in frontmatter because
+`md-doc export` reads them there. Applying it also checks that the resolved config of every
+document under the folder is unchanged.
+Every affected document is rendered to HTML before and after; if any output differs, all files
+are restored. A match whose copies would render differently (curly against straight quotes,
+different heading levels or list numbering) is reported with the reason but never applied.
+See [`{% include %}`](#authoring--include----template-fragments).
 The web editor has the same tool in its **Shared content** panel. There you can also pick a higher `templates/` folder for the template, and hide matches you don't want to be shown again.
+
+```
+md-doc refactor workspace/acme/                       # report
+md-doc refactor workspace/acme/ --preview --match 1a2b3c4d
+md-doc refactor workspace/acme/ --apply --match 1a2b3c4d --name 1a2b3c4d=about-us
+md-doc refactor --undo last
+md-doc refactor --inline workspace/acme/proposal.md --fragment about-us.md
+```
 
 | Option | Description |
 |--------|-------------|
 | `-w, --workspace NAME` | Scan a named remote workspace. Overrides `DIRECTORY`. |
+| `--within DIRECTORY` | Compare with every document under this folder. Default: the project root (with `-w`, the workspace). |
 | `--min-docs N` | Only report text found in at least `N` documents. Default: 2. |
 | `--min-chars N` | Ignore shared text shorter than `N` characters. Default: 80. |
+| `--similarity S` | Lowest score (0.5 to 1) for near-duplicates. Default: 0.9; `1` matches identical text only. |
+| `--heading-levels` | Match headings of any level. Such matches are reported but never applied, since the output differs. |
+| `--no-frontmatter` | Don't suggest frontmatter keys for a folder's `_meta.yml`. |
 | `--templates-dir DIRECTORY` | Write fragments here instead of a `templates/` folder beside the documents. |
-| `--apply` | Write the fragments and replace the repeated text. |
+| `--match ID` | Only this match (the id in brackets); repeat for several. |
+| `--name ID=NAME` | Name the new template of match `ID` (a second part gets `NAME-2`). |
+| `--preview` | Show each template that would be written and a diff of every file that would change. |
+| `--apply` | Write the templates and replace the repeated text. |
+| `--undo ID` | Undo an applied refactor: the id `--apply` printed, or `last`. |
+| `--force` | With `--undo`, also restore files that changed since the refactor. |
+| `--inline FILE` | Replace an include in `FILE` with the template's text (the reverse refactor). |
+| `--fragment NAME` | With `--inline`, the template to inline when `FILE` includes several. |
 
 <a id="commands-sync"></a>
 
@@ -5871,8 +7123,8 @@ out of `_meta.yml`. An unset variable is an error (a `--dry-run` leaves it unexp
 
 | Backend | `sync_config` keys | Notes |
 |---------|--------------------|-------|
-| `azure` | `share_name` (required), `connection_string`, `directory` | Needs the `azure` extra (`uv sync --extra azure`, or see [Installation](../README.md#installation)). `connection_string` falls back to the `AZURE_STORAGE_CONNECTION_STRING` environment variable. |
-| `s3` | `bucket` (required), `prefix`, `region` | Needs the `s3` extra (`uv sync --extra s3`, or see [Installation](../README.md#installation)). `region` falls back to `AWS_DEFAULT_REGION`; credentials come from boto3's normal chain (environment, profile, role). |
+| `azure` | `share_name` (required), `connection_string`, `directory` | Needs the `azure` extra (`md-doc plugins install azure`, or see [Installation](../README.md#installation)). `connection_string` falls back to the `AZURE_STORAGE_CONNECTION_STRING` environment variable. |
+| `s3` | `bucket` (required), `prefix`, `region` | Needs the `s3` extra (`md-doc plugins install s3`, or see [Installation](../README.md#installation)). `region` falls back to `AWS_DEFAULT_REGION`; credentials come from boto3's normal chain (environment, profile, role). |
 | `local` | `path` (required) | Copies atomically to a folder; the destination must differ from the source. |
 
 ```yaml
@@ -5906,6 +7158,79 @@ md-doc workspaces
 Lists the names in `workspace/remote-workspaces.yml` with their resolved path and whether it
 exists (for example a share that is not mounted).
 
+<a id="commands-setup"></a>
+
+### setup
+
+```
+md-doc setup [--with NAMES] [--without NAMES] [--all] [--dry-run] [--yes] [--no-doctor]
+```
+
+Shows a checklist of every plugin and optional feature the checkout offers (the list
+[`md-doc plugins list`](#commands-plugins) prints), marks what is installed, and asks which to
+have. Type numbers to switch items on or off (`3 5`), `a` for all, `n` for none, Enter to
+apply or `q` to quit. It prints the `uv sync` it will run and asks before running it, then
+runs [`md-doc doctor`](#commands-doctor) in a fresh process and exits with doctor's status.
+Re-run it to add or remove items. `init.sh` / `init.bat` end with it.
+
+| Option | Description |
+|--------|-------------|
+| `--with NAMES` | Install these (comma-separated, repeatable) without the checklist, e.g. `--with mermaid,charts`. |
+| `--without NAMES` | Remove these without the checklist. |
+| `--all` | Install everything offered. |
+| `--dry-run` | Print the `uv sync` command only; change nothing and skip doctor. |
+| `--yes`, `-y` | Do not ask before running `uv sync`. `--with`, `--without` and `--all` never ask. |
+| `--no-doctor` | Do not run `md-doc doctor` at the end. |
+
+When standard input is not a terminal and no option is given, `setup` only prints the list
+and runs doctor. Outside a checkout (an installed wheel), it explains that plugins are
+installed from a clone and still runs doctor.
+
+<a id="commands-plugins"></a>
+
+### plugins
+
+```
+md-doc plugins list [--json]
+md-doc plugins status
+md-doc plugins install NAME... [--dry-run]
+md-doc plugins remove NAME... [--dry-run]
+```
+
+The engine behind `md-doc setup` and the browser editor's **Plugins** menu.
+
+- **`md-doc plugins list`** prints every plugin (Mermaid, swatches, the LLM assistant, the
+  charts engine) and optional feature (the browser editor, Excel import, S3 and Azure sync)
+  with a one-line description, what it installs (size, system libraries) and whether it is
+  installed, partly installed or a default. `--json` prints the same for tools, plus each
+  plugin's status in the registry (`loaded`, `failed`, `disabled` or `absent`) and
+  installed plugins that are not part of the checkout.
+- **`md-doc plugins status`** says where installs go (the checkout, the Python environment,
+  the `uv` found) and whether installing works here, then prints the Plugins list from
+  [`md-doc doctor`](#commands-doctor).
+- **`md-doc plugins install NAME...`** and **`md-doc plugins remove NAME...`** run one
+  `uv sync` in the checkout. `--dry-run` prints it without running it.
+
+Nothing keeps a record of your choice: `md-doc plugins` reads what is installed from the
+Python environment and runs `uv sync --no-default-groups` with every dependency group and
+extra the environment already has in full, plus (or minus) the ones the named items need.
+An install adds `--inexact`, so it never uninstalls anything. A removal is an exact sync:
+it also removes packages you installed by hand outside `uv sync`. The sync targets the
+environment md-doc is running in (it sets `UV_PROJECT_ENVIRONMENT`). A later plain
+`uv sync` goes back to the defaults (the editor and the default plugins), so run
+`md-doc setup` again after one, or pass the groups yourself.
+
+What is offered comes from the checkout, never a list in md-doc: each plugin under
+`plugins/` describes itself in its own `pyproject.toml` (see
+[Writing a plugin](#plugins-writing-a-plugin)), and the other features are
+`[tool.md-doc.setup.<name>]` tables in the root `pyproject.toml`.
+
+Installing needs a repository checkout (md-doc installed from it with `uv sync`), `uv`
+(`$UV` or on `PATH`) and a virtual environment; otherwise `install`, `remove` and `setup`
+say which is missing. Plugins are not published, so the released wheel cannot install
+them. A running browser editor uses a change in its next preview; restart it to load a new
+plugin's editor panels.
+
 <a id="commands-doctor"></a>
 
 ### doctor
@@ -5916,7 +7241,62 @@ md-doc doctor
 
 Verifies the Python version, core dependencies and WeasyPrint's system libraries (with a tiny
 in-memory render), and reports which optional extras (S3, Azure, Mermaid-in-Word) are installed.
-Exits non-zero if a required check fails, so it can gate CI.
+It also shows where the browser editor's state database lives and how big it is, and the preview
+cache folder (see [editor-state](#commands-editor-state)).
+A **Plugins** list shows each loaded [plugin](#plugins) with its fences and config keys, any
+plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
+first-party plugins that are not installed with the command that installs them. Each entry
+also names the plugin's commands, build options, Jinja functions, directives and editor
+extension, and a plugin can add its own lines and sections (see
+[doctor checks](#plugins-doctor-checks)); the [llm plugin](#llm-setup), for example, adds an
+**LLM** section (off, or the provider, endpoint and whether its key variable or CLI is present)
+without making a request. Plugin problems never fail `doctor`. Exits non-zero if
+a required check fails, so it can gate CI.
+
+<a id="commands-editor-state"></a>
+
+### editor-state
+
+```
+md-doc editor-state info
+md-doc editor-state prune [--trash-days N] [--no-vacuum]
+md-doc editor-state history FILE [--revision HASH]
+md-doc editor-state migrate [ROOT] [--delete-old] [--yes]
+```
+
+The browser editor keeps its convenience data in **one SQLite database per user**, never in a
+workspace: the revision history of every saved file, the trash, the shared-content matches you
+hid, and UI preferences (layout, preview delay, recent choices). Workspace folders hold only
+content, so nothing hidden ends up next to your documents or in Git.
+
+- **Where:** `editor-state.sqlite3` in the user data folder
+  (`platformdirs.user_data_dir("md-doc")`, for example `~/.local/share/md-doc/` on Linux,
+  `~/Library/Application Support/md-doc/` on macOS, `%LOCALAPPDATA%\md-doc\` on Windows).
+  Preview scratch PDFs go to the user cache folder (`platformdirs.user_cache_dir("md-doc")`).
+  `md-doc doctor` prints both. `MD_DOC_DATA_DIR` and `MD_DOC_CACHE_DIR` override them.
+- **What losing it costs:** only convenience (history, trash, hidden matches, layout). Your
+  documents are never stored only in the database. Deleting the file is a safe way to start
+  over; the editor creates a new one.
+- **Retention:** every revision is kept for 7 days, then the newest per day up to 30 days,
+  then the newest per week. A file's newest revision is always kept. Identical content is stored
+  once, compressed. Trash items are purged after 30 days. The editor applies this once a day.
+- **Several writers:** the database runs in WAL mode with a busy timeout, so the editor, its
+  preview workers and these commands can use it at the same time.
+
+`info` shows the location, size and what each workspace holds. `prune` applies the retention
+rules now, empties trash older than `--trash-days` (default 30) and compacts the file with
+`VACUUM` (skip that with `--no-vacuum`). `history` lists the saved revisions of `FILE`, or prints
+one with `--revision` (a hash or a unique prefix), for recovery without the editor:
+`md-doc editor-state history doc.md --revision 3fa2 > recovered.md`.
+
+`migrate` imports the state older editors wrote into workspaces (`.editor-history/` folders,
+`.editor-trash/` and `.editor-ignored-matches.json`) for the project containing `ROOT`. The
+editor does the same automatically the first time it opens a workspace, and then deletes the
+old files too (the first-run clean-up pass). Each copy is read back and compared before it
+counts as verified, and only verified copies that have not changed since the import are
+removed; anything else stays and is offered again as a one-click prompt. The command line never
+deletes unless you pass `--delete-old` and confirm (`--yes` skips the question). For one more
+release the editor and build still skip those old names and read them as a fallback.
 
 <a id="commands-remote-workspaces-file"></a>
 
@@ -5944,10 +7324,18 @@ workspace*: `md-doc build -w acme products/nova`.
 | Variable | Used by | Effect |
 |----------|---------|--------|
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
+| `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
+| `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
+| `UV` | `setup`, `plugins` | The `uv` executable to run (`uv run` sets it); otherwise `uv` on `PATH`. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](#plugins) names to skip, built-in ones included (`charts,mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |
 | anything you name | `sync_config` | Referenced as `"${NAME}"`. |
+| `MD_DOC_LLM_CONFIG` | [llm plugin](#llm-setup) | Path of the user LLM settings file (default `~/.config/md-doc/llm.yml`). |
+| `MD_DOC_LLM`, `MD_DOC_LLM_PROVIDER`, `MD_DOC_LLM_MODEL`, `MD_DOC_LLM_BASE_URL`, `MD_DOC_LLM_API_KEY_ENV`, `MD_DOC_LLM_TEMPERATURE`, `MD_DOC_LLM_MAX_TOKENS`, `MD_DOC_LLM_TIMEOUT`, `MD_DOC_LLM_CACHE`, `MD_DOC_LLM_AGENT_MAX_STEPS` | [llm plugin](#llm-setup) | Same as the `llm*` keys; win over every config file. |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (or the name in `llm_api_key_env`) | [llm plugin](#llm-setup) | The API key, sent only to the configured endpoint. |
+| `MD_DOC_HANDBOOK` | [llm plugin](#llm-commands) | Another copy of `docs/handbook.md` for the agent to read (default: the checkout the plugin is installed from). |
 
 <a id="commands-exit-codes"></a>
 
@@ -6161,7 +7549,7 @@ md-doc extract contract-template.docx --dest workspace/acme/legal/
 | **PDF** | ✅ Yes | Text extraction; images and complex layouts convert to text descriptions |
 | **DOCX / DOTX** | ✅ Yes | Full content including tables, lists, formatting; merge fields, form fields, tracked changes and comments are kept |
 | **PPTX** | ✅ Yes | One section per slide; the starter frontmatter sets `slide_split: h1` |
-| **XLSX** | ✅ Yes | Sheets become tables. Needs the optional extra: `uv sync --extra xlsx` |
+| **XLSX** | ✅ Yes | Sheets become tables. Needs the optional extra: `md-doc plugins install xlsx` |
 | **HTML** | ✅ Yes | Headings, lists, tables and links |
 | **Other** | ❌ No | Convert RTF, ODT and similar to one of the formats above first |
 
@@ -6239,14 +7627,15 @@ To put the converted text into the document you are editing instead, use the com
 **Where it goes:** new documents land in the folder you last clicked in the file tree (it is
 highlighted), or in the open document's folder if you opened a file more recently. The same
 folder is used by the **+** button (a menu of report, fillable form, slide deck and blank
-document; it creates `untitled.md`, or the next free name, and opens it) and the folder
-right-click menu (**New … here**).
+document; a name field then appears in the tree with `untitled.md`, or the next free name,
+and **Enter** creates and opens it) and the folder right-click menu (**New document…**,
+**New folder**).
 
 **Name clashes:** a file name that is already taken gets the next free one (`client-letter-2.md`)
 and the toast says so. Nothing is overwritten.
 
 **Undo** moves everything the import wrote (documents, images, a newly created
-`_merge_fields.yml`) to `.editor-trash`. Lines appended to an existing `_merge_fields.yml` stay.
+`_merge_fields.yml`) to the editor's trash (right-click → **Show trash**, or command bar → **Trash**). Lines appended to an existing `_merge_fields.yml` stay.
 
 What each import adds is set under **Settings → When importing documents**; all three are on by
 default:
@@ -6334,6 +7723,16 @@ reports this as a failed "render a test PDF" check.
 - **Other platforms**: see the
   [WeasyPrint install guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html).
 
+<a id="troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin"></a>
+
+### A fenced block shows as source code and lint says it needs a plugin
+
+`md-doc lint` reports ``line N: ```swatches block needs the swatches plugin (uv sync --group
+swatches)`` when a document uses a fence whose [plugin](#plugins) is not installed (or is
+switched off with `MD_DOC_PLUGINS_DISABLE`). The build does not fail: the block is printed as
+a plain code block and the build log warns once. Run the command in the message, then
+`md-doc doctor` to confirm the plugin is listed.
+
 <a id="troubleshooting-mermaid-diagrams-show-as-source-code-in-word-docx--dotx"></a>
 
 ### Mermaid diagrams show as source code in Word (.docx / .dotx)
@@ -6342,11 +7741,15 @@ Rasterizing diagrams for Word needs the optional `cairosvg` dependency (which in
 turn needs `libcairo2`):
 
 ```bash
-uv sync --extra mermaid   # + libcairo2 on Linux
+md-doc plugins install mermaid   # the plugin and cairosvg; + libcairo2 on Linux
 ```
 
 Without it, diagrams still work in PDF; in Word they fall back to a code block
 rather than breaking the build. PDF diagrams never require `cairosvg`.
+
+If diagrams show as source code in the PDF too, the `mermaid` plugin is not installed:
+`md-doc lint` says so, and `md-doc plugins install mermaid` (or a plain `uv sync`) installs it. See
+[A fenced block shows as source code](#troubleshooting-a-fenced-block-shows-as-source-code-and-lint-says-it-needs-a-plugin).
 
 <a id="troubleshooting-chart-blocks-show-as-source-code"></a>
 
@@ -6356,7 +7759,7 @@ rather than breaking the build. PDF diagrams never require `cairosvg`.
 dependency:
 
 ```bash
-uv sync --extra charts
+md-doc plugins install charts   # the charts extra
 ```
 
 The build log names the problem when a spec is invalid (for example a missing data file) and
@@ -6369,8 +7772,8 @@ leaves that one block as code.
 Install the matching extra:
 
 ```bash
-uv sync --extra s3      # boto3
-uv sync --extra azure   # azure-storage-file-share
+md-doc plugins install s3      # boto3 (the s3 extra)
+md-doc plugins install azure   # azure-storage-file-share (the azure extra)
 ```
 
 Credentials come from the standard chains (env vars, `~/.aws/credentials`,
@@ -6484,11 +7887,33 @@ except SyncError as exc:
 
 ### Render a Mermaid diagram to SVG
 
+The renderer is the `mermaid` plugin's `md_doc_mermaid.render` module (installed by `uv sync`):
+
 ```python
-from md_doc.mermaid import render_to_svg
+from md_doc_mermaid.render import render_to_svg, render_to_svgs
 
 svg = render_to_svg("flowchart LR\n  A --> B")
+
+# Page-sized parts of a diagram too tall for one page (one SVG when it fits).
+# page_px and column_px are the text area's height and width in CSS pixels.
+parts = render_to_svgs(source, {"page_px": "945", "column_px": "640"})
 ```
+
+`from md_doc.mermaid import ...` still works for one minor release and emits a
+`DeprecationWarning`. The theme and text-measurement names (`diagram_theme`,
+`extract_theme_from_css`, `register_fonts`, ...) resolve from core even without the plugin;
+use `md_doc.api` for them. The renderer names raise `ImportError` naming
+`uv sync --group mermaid` when the plugin is not installed.
+
+<a id="python-api-the-plugin-api"></a>
+
+### The plugin API
+
+`md_doc.api` is the stable, versioned surface for plugins and other tools that build on
+md-doc: rendering to HTML, theme and diagram colours, text measurement, asset resolution,
+config access and lint. It is described with the plugin hooks in
+[Writing a plugin](#plugins-writing-a-plugin). The other modules shown above work, but they
+are internal and may change in any release; prefer `md_doc.api` in new code.
 
 <a id="python-api-logging"></a>
 
@@ -6500,6 +7925,690 @@ logger; the CLI's `--debug` / `--quiet` flags simply set this logger's level.
 ```python
 import logging
 logging.getLogger("md_doc").setLevel(logging.DEBUG)
+```
+
+<a id="plugins"></a>
+
+## Plugins
+
+md-doc is a lean core (the `md-doc` command and the PDF and Word pipeline) plus optional
+**plugins** under `plugins/` in the repository. A plugin can draw a fenced code block (for
+example ```` ```mermaid ````), add config keys to `_meta.yml` and frontmatter, and add
+`md-doc lint` checks. It can also add `md-doc` commands, `build` options, Jinja functions,
+comment directives, `md-doc doctor` lines and browser editor panels
+([extension points](#plugins-extension-points)). Plugins depend on the core; the core never
+depends on a plugin.
+
+<a id="plugins-installing-plugins"></a>
+
+### Installing plugins
+
+Python plugins are workspace members of the repository, installed from a checkout with `uv`.
+They are not published, so a plugin is never an *extra* of the core package.
+
+The easy way is [`md-doc setup`](#commands-setup) (a checklist),
+[`md-doc plugins install NAME`](#commands-plugins) or the browser editor's **Plugins** menu:
+all three run the right `uv sync` for you and keep what you already have. By hand:
+
+```bash
+uv sync                                    # core, the editor and the default plugins
+uv sync --group llm                        # also the opt-in llm plugin
+uv sync --group mermaid                    # add one plugin to a custom install
+uv sync --no-default-groups --group dev    # core only (no plugins, no editor)
+```
+
+`md-doc doctor` lists the plugins it found. To switch plugins off for one run, built-in ones
+included, set `MD_DOC_PLUGINS_DISABLE=mermaid,swatches`.
+
+| Plugin | Fences | Install | Notes |
+|--------|--------|---------|-------|
+| `mermaid` | `mermaid` | default; `md-doc plugins install mermaid` | [Mermaid diagrams](#markdown-diagrams-mermaid), BPMN included. `plugins/mermaid`; in the default `uv sync`, so nothing changes for existing installs. Word and PowerPoint pictures also need cairosvg (the `mermaid` extra), which `md-doc plugins install mermaid` adds. |
+| `charts` | `chart`, `vega-lite`, `vega` | built in; engine: `md-doc plugins install charts` | [Charts](#markdown-charts-vega). Still part of the core package. |
+| `swatches` | `swatches` | default; `md-doc plugins install swatches` | [The example plugin](#plugins-the-swatches-example-plugin). |
+| `llm` | — | `md-doc plugins install llm` (opt-in) | [LLM integration](#llm): `md-doc ai`, `<!-- ai: … -->` generation, the `brief` key and the editor's AI assistant. Off until `llm: true`. `plugins/llm`; adds no dependency. Not in the default `uv sync`. |
+
+**The released wheel is core only.** The wheel attached to a GitHub release names no plugin
+distribution, so `pip install` of it works anywhere, but it has only the built-in plugins
+(charts): Mermaid diagrams stay code blocks. Plugins that live under `plugins/`, Mermaid
+included, need a repository checkout and `uv sync` until plugins are published.
+
+**When a plugin is missing**, a fence that needs it is printed as a plain code block, the
+build log warns once per fence language, and `md-doc lint` reports each such fence with the
+plugin to install, for example
+``line 12: ```swatches block needs the swatches plugin (uv sync --group swatches)``.
+A plugin that fails to load, or was written for another plugin API version, is skipped with
+a warning; the build carries on.
+
+Installing a plugin means trusting it: plugins run with your permissions, like any Python
+package.
+
+<a id="plugins-the-swatches-example-plugin"></a>
+
+### The swatches example plugin
+
+`plugins/swatches` is a small, complete plugin: copy it to start your own. A ```` ```swatches ````
+block draws a strip of colour swatches in PDF, Word and PowerPoint. Each line is
+`[colour] label`; a line with no colour takes the document's next series colour, and the
+words `primary`, `accent` and `ink` name the theme's own colours:
+
+````markdown
+```swatches
+primary
+accent
+#e67e22 Warning orange
+rgb(46, 134, 193) Link blue
+A series colour
+```
+````
+
+| Key | Merge | Effect |
+|-----|-------|--------|
+| `swatch_size` | replace | Side of each swatch in px, 16–96 (default 40). |
+| `swatch_brand` | append | Lines shown first in every block. A workspace `_meta.yml` lists the brand colours and a client folder adds its own; each level appends to the one above. |
+
+`md-doc lint` warns about an empty block and about a colour it cannot read (`#zz`).
+
+<a id="plugins-writing-a-plugin"></a>
+
+### Writing a plugin
+
+A plugin is a Python distribution that publishes an `md_doc.api.Plugin` under the
+`md_doc.plugins` entry-point group, and imports nothing from `md_doc` except `md_doc.api`:
+
+```toml
+# plugins/myplugin/pyproject.toml
+[project]
+name = "md-doc-myplugin"
+dependencies = ["md-doc-pipeline"]
+
+[project.entry-points."md_doc.plugins"]
+myplugin = "md_doc_myplugin:plugin"
+
+# What md-doc setup, md-doc plugins and the editor's Plugins menu show (optional).
+[tool.md-doc.setup]
+installs = "Pure Python, no download"   # what it adds: packages, size, system libraries
+extras = []                              # root extras to install with it, e.g. ["mermaid"]
+
+[tool.uv.sources]
+md-doc-pipeline = { workspace = true }
+```
+
+```python
+# plugins/myplugin/md_doc_myplugin/__init__.py
+from md_doc.api import API_VERSION, ConfigKey, Figure, LintMessage, Plugin, iter_fences
+
+
+def render(source, ctx):           # one fence -> figures, or None to keep the code block
+    from .draw import to_svg       # import heavy code here, not at module level
+    return [Figure(svg=to_svg(source, ctx.theme, ctx.config))]
+
+
+def check(ctx):                    # one document -> findings
+    for language, source, line in iter_fences(ctx.body, ctx.body_start_line):
+        if language == "myfence" and not source.strip():
+            yield LintMessage("warning", "myfence block is empty", line)
+
+
+plugin = Plugin(
+    name="myplugin",
+    api=API_VERSION,
+    fences={"myfence": render},
+    config_keys=(ConfigKey("myplugin_size", type="int", range=(1, 10)),),
+    lint=(check,),
+)
+```
+
+Then list it in the root `pyproject.toml` (`[tool.uv.workspace] members`, a dependency group
+named after it, added to the `plugins` group unless it should be opt-in, and a `[tool.uv.sources]` entry), add it to the
+import-linter contracts and the CI plugin matrix, and run `uv sync`. `md-doc setup` and
+`md-doc plugins list` then offer it, with `project.description` (minus a leading
+`md-doc plugin:`) as its one-line description. Discovery is lazy: the
+module that defines `plugin` is imported the first time md-doc looks up a fence, config key or
+lint rule, so keep it light.
+
+**Hooks (phase 1).**
+
+- **Fences** (`Plugin.fences`): `{language: render}`. `render(source, ctx)` gets the block's
+  text and a `RenderContext` (`fmt`, `theme`, `config`, `doc_path`, `repo_root`, `base_dir`,
+  `resolve_asset(name)`) and returns a list of `Figure`s (`svg`, `png` as
+  `(bytes, width_px, height_px)`, or PDF-only `html`), or `None` to leave the code block.
+  Give each figure its text alternative: `alt` (short, e.g. "Pie chart: Sales, 4 slices") and
+  optionally `long_desc`. The core writes them into the SVG's `<title>`/`<desc>`, the tagged
+  PDF and the Word/PowerPoint alt text; an author's `<!-- alt: … -->` comment wins, and a figure
+  with neither gets "*Language* diagram" (see [Accessibility](#accessibility-text-alternatives)).
+  The core places them: an SVG inline in the PDF at its natural width, a PNG picture in Word
+  and PowerPoint (SVGs are rasterised for you). A later plugin that registers the same
+  language replaces the earlier renderer.
+- **Config keys** (`Plugin.config_keys`): `ConfigKey(name, type, merge, choices, range, doc)`.
+  `type` is `any`, `bool`, `int`, `float`, `enum`, `str`, `list` or `map`; `md-doc lint`
+  checks values against it. `merge` is `replace` (the deepest level wins, like every core key)
+  or `append` (lists are joined, text is joined with a blank line, mappings are merged, root
+  first; `null` at a level drops what came from above). A plugin cannot redefine a core key.
+  Document every key in the [key index](#configuration-key-index).
+- **Lint rules** (`Plugin.lint`): `rule(ctx)` gets a `LintContext` (`doc_path`, `repo_root`,
+  `body`, `body_start_line`, `config`, `frontmatter`) and yields `LintMessage(severity,
+  message, line)`.
+
+**The API (`md_doc.api`, `API_VERSION = 1`).** A plugin declares the version it was written
+for; any other version is refused at load time. Everything else in `md_doc` is private.
+
+| Area | Names |
+|------|-------|
+| Plugin contract | `Plugin`, `Figure`, `RenderContext`, `ConfigKey`, `LintContext`, `LintMessage`, `FenceRenderer`, `LintRule`, `API_VERSION` |
+| Extension points | `BuildOption`, `DocumentContext`, `JinjaFunction`, `Directive`, `DirectiveCall`, `DirectiveExpander`, `DirectiveError`, `find_directives`, `RenderMode`, `DoctorReport`, `DoctorHook`, `EditorExtension`, `EditorContext` |
+| Rendering | `render_document(doc_path, mode=, options=, plugin_state=)` (Jinja and plugin directives), `render_html(markdown, config, doc_path=, repo_root=)` (the page the PDF builder prints), `build_document(doc_path, repo_root=, fmt=, options=)` (one document as `md-doc build --force` builds it; returns `{"errored", "events"}`), `extract_markdown(path)` (what `md-doc extract` makes of a `.docx`, `.pdf`, `.pptx`, …) |
+| Theme and diagram colours | `resolve_theme_css`, `diagram_theme`, `extract_theme_from_css`, `theme_tokens`, `dark_surface`, `series_colours`, `css_color_to_hex`, `mix`, `luminance`, `lighten`, `DEFAULT_THEME`, `CATEGORICAL`, `CATEGORICAL_DARK`, `EDGE_COLOUR`, `OTHER_COLOUR`, `CRITICAL_COLOUR` |
+| Text measurement | `text_width(text, size, weight, font=)`, `register_fonts`, `font_generation`, `svg_natural_width`, `FONT_SIZE`, `FONT_SIZE_SMALL`, `FONT_SIZE_TITLE` |
+| Assets | `resolve_asset(name, doc_path, repo_root)`, `svg_to_png(svg)` |
+| Config | `load_config`, `find_repo_root`, `coerce_bool`, `load_merge_fields` |
+| Lint | `LintIssue`, `lint_file`, `lint_directory`, `iter_fences(body, first_line)` |
+| Build stages | `STAGES` (in order), `StageEvent`, `subscribe_stages(callback)` (returns an unsubscribe function; see [build stages](#commands-build-stages)) |
+
+**Boundaries CI enforces.** The core never imports a plugin, and a plugin imports only
+`md_doc.api` (import-linter contracts in `pyproject.toml`, run as `uv run lint-imports`, and
+`tests/test_plugin_boundary.py`). The core test suite runs with no plugin installed, and each
+plugin's own tests run in a job of their own. Put a plugin's tests in `plugins/<name>/tests/`
+and run them with `uv run pytest plugins/<name>/tests`. `plugins/mermaid` is the large,
+real-world example: a 13,000-line renderer that reaches the theme, the type scale and text
+measurement only through `md_doc.api`.
+
+<a id="plugins-extension-points"></a>
+
+### Extension points
+
+These `Plugin` fields are optional additions to plugin API 1, so a plugin written for the
+phase 1 hooks keeps working. Each is imported from `md_doc.api`. The examples below build one
+plugin, `notes`; a plugin uses only the fields it needs.
+
+```python
+plugin = Plugin(
+    name="notes",
+    api=API_VERSION,
+    commands={"notes": load_commands},                  # md-doc notes …
+    build_options=(BuildOption("--notes-refresh", forces_rebuild=True),),
+    jinja_globals={"shout": shout},                     # {{ shout("hi") }}
+    directives={"todo": Directive(todo, block=True)},   # <!-- todo: … -->
+    doctor=doctor,                                      # lines in md-doc doctor
+    editor=EditorExtension(...),                        # browser editor panel and routes
+)
+```
+
+**Names are first come, first served.** Plugins load in entry-point name order. A command,
+build option, Jinja function or directive that an earlier plugin registered is refused with a
+warning, and so is one that clashes with the core: a core command or `build` option, Jinja's own
+globals (`range`, `dict`, `lipsum`, `cycler`, `joiner`, `namespace`) and the core's comment
+directives (`pagebreak`, `sectionbreak`, `slide`, `notes`, `columns`, `col`, `grid`,
+`col-widths`, `alt`, `callout`, `table-striping`, `md-doc-blank`, `slidebreak`). In every clash
+the core keeps the name.
+
+<a id="plugins-render-modes"></a>
+
+#### Render modes and the document context
+
+Jinja functions and directives run while a document renders, and they are told why it is
+rendering. `DocumentContext.mode` is one of:
+
+| Mode | When | What a plugin may do |
+|------|------|----------------------|
+| `build` | `md-doc build`, `md-doc export`, and the editor's **Export workspace** (which runs `md-doc build`) | Network calls, writing a cache, anything with side effects. `ctx.allow_side_effects` is `True`. |
+| `preview` | Editor previews and single-document exports from the editor (built from its unsaved snapshot), `md_doc.api.render_document()` (the default) | Cached results only: no network, no writes. |
+| `lint` | `md-doc lint --render` | Cached results only. Plain `md-doc lint` runs no plugin code. |
+
+The `DocumentContext` (`ctx`) also carries `plugin`, `doc_path`, `repo_root`, `config` (the
+merged cascade), `options` (build option values, read with `ctx.option("notes_refresh")`) and
+`state`, a dict that lives for one render. One context is made per plugin per render, so a
+plugin's Jinja function and its directive can share a client or a list of results through
+`ctx.state`. A program that renders with `render_document(doc, mode="build",
+options={...}, plugin_state=out)` gets each used plugin's `state` back in `out`, keyed by plugin
+name.
+
+Nothing a plugin registers runs until a document uses it: a Jinja function is called only
+when a template calls it, and a directive's code runs only when its comment appears outside
+fenced code. Import heavy libraries inside those functions, not at module level.
+
+<a id="plugins-cli-commands"></a>
+
+#### CLI commands
+
+`Plugin.commands` maps a name to a [Click](https://click.palletsprojects.com/) command or group,
+mounted under `md-doc`. Give a zero-argument function instead of the command to delay importing
+the command's module until someone runs it (or asks `md-doc --help`):
+
+```python
+def load_commands():
+    from .commands import notes_group   # a click.Group with its subcommands
+    return notes_group
+
+plugin = Plugin(name="notes", commands={"notes": load_commands})
+```
+
+```bash
+md-doc notes hello sam
+```
+
+A command that fails to load is reported once and the rest of `md-doc` keeps working. A command
+named like a core command (`build`, `lint`, …) is refused: the core command runs.
+
+<a id="plugins-build-options"></a>
+
+#### Build options
+
+`BuildOption` adds an option to `md-doc build` and, unless `export=False`, to `md-doc export`.
+Its value reaches the plugin as `ctx.options[name]`, where `name` is the flag without the dashes
+and with `-` turned to `_` (`--notes-refresh` becomes `notes_refresh`); the option is never
+passed to the command function itself, and parallel builds (`-j`) pass it to every worker.
+
+| Field | Meaning |
+|-------|---------|
+| `flag` | The long option, e.g. `"--notes-refresh"`. |
+| `help` | Shown by `md-doc build --help`. |
+| `is_flag` | `True` (default): an on/off switch. `False`: the option takes a value. |
+| `default`, `choices`, `metavar` | For value options; `choices` limits the values. |
+| `export` | Also add it to `md-doc export` (default `True`). |
+| `forces_rebuild` | When the option is set, rebuild every document as `--force` does (a refresh option needs this, or up-to-date documents are skipped). |
+
+```python
+BuildOption("--notes-refresh", help="Regenerate every note.", forces_rebuild=True)
+BuildOption("--notes-tone", is_flag=False, choices=("plain", "formal"), export=False)
+```
+
+An option whose flag or name `build` or `export` already has (`--force`, `--format`, …) is
+refused with a warning.
+
+<a id="plugins-jinja-functions"></a>
+
+#### Jinja functions
+
+`Plugin.jinja_globals` maps a name to a function that every document, included fragment and
+imported macro can call. The function receives the `DocumentContext` first; the template does
+not pass it:
+
+```python
+def shout(ctx, text=""):
+    ctx.state.setdefault("shouted", []).append(text)
+    return str(text).upper()
+
+plugin = Plugin(name="notes", jinja_globals={"shout": shout})
+```
+
+```markdown
+{{ shout("final draft") }}
+```
+
+**A config key with the same name keeps its value.** If a document's cascade defines `shout:`,
+`{{ shout }}` is that value and the plugin's function is not installed for the document.
+`md-doc lint` knows plugin functions, so it does not report them as undefined variables.
+
+<a id="plugins-directives"></a>
+
+#### Directives
+
+A directive is an HTML comment that a plugin replaces with Markdown. It is expanded after Jinja
+(so `{{ variables }}` inside it are already filled in, and `{% include %}`d fragments can use it)
+and before Markdown, PDF and Word building. Each comment sits on lines of its own:
+
+```markdown
+<!-- todo owner=sam: write the plan -->
+
+<!-- todo: tighten this paragraph -->
+The draft paragraph the plugin receives as `call.body`.
+<!-- /todo -->
+```
+
+```python
+def todo(call, ctx):
+    owner = call.options.get("owner", "nobody")
+    return f"**TODO ({owner}):** {call.argument}"
+
+plugin = Plugin(name="notes", directives={"todo": Directive(todo, block=True)})
+```
+
+The expander gets a `DirectiveCall` and the `DocumentContext`, and returns the Markdown to put
+in place of the directive, or `None` to keep a block's text (and drop a single comment).
+`DirectiveCall` has `name`, `argument` (the text after the colon), `options` (the `key=value`
+words before the colon), `body` (a block's text, or `None`), `line` (in the rendered document),
+`document` (the rendered document without this name's single directives) and `section` (the
+heading section the directive is in).
+
+`Directive(expand, block=False)` accepts only single comments; `block=True` also accepts the
+paired form, which runs to the next `<!-- /name -->` before another `<!-- name`. Directives in
+fenced code are left alone. A malformed directive, or an expander that raises, fails the
+document's render with a `DirectiveError` that names the line and the plugin: a build reports
+it and carries on with the next document. Expansions and Jinja function calls are timed in the
+`render` [build stage](#commands-build-stages) under the plugin's name (`render [notes]` in
+`md-doc build --stages`), with any warnings the plugin logged. `md-doc lint` reports malformed directives without
+running plugin code; a plugin's own lint rules can parse its directives with
+`find_directives(body, "todo", block=True, first_line=ctx.body_start_line)`.
+
+<a id="plugins-doctor-checks"></a>
+
+#### Doctor checks
+
+`Plugin.doctor` is called by `md-doc doctor` with a `DoctorReport`. Lines written with `ok`,
+`warn` and `info` appear under the plugin's entry in the **Plugins** list; after `section(title,
+note)` they go under a heading of their own, printed after the list:
+
+```python
+def doctor(report):
+    report.ok("notes engine 2.1")
+    report.section("Notes service", "optional")
+    report.warn("NOTES_API_KEY is not set")
+    report.info("settings: ~/.config/notes.yml")
+```
+
+A doctor hook that raises is shown as a warning. Plugin lines never make `doctor` fail.
+
+<a id="plugins-editor-extensions"></a>
+
+#### Editor extensions
+
+`Plugin.editor` is an `EditorExtension` for the browser editor (`md-doc-edit`). The editor
+finds it through the same plugin registry, so installing the plugin is enough.
+
+```python
+from pathlib import Path
+from md_doc.api import EditorExtension
+
+def routes(ctx):                       # ctx: EditorContext
+    from fastapi import APIRouter, HTTPException
+    router = APIRouter()
+
+    @router.get("/words")
+    def words(path: str):
+        try:
+            target = ctx.resolve(path)  # a file inside the workspace, never outside
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        return {"words": len(target.read_text().split())}
+
+    return router
+
+editor = EditorExtension(
+    routes=routes,
+    static_dir=Path(__file__).parent / "static",
+    scripts=("notes.js",),
+    styles=("notes.css",),
+    preview_files=(".notes-cache/*.json",),
+)
+```
+
+| Field | What the editor does with it |
+|-------|------------------------------|
+| `routes(ctx)` | Calls it once per workspace and mounts the returned FastAPI `APIRouter` at `/api/plugins/<name>/`. `ctx` is an `EditorContext`: `plugin`, `workspace`, `project_root`, `prefix`, `resolve(path)`, `write_lock` (hold it while writing files) and `snapshot(destination, buffers)` (copy the project, with the browser's unsaved buffers `{path: text}` applied, into the empty folder `destination` and return the copy's project root — for work that must not touch the author's files). |
+| `static_dir` | Serves the folder at `/static/plugins/<name>/`. |
+| `scripts`, `styles` | Files in `static_dir` the editor page loads, after it connects and before it restores the panel layout. |
+| `preview_files` | Glob patterns, relative to the project root, copied into preview snapshots, hidden folders included (for example a result cache). |
+
+**Security.** Plugin routes run with the editor's own checks and one more: every request,
+whatever its method, needs the editor session token (core routes need it only for writes), and
+cross-site requests are refused. Scripts are served from the editor's own origin under its
+Content Security Policy, so they cannot load code from elsewhere. A plugin whose `routes` raise
+is listed with its error at `/api/plugins` and left out; the editor keeps working.
+
+**The JavaScript API.** Scripts use `window.MdDocEditor` (version 1):
+
+```javascript
+MdDocEditor.addTokens({                       // colour the directive in the source editor
+  rules: [[/<!--\s*todo\b.*?-->/, "directive.todo"]],
+  colors: [{ token: "directive.todo", foreground: "0e7490", fontStyle: "bold" }],
+});
+
+MdDocEditor.plugin("notes", (host) => {
+  const root = host.el("div", "notes-panel");
+  const button = host.el("button", "button", "Count words");
+  const result = host.el("p");
+  button.onclick = async () => {
+    const data = await host.fetch("words?path=" + encodeURIComponent(host.activeFile()));
+    result.textContent = `${data.words} words`;
+  };
+  root.append(button, result);
+  const panel = host.registerPanel({ id: "words", title: "Word count", element: root });
+  host.registerCommand({ title: "Count words", run: () => panel.show() });
+  host.on("preview", () => button.click());
+});
+```
+
+| `host.` | Does |
+|---------|------|
+| `fetch(path, { method, json, headers })` | Calls the plugin's route `/api/plugins/<name>/<path>` with the session token and the current workspace, and returns the parsed JSON (throws with the server's `detail` on an error). |
+| `registerPanel({ id, title, element, placement, size })` | Adds a dock panel (`placement`: `right`, the default, `left` or `bottom`), closed until shown, and a **Show *title*** command. Returns `{ show, hide, isShown }`. An open panel is restored with the saved layout. |
+| `registerCommand({ title, run })` | Adds an entry to the command palette (**F1**, or **Ctrl+Shift+P**). |
+| `addTokens({ rules, colors })` | Monarch tokenizer rules for Markdown files (tried before the built-in ones) and theme colours for their tokens (light theme). |
+| `on("file" \| "preview" \| "editor", handler)` | Called with the path when another file becomes active, with `{ path }` after each preview update, and with the Monaco source editor once it exists (at once if it already does: add editor actions here). |
+| `activeFile()`, `source()` | The open file's path and its current (possibly unsaved) text. |
+| `editor()`, `buffers()`, `lintIssues()` | The Monaco source editor (or `null`), every unsaved file as `{ path: text }`, and the last **Check workspace** results. |
+| `readFile(path)`, `openFile(path)` | A file's text (its unsaved buffer, else the saved file; `null` if there is none), and opening a file in the editor. |
+| `replaceSource(path, text)`, `createFile(path, text)` | Open a file and replace its text as one undoable, unsaved edit; create a new workspace file and open it. |
+| `dialog(title, body, actions, wide)`, `refreshPreview()` | The editor's modal dialog (`actions`: `{ label, run(dialog), primary, danger }`; returns the `<dialog>`), and re-rendering the preview now. |
+| `toast(message, isError)`, `el(tag, className, text)`, `icon(name)` | The editor's notification and DOM helpers. |
+
+A script that throws, or fails to load, is reported in a toast; the editor carries on.
+`md-doc-web-editor/tests/demo_plugin` is a complete example, exercised by
+`tests/browser/plugins.cjs`.
+
+<a id="llm"></a>
+
+## LLM integration
+
+The `llm` [plugin](#plugins) lets md-doc use a language model to draft, review and fix
+documents, answer questions about them, and fill parts of a document at build time. It is
+**off by default**: nothing is sent anywhere until `llm: true` is set, and builds without it
+behave exactly as before.
+
+It is installed on request: `md-doc plugins install llm`, `md-doc setup`, or by hand
+`uv sync --group llm` (a plain `uv sync` leaves it out).
+It needs no extra dependency. Without the plugin, `md-doc ai` does not exist, an
+`<!-- ai: … -->` directive is an ordinary HTML comment, `{{ ai("…") }}` is an undefined
+variable, and the `llm*` and `brief` keys are unvalidated values like any other unknown key.
+
+Four kinds of endpoint are supported:
+
+| `llm_provider` | Talks to | Credentials |
+|---|---|---|
+| `openai` | `POST {llm_base_url}/chat/completions`: OpenAI, OpenRouter, Azure OpenAI, or any self-hosted server with the same API | key in the variable named by `llm_api_key_env` (default `OPENAI_API_KEY`); optional for servers that need none |
+| `anthropic` | the Anthropic Messages API (`{llm_base_url}/v1/messages`) | `ANTHROPIC_API_KEY` (or `llm_api_key_env`) |
+| `claude-code` | your installed `claude` command | your existing Claude Code login; no key in md-doc |
+| `codex` | your installed `codex` command | your existing Codex login; no key in md-doc |
+
+<a id="llm-setup"></a>
+
+### Setup
+
+Put the connection in your **user** settings file, `~/.config/md-doc/llm.yml`
+(`$XDG_CONFIG_HOME/md-doc/llm.yml`; another path with `MD_DOC_LLM_CONFIG`). It uses the same
+keys as `_meta.yml`:
+
+```yaml
+# OpenAI
+llm: true
+llm_provider: openai
+llm_model: <model id>
+```
+
+```yaml
+# Any OpenAI-compatible server (self-hosted or a gateway)
+llm: true
+llm_provider: openai
+llm_base_url: http://gpu-box.internal:8000/v1
+llm_model: my-model
+llm_api_key_env: GATEWAY_TOKEN   # omit if the server needs no key
+```
+
+```yaml
+# Anthropic API
+llm: true
+llm_provider: anthropic
+llm_model: <model id>
+```
+
+```yaml
+# Your Claude Code or Codex login
+llm: true
+llm_provider: claude-code       # or: codex
+# llm_model: <model id>         # optional; the CLI's default otherwise
+```
+
+The `openai` and `anthropic` providers need `llm_model`; md-doc does not choose a model for
+you. Check the setup with `md-doc ai ping` (and `md-doc doctor`, which reports the settings
+without making a request).
+
+**Where settings come from** (later wins): built-in defaults → the user file → the project
+`_meta.yml` cascade and frontmatter → `MD_DOC_LLM_*` [environment variables](#commands-environment-variables)
+→ the `--provider`, `--model` and `--base-url` flags of an `md-doc ai` command.
+
+**Connection keys are user-level only.** `llm_provider`, `llm_base_url` and `llm_api_key_env`
+are ignored (with a warning, and a lint warning) when they appear in a `_meta.yml` or
+frontmatter. A workspace you cloned could otherwise send your API key to its own server, or
+make a build start a command-line agent. A project may set `llm`, `llm_model`, the generation
+limits and `llm_cache`. API keys are never written in any config file, only the *name* of the
+environment variable that holds one; a key named `api_key` or `…_api_key` is a lint error.
+
+<a id="llm-brief"></a>
+
+### The brief
+
+`brief` is a config key that says what the documents are for: who reads them, the tone,
+house rules, terminology, and what must never be said. Set it in any `_meta.yml` or in a
+document's frontmatter; like every key, the deepest one wins, so a client folder can replace
+its workspace's brief and a document can replace its folder's:
+
+```yaml
+# workspace/acme/_meta.yml
+brief: Acme is an insurance broker. UK English. Never quote premiums.
+```
+
+```yaml
+# workspace/acme/clients/stormfront/_meta.yml
+brief: |
+  Fleet insurance for Stormfront. The reader is their CFO: formal and brief.
+  Acme house rules apply: UK English, never quote premiums.
+```
+
+The brief never changes how a document builds. Every LLM request about a document or folder
+carries the brief that applies there (`md-doc ai`, build-time generation and the editor's
+assistant), and it is part of the cache key of [generated content](#llm-generation), so
+editing it regenerates. `md-doc lint` reports a brief that is not text. Keep it short: a
+paragraph or two.
+
+<a id="llm-commands"></a>
+
+### Commands
+
+All of them are under [`md-doc ai`](#commands-ai):
+
+```bash
+md-doc ai ping                                   # is the endpoint answering?
+md-doc ai draft notes.txt -o workspace/acme/q3-report.md           # notes → a finished document
+md-doc ai draft call.txt old.docx -o workspace/acme/kickoff.md --as deck
+md-doc ai review workspace/acme/proposal.md      # proofread → CriticMarkup suggestions
+md-doc ai fix workspace/acme/                    # fix what md-doc lint reports
+md-doc ai ask workspace/acme/contract.md "What are the termination terms?"
+md-doc ai agent workspace/acme "Write a renewal letter for Stormfront from notes/renewal.txt"
+md-doc ai agent workspace/acme/clients/stormfront   # interactive session
+```
+
+**The agent.** Every command above runs the same authoring agent with a different task. It
+reads the [brief](#llm-brief), the authoring rules at the top of this handbook and the
+sections of it that the task needs, then works through tools: list and read files (Word, PDF,
+PowerPoint, Excel and HTML are read as Markdown), read the merged config, the brief and merge
+fields, write or edit files, and run `lint` and `build` on what it wrote, fixing what lint
+reports. Its limits:
+
+- It reads anywhere in the project but **writes only inside the folder you name** (for `draft`,
+  the output's folder), only `.md`, `.yml`, `.yaml`, `.css`, `.txt`, `.csv` and `.json` files,
+  and never in hidden folders or `.env` files.
+- It shows a diff and **asks before every write** (`y`es, `n`o, `a`ll); `--yes` writes without
+  asking and `--dry-run` shows the diffs and writes nothing. `ask` and `agent --read-only` offer
+  no write tools at all.
+- It stops after `llm_agent_max_steps` tool rounds (default 30).
+
+With `claude-code` or `codex` the CLI is the agent: md-doc starts it in the target folder with
+the same rules and brief, allows edits there (Claude Code: `Read`, `Edit`, `Write`, `Glob`,
+`Grep` and `md-doc` shell commands only; Codex: its `workspace-write` sandbox, or `read-only`
+for `ask`, `--read-only` and `--dry-run`) and asks once before starting unless `--yes` is given.
+
+**Review.** `md-doc ai review` writes its suggestions as [CriticMarkup](#markdown-review-markup)
+(`{~~old~>new~~}`, `{++added++}`, `{--removed--}`, `{==text==}{>>comment<<}`) into the document,
+or into `--output`. Build with `--review show` to see them as coloured marks in the PDF and
+tracked changes in Word, or accept them all with a normal build.
+
+<a id="llm-generation"></a>
+
+### Generating content at build time
+
+A document can ask the model for part of its text. The result is generated during
+`md-doc build` and inserted before the Markdown is converted, so every format gets the same
+text.
+
+```markdown
+<!-- ai: Write a two-sentence executive summary of this document. -->
+
+<!-- ai context=section: List the three biggest risks in this section as bullets. -->
+
+<!-- ai: Rewrite for a non-technical reader, keeping every figure. -->
+The cohort exhibited a statistically significant 12% reduction in churn (p < 0.01) …
+<!-- /ai -->
+
+Tagline: {{ ai("A one-line tagline for " ~ product) }}
+```
+
+- A one-line directive is replaced by the result. `context=` chooses what the model sees with
+  the prompt: `document` (default: the whole rendered document), `section` (the heading section
+  the directive sits in) or `none`.
+- A **block** (a directive followed by text and `<!-- /ai -->`) sends the enclosed text and is
+  replaced by the result.
+- `{{ ai("…") }}` returns a short inline result; Jinja variables can build the prompt. An
+  optional second argument is literal context text. A config key named `ai` keeps its value
+  and hides the function.
+- The model also gets the [brief](#llm-brief) and the document's `title`, `product`,
+  `document_type`, `author` and `audience`. It is told to use only the facts it was given.
+- Directives inside code blocks are left alone. The prompt can span several lines inside the
+  comment. These are [plugin directives](#plugins-directives), expanded after Jinja and before
+  Markdown.
+
+**Cache.** Each result is saved in `.md-doc/ai-cache/` at the repo root, keyed on the prompt,
+its context, the brief and that metadata, not on the model. Rebuilding reuses it, so output is
+stable; change the prompt or the source text and that one directive regenerates. Commit the
+folder to let teammates without LLM access (or CI) build identical documents. `md-doc build
+--ai-refresh` (also on `export`) regenerates everything; `md-doc ai cache list` and
+`md-doc ai cache clear` inspect and remove entries; `llm_cache: false` stops saving new results.
+
+**When the LLM is off** (or unreachable from where you build), cached results are still used. A
+directive with nothing cached renders empty (a block keeps its original text), the build log
+warns, and `md-doc lint` warns about the document. A generation that *fails* while the LLM is on
+(bad key, endpoint down) fails that document's build with the provider's error. Only `build` and
+`export` call the model ([render mode](#plugins-render-modes) `build`); `md-doc lint`, the web
+editor's previews and `render_document()` only ever read the cache.
+
+<a id="llm-editor"></a>
+
+### In the web editor
+
+The [web editor](../md-doc-web-editor/README.md#ai-assistant) gets an **AI assistant** panel
+(command palette: *Show AI assistant*) with the same settings. It shows where requests go, the
+connection status with **Test connection**, the [brief](#llm-brief) for the open document (also
+with AI off), and the status of the document's build-time `ai` parts with **Generate**. With AI
+on it adds a conversation (ask, draft, review, fix lint) and inline actions on a selection
+(shorten, proofread as suggestions, rewrite, explain). The editor never lets the model write
+your files: each request runs in a snapshot that includes your unsaved buffers, and its changes
+come back as diffs you accept into the editor and then save as usual.
+
+<a id="llm-python"></a>
+
+### From Python
+
+```python
+from pathlib import Path
+
+from md_doc import api
+from md_doc_llm.providers import get_provider
+from md_doc_llm.settings import resolve_settings
+
+settings = resolve_settings(api.load_config(Path("report.md")))  # user file + project + env
+reply = get_provider(settings.require_enabled()).complete(
+    "You are terse.", [{"role": "user", "content": "Say hello"}]
+)
+markdown = api.render_document(Path("report.md"), mode="build")  # generate ai parts
 ```
 
 <a id="workspace-setup"></a>

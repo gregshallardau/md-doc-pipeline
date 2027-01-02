@@ -11,6 +11,9 @@ The server is intentionally small.  Five categories of endpoint:
                                     into a shared template
   * ``/api/build``               — run ``md-doc build`` and return a token
   * ``/api/build/{token}``       — stream the built PDF/DOCX
+  * ``/api/plugins``, ``/api/plugins/<name>/…``
+                                  — editor extensions from md-doc plugins
+                                    (``extensions.py``; token required on every method)
 
 The HTML/JS/CSS that drives the SPA lives under ``static/``.
 """
@@ -21,6 +24,8 @@ import re
 import os
 import shutil
 import asyncio
+import zipfile
+from collections import deque
 from contextlib import asynccontextmanager
 import secrets
 import sys
@@ -38,6 +43,8 @@ from pydantic import BaseModel
 
 from md_doc.config import _find_repo_root
 
+from .extensions import plugin_route
+from .plugin_manager import PluginManager, install_plugin_manager
 from .workspaces import Workspace, discover, find_project
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
@@ -62,6 +69,8 @@ class RefactorRequest(BaseModel):
     path: str = ""
     min_docs: int = 2
     min_chars: int = 80
+    similarity: float = 0.9
+    heading_levels: bool = False
     key: str
     name: str
     documents: list[str]
@@ -76,6 +85,18 @@ class IgnoreRequest(BaseModel):
     name: str = ""
 
 
+class UndoRequest(BaseModel):
+    path: str = ""
+    id: str
+    force: bool = False
+
+
+class InlineRequest(BaseModel):
+    path: str
+    name: str
+    revision: str | None = None
+
+
 class ChartSource(BaseModel):
     source: str
 
@@ -85,10 +106,16 @@ class BuildRequest(BaseModel):
     format: str = "pdf"
 
 
+class WorkspaceExportRequest(BaseModel):
+    path: str = ""  # folder inside the workspace; empty = workspace root
+    format: str = ""  # "" = per-document config, else pdf|docx|dotx|pptx|all
+
+
 def create_app(
     workspace: Path | None = None,
     *,
     project: Path | None = None,
+    plugin_manager: PluginManager | None = None,
     allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     """Build a FastAPI app.
@@ -97,9 +124,13 @@ def create_app(
     Without it the app discovers the project's workspaces (local ``workspace/*`` folders and the
     names in ``workspace/remote-workspaces.yml``) on every request; each is a top-level folder and
     the first segment of every API path. *project* is where discovery starts (default: the
-    current directory). *allowed_hosts* restricts the ``Host`` header (blocks DNS rebinding); the
-    default ``None`` accepts any host.
+    current directory). *plugin_manager* decides whether the Plugins menu may install
+    (``md-doc-edit`` allows it on a loopback address); without it the menu only lists.
+    *allowed_hosts* restricts the ``Host`` header (blocks DNS rebinding); the default
+    ``None`` accepts any host.
     """
+    if plugin_manager is None:
+        plugin_manager = PluginManager()
     fixed: Workspace | None = None
     if workspace is not None:
         root = Path(workspace).resolve()
@@ -108,9 +139,9 @@ def create_app(
         fixed = Workspace(root.name, root)
     project_root = find_project(project)
 
-    # App-owned storage: an idle sweeper and shutdown cleanup bound disk usage.
-    storage = Path(tempfile.gettempdir()) / "md-doc-edit-builds"
-    storage.mkdir(mode=0o700, exist_ok=True)
+    # App-owned storage in the user cache folder (never the workspace): an idle
+    # sweeper and shutdown cleanup bound disk usage.
+    storage = _build_storage(fixed.root if fixed else project_root)
     # Recover abandoned app directories after a crash. Live apps touch their root
     # every minute; allow the full build timeout plus token TTL before removal.
     for orphan in storage.iterdir():
@@ -136,11 +167,26 @@ def create_app(
                 builds.pop(token, None)
                 shutil.rmtree(build_root / token, ignore_errors=True)
 
+    def prune_state() -> None:
+        """Apply history retention and trash expiry at most once a day."""
+        from md_doc.editor_state import get_db
+
+        try:
+            db = get_db()
+            if db.prune_due():
+                db.prune()
+        except Exception as exc:  # noqa: BLE001 - maintenance must not stop the editor
+            import logging
+
+            logging.getLogger(__name__).warning("Editor state maintenance failed: %s", exc)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async def sweep() -> None:
             while True:
+                await asyncio.to_thread(prune_state)
                 prune_builds()
+                prune_ws_exports()
                 if hasattr(app.state, "studio"):
                     await app.state.studio.prune_sessions()
                 for child in getattr(app.state, "workspace_apps", {}).values():
@@ -188,6 +234,18 @@ def create_app(
                 origin
                 and hasattr(app.state, "studio")
                 and request.headers.get("x-editor-token") != app.state.studio.token
+            ):
+                return JSONResponse(
+                    {"detail": "Editor session expired; reload the page"}, status_code=403
+                )
+        if plugin_route(request.url.path):
+            # Plugin routes are third-party code: every method needs the session token
+            # and a same-site request, not just writes.
+            if request.headers.get("sec-fetch-site") == "cross-site":
+                return JSONResponse({"detail": "Cross-site requests are not allowed"}, 403)
+            if (
+                not hasattr(app.state, "studio")
+                or request.headers.get("x-editor-token") != app.state.studio.token
             ):
                 return JSONResponse(
                     {"detail": "Editor session expired; reload the page"}, status_code=403
@@ -310,7 +368,7 @@ def create_app(
     # ── Read / write files ───────────────────────────────────────────────────
 
     @app.get("/api/asset")
-    def read_asset(path: str):
+    def read_asset(path: str, download: bool = False):
         import mimetypes
 
         full = _safe_path(path)
@@ -323,8 +381,11 @@ def create_app(
             filename=full.name,
             content_disposition_type=(
                 "inline"
-                if media == "application/pdf"
-                or (media.startswith("image/") and media != "image/svg+xml")
+                if not download
+                and (
+                    media == "application/pdf"
+                    or (media.startswith("image/") and media != "image/svg+xml")
+                )
                 else "attachment"
             ),
         )
@@ -400,7 +461,7 @@ def create_app(
     def chart_config(path: str | None = None) -> JSONResponse:
         """Vega config for the chart wizard's preview, in this document's theme."""
         from md_doc import charts
-        from md_doc.mermaid import diagram_theme
+        from md_doc.api import diagram_theme
 
         theme = None
         if path:
@@ -455,7 +516,7 @@ def create_app(
     # ── Shared-content refactor ───────────────────────────────────────────────
 
     _FRAGMENT_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,60}")
-    _IGNORED_FILE = ".editor-ignored-matches.json"
+    _MATCH_KEY = re.compile(r"[tf]?[0-9a-f]{15,16}")
 
     def _api_path(ws: Workspace, path: Path) -> str:
         return _prefix(ws) + path.relative_to(ws.root).as_posix()
@@ -467,15 +528,17 @@ def create_app(
         return "project:" + path.relative_to(_find_repo_root(ws.root)).as_posix()
 
     def _ignored(ws: Workspace) -> dict[str, Any]:
-        import json
+        from .state_db import ignored
 
-        try:
-            data = json.loads((ws.root / _IGNORED_FILE).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        return ignored(ws.root)
 
-    def _refactor_groups(path: str, min_docs: int, min_chars: int):
+    def _refactor_groups(
+        path: str,
+        min_docs: int,
+        min_chars: int,
+        similarity: float = 0.9,
+        heading_levels: bool = False,
+    ):
         from md_doc.refactor import find_shared_sections
 
         ws, folder = _locate(path)
@@ -483,129 +546,232 @@ def create_app(
             raise HTTPException(400, "Choose a folder to scan")
         if not 2 <= min_docs <= 100 or not 10 <= min_chars <= 10_000:
             raise HTTPException(400, "Minimum documents or characters out of range")
-        return ws, find_shared_sections(folder, min_docs, min_chars)
+        if not 0.5 <= similarity <= 1:
+            raise HTTPException(400, "Similarity must be between 50% and 100%")
+        # The folder is compared with the whole workspace, so text it shares with a
+        # sibling folder is found; only matches with a copy in the folder are listed.
+        return ws, find_shared_sections(
+            folder,
+            min_docs,
+            min_chars,
+            within=ws.root,
+            similarity=similarity,
+            heading_levels=heading_levels,
+        )
 
-    @app.get("/api/refactor/scan")
-    def refactor_scan(path: str = "", min_docs: int = 2, min_chars: int = 80) -> JSONResponse:
-        from md_doc.refactor import _discover
+    def _segments(text: str, other: str) -> list[list[Any]]:
+        """``text`` cut into [piece, differs-from-``other``] runs, word by word."""
+        from difflib import SequenceMatcher
 
+        mine = re.findall(r"\s+|\w+|[^\w\s]", text)
+        theirs = re.findall(r"\s+|\w+|[^\w\s]", other)
+        out: list[list[Any]] = []
+        matcher = SequenceMatcher(None, mine, theirs, autojunk=False)
+        for tag, a, b, _, _ in matcher.get_opcodes():
+            piece = "".join(mine[a:b])
+            if piece:
+                changed = tag != "equal" and bool(piece.strip())
+                if out and out[-1][1] == changed:
+                    out[-1][0] += piece
+                else:
+                    out.append([piece, changed])
+        return out
+
+    def _group_json(ws: Workspace, g: Any, ignored: dict[str, Any]) -> dict[str, Any]:
         from .snapshots import revision
 
-        ws, groups = _refactor_groups(path, min_docs, min_chars)
+        lines = g.text.splitlines()
+        texts = [o.text[:20_000] for o in g.occurrences]
+        reference = texts[0] if texts else ""
+        other = next((t for t in texts[1:] if t != reference), reference)
+        return {
+            "key": g.key,
+            "id": g.id,
+            "kind": g.kind,
+            "name": g.field_name if g.kind == "frontmatter" else g.name,
+            "existing": g.existing,
+            "ignored": g.key in ignored,
+            "score": g.score,
+            "applicable": g.applicable,
+            "reason": g.reason,
+            "target": _display_path(ws, g.target),
+            "chars": g.chars,
+            "copies": len(g.occurrences),
+            "lines": len(lines),
+            "preview": "\n".join(lines[:8]),
+            "text": g.text[:20_000],
+            "parts": [
+                {
+                    "name": part.name,
+                    "target": _display_path(ws, part.target),
+                    "text": part.text[:20_000],
+                    "existing": part.existing,
+                }
+                for part in g.parts
+            ],
+            "variables": [{"name": v.name, "config": v.config} for v in g.variables],
+            "value": None if g.kind != "frontmatter" else str(g.value),
+            "overrides": [_api_path(ws, p) for p in g.overrides if p.is_relative_to(ws.root)],
+            "occurrences": [
+                {
+                    "path": _api_path(ws, o.doc.path),
+                    "line": o.start_line,
+                    "endLine": o.end_line,
+                    "revision": revision(o.doc.path.read_bytes()),
+                    "inline": o.inline,
+                    "values": o.values,
+                    "segments": _segments(text, other if n == 0 else reference),
+                }
+                for n, (o, text) in enumerate(zip(g.occurrences, texts))
+            ],
+        }
+
+    @app.get("/api/refactor/scan")
+    def refactor_scan(
+        path: str = "",
+        min_docs: int = 2,
+        min_chars: int = 80,
+        similarity: float = 0.9,
+        heading_levels: bool = False,
+    ) -> JSONResponse:
+        from md_doc.refactor import _discover
+
+        ws, groups = _refactor_groups(path, min_docs, min_chars, similarity, heading_levels)
         scanned = len(_discover(_locate(path)[1]))
         ignored = _ignored(ws)
-        result = []
-        for g in groups:
-            lines = g.text.splitlines()
-            result.append(
-                {
-                    "key": g.key,
-                    "name": g.name,
-                    "existing": g.existing,
-                    "ignored": g.key in ignored,
-                    "target": _display_path(ws, g.target),
-                    "chars": g.chars,
-                    "copies": len(g.occurrences),
-                    "lines": len(lines),
-                    "preview": "\n".join(lines[:8]),
-                    "text": g.text[:20_000],
-                    "occurrences": [
-                        {
-                            "path": _api_path(ws, o.doc.path),
-                            "line": o.start_line,
-                            "endLine": o.end_line,
-                            "revision": revision(o.doc.path.read_bytes()),
-                        }
-                        for o in g.occurrences
-                    ],
-                }
-            )
+        result = [_group_json(ws, g, ignored) for g in groups]
         return JSONResponse({"scanned": scanned, "groups": result})
 
     @app.post("/api/refactor/ignore")
     def refactor_ignore(req: IgnoreRequest) -> JSONResponse:
         """Hide (or restore) a match so it moves to the panel's Hidden list."""
-        import json
+        from .state_db import set_ignored
 
-        from .snapshots import atomic_write
-
-        if not re.fullmatch(r"t?[0-9a-f]{15,16}", req.key):
+        if not _MATCH_KEY.fullmatch(req.key):
             raise HTTPException(400, "Unknown match")
         ws, _ = _locate(req.path)
         with write_lock:
-            data = _ignored(ws)
-            if req.ignored:
-                data[req.key] = {"name": req.name[:120]}
-            else:
-                data.pop(req.key, None)
-            atomic_write(ws.root / _IGNORED_FILE, json.dumps(data, indent=2, sort_keys=True) + "\n")
+            _ignored(ws)  # import a legacy file first, so un-hiding sticks
+            set_ignored(ws.root, req.key, req.ignored, req.name[:120])
         return JSONResponse({"ok": True, "ignored": req.ignored})
+
+    def _chosen_group(req: RefactorRequest) -> tuple[Workspace, Any]:
+        """The match ``req`` names, narrowed to the chosen documents, named and placed."""
+        from .snapshots import revision
+
+        ws, groups = _refactor_groups(
+            req.path, req.min_docs, req.min_chars, req.similarity, req.heading_levels
+        )
+        group = next((g for g in groups if g.key == req.key), None)
+        if group is None:
+            raise HTTPException(409, "This text changed on disk; scan again")
+        if not group.applicable:
+            raise HTTPException(422, f"Not applied: {group.reason}")
+        name = req.name.strip().removesuffix(".md")
+        new_template = not group.existing and group.kind != "frontmatter"
+        if not new_template:
+            if not req.documents:
+                raise HTTPException(400, "Choose at least one document")
+        else:
+            if not _FRAGMENT_NAME.fullmatch(name) or name.endswith("."):
+                raise HTTPException(
+                    400, "Name may use lowercase letters, digits, '-', '_' and '.' only"
+                )
+            if len(set(req.documents)) < 2:
+                raise HTTPException(400, "Choose at least two documents")
+        chosen = set(req.documents)
+        group.occurrences = [o for o in group.occurrences if _api_path(ws, o.doc.path) in chosen]
+        if {_api_path(ws, o.doc.path) for o in group.occurrences} != chosen:
+            raise HTTPException(409, "A chosen document no longer has this text; scan again")
+        stale = [
+            _api_path(ws, o.doc.path)
+            for o in group.occurrences
+            if revision(o.doc.path.read_bytes()) != req.revisions.get(_api_path(ws, o.doc.path))
+        ]
+        if stale:
+            raise HTTPException(
+                409, {"message": "Changed on disk since the scan: " + ", ".join(stale)}
+            )
+        if new_template:
+            # Includes only resolve from a templates/ folder in the documents' common
+            # folder or one of its parents, so those are the only valid locations.
+            common = Path(os.path.commonpath([o.doc.path.parent for o in group.occurrences]))
+            allowed = [common / "templates"]
+            for parent in common.parents:
+                if not parent.is_relative_to(ws.root):
+                    break
+                allowed.append(parent / "templates")
+            chosen_dir = allowed[0] if req.folder is None else _locate(req.folder)[1]
+            if chosen_dir not in allowed:
+                raise HTTPException(
+                    400, "Templates must live in a templates folder shared by every document"
+                )
+            group.rename(name, chosen_dir)
+            for part in group.parts:
+                if part.target.exists():
+                    raise HTTPException(409, f"{_api_path(ws, part.target)} already exists")
+        return ws, group
+
+    def _refactor_write(target: Path, text: str) -> None:
+        from .snapshots import atomic_write, preserve_revision
+
+        if target.exists():
+            preserve_revision(target, target.read_bytes())
+        preserve_revision(target, text.encode("utf-8"))
+        atomic_write(target, text)
+
+    def _refactor_remove(target: Path) -> None:
+        from .snapshots import preserve_revision
+
+        if target.is_file():
+            preserve_revision(target, target.read_bytes())
+            target.unlink()
+
+    def _diff(before: str, after: str, label: str) -> str:
+        from difflib import unified_diff
+
+        return "".join(
+            unified_diff(
+                before.replace("\r", "").splitlines(keepends=True),
+                after.replace("\r", "").splitlines(keepends=True),
+                f"a/{label}",
+                f"b/{label}",
+            )
+        )
+
+    @app.post("/api/refactor/preview")
+    def refactor_preview(req: RefactorRequest) -> JSONResponse:
+        """The files a match would write, as text and diffs; nothing is written."""
+        from md_doc.refactor import plan
+
+        ws, group = _chosen_group(req)
+        try:
+            changes = plan([group])
+        except (ValueError, FileExistsError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        files = []
+        for path, (before, after) in sorted(changes.files.items()):
+            label = _display_path(ws, path)
+            files.append(
+                {
+                    "path": label,
+                    "new": before is None,
+                    "text": after if before is None else None,
+                    "diff": _diff(before or "", after, label),
+                }
+            )
+        return JSONResponse({"files": files})
 
     @app.post("/api/refactor/apply")
     def refactor_apply(req: RefactorRequest) -> JSONResponse:
-        from md_doc.refactor import apply_groups
+        from md_doc.refactor import apply_refactor
 
-        from .snapshots import atomic_write, preserve_revision, revision
+        from .snapshots import revision
 
         with write_lock:
-            ws, groups = _refactor_groups(req.path, req.min_docs, req.min_chars)
-            group = next((g for g in groups if g.key == req.key), None)
-            if group is None:
-                raise HTTPException(409, "This text changed on disk; scan again")
-            name = req.name.strip().removesuffix(".md")
-            if group.existing:
-                if not req.documents:
-                    raise HTTPException(400, "Choose at least one document")
-            else:
-                if not _FRAGMENT_NAME.fullmatch(name) or name.endswith("."):
-                    raise HTTPException(
-                        400, "Name may use lowercase letters, digits, '-', '_' and '.' only"
-                    )
-                if len(set(req.documents)) < 2:
-                    raise HTTPException(400, "Choose at least two documents")
-            chosen = set(req.documents)
-            group.occurrences = [
-                o for o in group.occurrences if _api_path(ws, o.doc.path) in chosen
-            ]
-            if {_api_path(ws, o.doc.path) for o in group.occurrences} != chosen:
-                raise HTTPException(409, "A chosen document no longer has this text; scan again")
-            stale = [
-                _api_path(ws, o.doc.path)
-                for o in group.occurrences
-                if revision(o.doc.path.read_bytes()) != req.revisions.get(_api_path(ws, o.doc.path))
-            ]
-            if stale:
-                raise HTTPException(
-                    409, {"message": "Changed on disk since the scan: " + ", ".join(stale)}
-                )
-            if not group.existing:
-                group.name = name
-                group.include = f"{name}.md"
-                # Includes only resolve from a templates/ folder in the documents' common
-                # folder or one of its parents, so those are the only valid locations.
-                common = Path(os.path.commonpath([o.doc.path.parent for o in group.occurrences]))
-                allowed = [common / "templates"]
-                for parent in common.parents:
-                    if not parent.is_relative_to(ws.root):
-                        break
-                    allowed.append(parent / "templates")
-                chosen_dir = allowed[0] if req.folder is None else _locate(req.folder)[1]
-                if chosen_dir not in allowed:
-                    raise HTTPException(
-                        400, "Templates must live in a templates folder shared by every document"
-                    )
-                group.target = chosen_dir / f"{name}.md"
-                if group.target.exists():
-                    raise HTTPException(409, f"{_api_path(ws, group.target)} already exists")
-
-            def write(target: Path, text: str) -> None:
-                if target.exists():
-                    preserve_revision(target, target.read_bytes())
-                    preserve_revision(target, text.encode("utf-8"))
-                atomic_write(target, text)
-
+            ws, group = _chosen_group(req)
             try:
-                apply_groups([group], _find_repo_root(ws.root), write=write)
+                done = apply_refactor([group], _find_repo_root(ws.root), write=_refactor_write)
             except Exception as exc:
                 raise HTTPException(422, f"Nothing was changed: {exc}") from exc
             return JSONResponse(
@@ -613,6 +779,8 @@ def create_app(
                     "ok": True,
                     "template": _display_path(ws, group.target),
                     "existing": group.existing,
+                    "kind": group.kind,
+                    "undo": done.id,
                     "changed": [
                         {
                             "path": _api_path(ws, o.doc.path),
@@ -621,6 +789,76 @@ def create_app(
                         for o in group.occurrences
                     ],
                 }
+            )
+
+    @app.get("/api/refactor/history")
+    def refactor_history_list(path: str = "") -> JSONResponse:
+        """Recent refactors in this workspace's project, newest first."""
+        from md_doc.refactor import refactor_history
+
+        ws, _ = _locate(path)
+        return JSONResponse({"refactors": refactor_history(ws.root)})
+
+    @app.post("/api/refactor/undo")
+    def refactor_undo(req: UndoRequest) -> JSONResponse:
+        """Put back every file a refactor changed and delete the templates it created."""
+        from md_doc.editor_state import get_db
+        from md_doc.refactor import UndoConflict, undo_refactor
+
+        from .snapshots import revision
+
+        ws, _ = _locate(req.path)
+        record = get_db().refactor(req.id) if re.fullmatch(r"[0-9a-f]{8}", req.id) else None
+        if record is None or Path(record["root"]) != _find_repo_root(ws.root):
+            raise HTTPException(404, "Unknown refactor")
+        with write_lock:
+            try:
+                done = undo_refactor(
+                    req.id, force=req.force, write=_refactor_write, remove=_refactor_remove
+                )
+            except UndoConflict as exc:
+                paths = [_display_path(ws, p) for p in exc.paths if p.is_relative_to(ws.root)]
+                raise HTTPException(
+                    409,
+                    {"message": "Changed since the refactor: " + ", ".join(paths), "paths": paths},
+                ) from exc
+            except (LookupError, ValueError) as exc:
+                raise HTTPException(409, str(exc)) from exc
+        return JSONResponse(
+            {
+                "ok": True,
+                "restored": [
+                    {
+                        "path": _display_path(ws, p),
+                        "revision": revision(p.read_bytes()) if p.is_file() else None,
+                    }
+                    for p in done
+                    if p.is_relative_to(_find_repo_root(ws.root))
+                ],
+            }
+        )
+
+    @app.post("/api/refactor/inline")
+    def refactor_inline(req: InlineRequest) -> JSONResponse:
+        """Replace an include in one document with the template's text."""
+        from md_doc.refactor import inline_include
+
+        from .snapshots import revision
+
+        ws, full = _locate(req.path)
+        if not full.is_file() or full.suffix != ".md":
+            raise HTTPException(400, "Select a Markdown document")
+        with write_lock:
+            if req.revision is not None and revision(full.read_bytes()) != req.revision:
+                raise HTTPException(409, "Changed on disk; reload the document first")
+            try:
+                done = inline_include(
+                    full, req.name, _find_repo_root(full.parent), write=_refactor_write
+                )
+            except Exception as exc:
+                raise HTTPException(422, f"Nothing was changed: {exc}") from exc
+            return JSONResponse(
+                {"ok": True, "undo": done.id, "revision": revision(full.read_bytes())}
             )
 
     # ── Build (calls md-doc CLI as a sidecar) ─────────────────────────────────
@@ -715,6 +953,140 @@ def create_app(
             content_disposition_type="inline" if entry["format"] == "pdf" else "attachment",
         )
 
+    # ── Workspace export (builds the whole tree, returns a ZIP) ────────────────
+
+    # Every CLI line that names a processed document contains "→" (the
+    # dry-run listing and the per-document result lines), so counting them
+    # gives real progress without parsing timing output.
+    _DOC_LINE_MARKER = "\u2192"
+    ws_exports: dict[str, dict[str, Any]] = {}
+
+    def prune_ws_exports() -> None:
+        for job_id, job in list(ws_exports.items()):
+            if job["expires_at"] and job["expires_at"] < time.time():
+                ws_exports.pop(job_id, None)
+                shutil.rmtree(build_root / job_id, ignore_errors=True)
+
+    def _run_workspace_export(job_id: str, root: Path, fmt: str, tmp_dir: Path) -> None:
+        job = ws_exports[job_id]
+        try:
+            base = [sys.executable, "-m", "md_doc", "build", str(root), "--no-lint"]
+            fmt_args = ["--format", fmt] if fmt else []
+            dry = subprocess.run(
+                base + fmt_args + ["--dry-run"],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if dry.returncode != 0:
+                raise RuntimeError(
+                    (dry.stderr or dry.stdout or "").strip()[-500:] or "dry run failed"
+                )
+            total = sum(1 for line in (dry.stdout or "").splitlines() if _DOC_LINE_MARKER in line)
+            if total == 0:
+                raise RuntimeError("No Markdown documents found to build")
+            job["total"] = total
+            job["state"] = "running"
+            proc = subprocess.Popen(
+                base + ["-j", "4", "--output", str(tmp_dir)] + fmt_args,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            tail: deque[str] = deque(maxlen=40)
+            for line in proc.stdout:  # type: ignore[union-attr]
+                tail.append(line.rstrip())
+                if _DOC_LINE_MARKER in line:
+                    job["done"] += 1
+            proc.wait()
+            job["log"] = list(tail)
+            if proc.returncode != 0:
+                job["state"] = "failed"
+                job["error"] = ("Build failed:\n" + "\n".join(list(tail)[-15:])).strip()
+                return
+            job_dir = build_root / job_id
+            job_dir.mkdir(parents=True, exist_ok=True)
+            zip_path = job_dir / f"{root.name}-export.zip"
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                for output in sorted(tmp_dir.rglob("*")):
+                    if not output.is_file():
+                        continue
+                    rel = output.relative_to(tmp_dir)
+                    if any(part.startswith(".") for part in rel.parts):
+                        continue  # skip hidden incremental-build state
+                    archive.write(output, rel)
+            job["state"] = "succeeded"
+            job["filename"] = zip_path.name
+            job["expires_at"] = time.time() + _BUILD_TOKEN_TTL_SECS
+        except Exception as exc:
+            job["state"] = "failed"
+            job["error"] = str(exc)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    @app.post("/api/workspace/export")
+    def workspace_export(req: WorkspaceExportRequest) -> JSONResponse:
+        if req.format not in ("", "pdf", "docx", "dotx", "pptx", "all"):
+            raise HTTPException(status_code=400, detail="invalid format")
+        if req.path:
+            _ws, root = _locate(req.path)
+            if not root.is_dir():
+                raise HTTPException(status_code=400, detail="path must point to a folder")
+        elif fixed is not None:
+            root = fixed.root
+        else:
+            raise HTTPException(status_code=400, detail="no workspace selected")
+        prune_ws_exports()
+        job_id = secrets.token_urlsafe(16)
+        tmp_dir = build_root / ("tmp-" + job_id)
+        tmp_dir.mkdir(mode=0o700)
+        ws_exports[job_id] = {
+            "state": "queued",
+            "total": 0,
+            "done": 0,
+            "error": None,
+            "log": [],
+            "filename": None,
+            "expires_at": None,
+        }
+        threading.Thread(
+            target=_run_workspace_export,
+            args=(job_id, root, req.format, tmp_dir),
+            daemon=True,
+        ).start()
+        return JSONResponse({"job_id": job_id})
+
+    @app.get("/api/workspace/export/{job_id}")
+    def workspace_export_status(job_id: str) -> JSONResponse:
+        prune_ws_exports()
+        job = ws_exports.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="unknown or expired export job")
+        return JSONResponse(
+            {
+                "state": job["state"],
+                "total": job["total"],
+                "done": job["done"],
+                "error": job["error"],
+                "filename": job["filename"],
+                "log": job["log"][-20:],
+            }
+        )
+
+    @app.get("/api/workspace/export/{job_id}/download")
+    def workspace_export_download(job_id: str) -> FileResponse:
+        prune_ws_exports()
+        job = ws_exports.get(job_id)
+        if job is None or job["state"] != "succeeded":
+            raise HTTPException(status_code=404, detail="export is not ready")
+        job["expires_at"] = time.time() + _BUILD_TOKEN_TTL_SECS
+        return FileResponse(
+            build_root / job_id / job["filename"],
+            media_type="application/zip",
+            filename=job["filename"],
+        )
+
     # ── Static + index ────────────────────────────────────────────────────────
 
     from .studio import install_studio
@@ -722,9 +1094,26 @@ def create_app(
     install_studio(
         app, fixed.root if fixed else discover(project_root)[0].root, build_root, builds, write_lock
     )
+    from .state_db import install_state
+
+    install_state(
+        app, fixed.root if fixed else discover(project_root)[0].root, write_lock, _safe_path
+    )
     from .git_api import install_git
 
     install_git(app, fixed.root if fixed else discover(project_root)[0].root, write_lock)
+
+    # Plugin routes and static files, before /static (which would shadow /static/plugins).
+    from .extensions import install_extensions
+
+    extension_root = fixed.root if fixed else discover(project_root)[0].root
+    extensions = install_extensions(
+        app, extension_root, _find_repo_root(extension_root), write_lock, _safe_path
+    )
+
+    # The Plugins menu (md-doc plugins); one manager for this app and its workspace apps.
+    install_plugin_manager(app, plugin_manager)
+    plugin_manager.attach(app, extensions)
 
     from .static_assets import EditorStaticFiles
 
@@ -736,7 +1125,10 @@ def create_app(
 
     from .discovery import install_discovery
 
-    install_discovery(app, project_root, create_app, fixed=fixed)
+    manager = plugin_manager
+    install_discovery(
+        app, project_root, lambda root: create_app(root, plugin_manager=manager), fixed=fixed
+    )
     return app
 
 
@@ -749,6 +1141,18 @@ def _host_name(header: str) -> str:
     if header.startswith("["):
         return header[1:].partition("]")[0]
     return header.partition(":")[0]
+
+
+def _build_storage(project: Path) -> Path:
+    """Preview and build scratch space: the user cache folder, never the project."""
+    from md_doc.editor_state import cache_dir
+
+    storage = cache_dir() / "editor-builds"
+    if storage.resolve().is_relative_to(project.resolve()):
+        # A cache folder inside the project would end up in snapshots; use the temp dir.
+        storage = Path(tempfile.gettempdir()) / "md-doc-edit-builds"
+    storage.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return storage
 
 
 def _parse_frontmatter(text: str) -> dict[str, Any]:

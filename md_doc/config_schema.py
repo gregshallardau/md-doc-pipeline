@@ -17,6 +17,8 @@ from __future__ import annotations
 import difflib
 from typing import Any, Iterable
 
+from .accessibility import ACCESSIBILITY_MODES
+from .components import CALLOUT_STYLES
 from .config import is_boolish
 from .critic import MODES as REVIEW_MODES
 from .pdf_features import (
@@ -99,6 +101,7 @@ ENUM_KEYS: dict[str, set[str]] = {
     "bullet_style": {"leaf", "dot", "square", "diamond"},
     "slide_size": {"16:9", "4:3"},
     "slide_split": {"h1", "h2", "marker"},
+    "callout_style": set(CALLOUT_STYLES),
     "pdf_variant": set(PDF_VARIANTS),
     "chapter_break": set(CHAPTER_BREAKS),
     "heading_number_style": set(NUMBER_STYLES),
@@ -107,6 +110,7 @@ ENUM_KEYS: dict[str, set[str]] = {
     "review_markup": set(REVIEW_MODES),
     "header_layout": set(BAR_LAYOUTS),
     "footer_layout": set(BAR_LAYOUTS),
+    "accessibility": set(ACCESSIBILITY_MODES),
 }
 
 # Every documented key. Unknown keys outside this set trigger a warning.
@@ -135,6 +139,8 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "preserve_blank_lines",
         "preserve_line_breaks",
         "css_vars",
+        "callout_style",
+        "callouts",
         # slides (pptx)
         "pptx_template",
         "slide_size",
@@ -171,6 +177,9 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "cover_stripe",
         "cover_stripe_height",
         "cover_stripe_width",
+        "cover_stripe_color",
+        "cover_stripe_text",
+        "cover_meta_detail",
         # headers & footers
         "header_logo",
         "header_logo_position",
@@ -221,6 +230,7 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "keywords",
         # typography, numbering, navigation, page layout (PDF)
         "lang",
+        "accessibility",
         "fonts",
         "font_features",
         "numbered_headings_depth",
@@ -240,6 +250,8 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "review_markup",
         "review_author",
         "review_exports",
+        # build pipeline
+        "build_stages",
     }
     | BOOL_KEYS
 )
@@ -262,13 +274,20 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
     if not isinstance(config, dict):
         return issues
 
+    from .plugins import registry
+
+    plugin_keys = registry().config_keys
     for key, value in config.items():
+        if key not in KNOWN_KEYS and key in plugin_keys:
+            if not (isinstance(value, str) and "{{" in value):
+                issues.extend(_validate_plugin_key(plugin_keys[key][1], value))
+            continue
         if key not in KNOWN_KEYS:
             # Config keys double as Jinja variables, so arbitrary custom keys are
             # legitimate. Only flag a key that is a near-miss of a reserved
             # control key (likely a typo, e.g. ``cover_bard`` → ``cover_bar``);
             # stay silent otherwise.
-            hint = difflib.get_close_matches(key, KNOWN_KEYS, n=1, cutoff=0.8)
+            hint = difflib.get_close_matches(key, all_known_keys(), n=1, cutoff=0.8)
             if hint:
                 issues.append(
                     ("warning", f"Unknown config key '{key}' — did you mean '{hint[0]}'?")
@@ -289,6 +308,8 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
                     f"got {type(value).__name__} {value!r}",
                 )
             )
+        elif key == "accessibility" and isinstance(value, bool):
+            pass  # YAML reads a bare `off` as false (see accessibility_mode)
         elif key in ENUM_KEYS:
             allowed = ENUM_KEYS[key]
             for item in _norm_list(value):
@@ -340,6 +361,10 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
                         f"expected any of {sorted(VARIANTS)}",
                     )
                 )
+        elif key == "build_stages":
+            from .stages import config_problems
+
+            issues.extend(("error", problem) for problem in config_problems(value))
         elif key in {"pdf_attachments", "pdf_xmp"}:
             if not all(isinstance(item, str) for item in _norm_list(value)):
                 issues.append(("error", f"'{key}' must be a path or a list of paths"))
@@ -352,6 +377,51 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
                 )
 
     return issues
+
+
+def _validate_plugin_key(spec: Any, value: Any) -> list[Issue]:
+    """Type-check a value for a config key a plugin registered (a ``ConfigKey``)."""
+    key, kind = spec.name, spec.type
+    if kind == "bool" and not is_boolish(value):
+        return [("error", f"'{key}' must be true or false, got {type(value).__name__} {value!r}")]
+    if kind in ("int", "float"):
+        try:
+            if isinstance(value, bool):
+                raise ValueError
+            number = int(str(value)) if kind == "int" else float(value)
+        except (TypeError, ValueError):
+            return [("error", f"'{key}' must be a {'whole number' if kind == 'int' else 'number'}")]
+        if spec.range and not spec.range[0] <= number <= spec.range[1]:
+            low, high = spec.range
+            return [("error", f"'{key}' must be from {low:g} to {high:g}")]
+    if kind == "enum" and spec.choices:
+        bad = [i for i in _norm_list(value) if str(i).lower() not in spec.choices]
+        if bad:
+            return [
+                (
+                    "error",
+                    f"'{key}' has invalid value '{bad[0]}'; expected one of {sorted(spec.choices)}",
+                )
+            ]
+    if kind == "str" and not isinstance(value, str):
+        return [("error", f"'{key}' must be text")]
+    if kind == "list" and not isinstance(value, (list, str)) and value is not None:
+        return [("error", f"'{key}' must be a list")]
+    if kind == "map" and not isinstance(value, dict) and value is not None:
+        return [("error", f"'{key}' must be a mapping")]
+    return []
+
+
+def plugin_keys() -> dict[str, Any]:
+    """Config keys contributed by installed plugins: ``{name: ConfigKey}``."""
+    from .plugins import registry
+
+    return {name: spec for name, (_plugin, spec) in registry().config_keys.items()}
+
+
+def all_known_keys() -> frozenset[str]:
+    """Core keys plus the keys installed plugins register."""
+    return KNOWN_KEYS | frozenset(plugin_keys())
 
 
 def known_keys() -> Iterable[str]:
