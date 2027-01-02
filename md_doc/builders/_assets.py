@@ -1,7 +1,7 @@
 """Shared helpers for the docx and pptx builders.
 
-Image asset resolution and Mermaid-diagram rasterization are identical across
-the Office builders, so they live here to be imported by both without coupling
+Image asset resolution and SVG rasterization (diagrams, charts and other plugin
+figures) are identical across the Office builders, so they live here to be imported by both without coupling
 one builder to the other.
 """
 
@@ -30,11 +30,11 @@ _cairo_font_generation = 0
 
 def _refresh_cairo_fonts() -> None:
     global _cairo_font_generation
-    from .. import mermaid
+    from ..diagram_theme import font_generation
 
-    if mermaid.font_generation() == _cairo_font_generation:
+    if font_generation() == _cairo_font_generation:
         return
-    _cairo_font_generation = mermaid.font_generation()
+    _cairo_font_generation = font_generation()
     try:
         import cairocffi
 
@@ -85,38 +85,6 @@ def _svg_to_png(svg: str, scale: float = 2.0) -> tuple[bytes, int, int] | None:
         logger.warning("Mermaid SVG rasterization failed: %s", exc)
         return None
     return png, int(vb_w), int(vb_h)
-
-
-def _render_mermaid_to_images(
-    html: str, theme: dict[str, str] | None
-) -> tuple[str, list[tuple[bytes, int, int]]]:
-    """Replace mermaid code blocks in *html* with ``<img src="mermaid://N">``.
-
-    Returns the rewritten HTML and a list of ``(png_bytes, w_px, h_px)`` tuples
-    indexed by N. Diagrams that can't be rasterized (cairosvg missing or a parse
-    error) are left as-is so they still render as a code block.
-    """
-    from ..mermaid import _MERMAID_BLOCK_RE, _unescape_mermaid_source, render_to_svg
-
-    images: list[tuple[bytes, int, int]] = []
-
-    def _replace(m: re.Match) -> str:
-        source = _unescape_mermaid_source(m.group(1))
-        try:
-            svg = render_to_svg(source, theme)
-            png = _svg_to_png(svg)
-        except Exception as exc:
-            logger.warning("Mermaid render failed: %s", exc)
-            png = None
-        if png is None:
-            return m.group(0)  # leave original code block
-        images.append(png)
-        idx = len(images) - 1
-        # Natural size, as in the PDF; the builder caps it at the text width.
-        width = str(int(png[1]))
-        return f'<p><img src="mermaid://{idx}" width="{width}"></p>'
-
-    return _MERMAID_BLOCK_RE.sub(_replace, html), images
 
 
 def _resolve_asset(filename: str, doc_path: Path | None, repo_root: Path | None) -> Path | None:

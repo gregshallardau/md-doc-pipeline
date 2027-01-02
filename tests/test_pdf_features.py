@@ -731,7 +731,7 @@ def test_lint_accepts_balanced_blocks_and_existing_assets(tmp_path):
     (tmp_path / "data.csv").write_text("a")
     doc = tmp_path / "d.md"
     doc.write_text(
-        "---\ntitle: T\npdf_attachments: [data.csv]\n---\n# T\n\n"
+        "---\ntitle: T\nlang: en\npdf_attachments: [data.csv]\n---\n# T\n\n"
         "<!-- grid: 2 -->\na\n\nb\n<!-- /grid -->\n"
     )
     assert lint_file(doc, repo_root=tmp_path) == []

@@ -32,6 +32,7 @@ Built for document-heavy workflows — proposals, project reports, compliance do
 - **Merge field schema** — `_merge_fields.yml` at any level defines and documents available `[[fields]]`, cascading upward
 - **Document register** — JSON + Markdown index of all built outputs for audit trails
 - **Pluggable sync** — push outputs to Azure File Share, AWS S3, or a local path
+- **Plugins** — optional features live in `plugins/` and register fenced blocks, config keys and lint checks through a small versioned API (`md_doc.api`); installed from a checkout with `md-doc setup`, `md-doc plugins install` or the editor's Plugins menu ([plugins guide](docs/handbook.md#plugins))
 - **CI-ready** — reusable GitHub Actions workflow template
 
 ### Screenshots
@@ -76,7 +77,7 @@ md-doc doctor
 uv tool install "md-doc-pipeline[azure,s3,mermaid,charts] @ https://github.com/gregshallardau/md-doc-pipeline/releases/download/v0.4.0/md_doc_pipeline-0.4.0-py3-none-any.whl"
 ```
 
-`pip install <wheel URL>` works the same way inside a virtual environment. The browser editor, Neovim plugin and Filament plugin are installed from a checkout (below).
+`pip install <wheel URL>` works the same way inside a virtual environment. The released wheel is the core only: the browser editor, the Neovim and Filament plugins and the md-doc plugins under `plugins/`, including the Mermaid diagram renderer, are installed from a checkout (below; a plain `uv sync` installs them). From the wheel alone, `mermaid` blocks stay code blocks.
 
 **Option B: from a checkout** (for development, the editors and the example projects):
 
@@ -93,27 +94,28 @@ init.bat
 .venv\Scripts\activate
 ```
 
-The init script checks prerequisites, creates the virtual environment, and installs all dependencies. Or do it manually:
+The init script checks prerequisites, installs uv if needed, creates the virtual environment, installs md-doc with the browser editor and the default plugins, and on Linux offers WeasyPrint's system libraries. Then it hands over to **`md-doc setup`**: a checklist of the plugins and optional features this checkout offers, each with a one-line description and what it installs (size and system libraries). Pick what you want; setup installs it in one `uv sync` and finishes with `md-doc doctor`.
 
 ```bash
-uv venv
-source .venv/bin/activate  # on Windows: .venv\Scripts\activate
-uv sync --group dev
+uv run md-doc setup                      # the checklist again: add or remove items any time
+uv run md-doc setup --with mermaid,charts  # no questions (scripts, CI); or --all
+uv run md-doc plugins list               # what is offered and what is installed
+uv run md-doc plugins install llm        # one at a time; md-doc plugins remove llm
 ```
+
+Nobody needs to remember `uv sync --group …` or `--extra …` combinations: `md-doc setup` and `md-doc plugins` keep what is already installed and add or remove only what you name ([setup](docs/handbook.md#commands-setup), [plugins](docs/handbook.md#commands-plugins)). Without the init script: `uv sync`, then `uv run md-doc setup`.
 
 ### Browser editor
 
-From the repository root, install the editor in the same `.venv`:
+The editor is installed by default (`editor` in `md-doc setup`). Start it from the repository root:
 
 ```bash
-uv venv  # skip if .venv already exists
-uv sync --group editor
 uv run --offline --no-sync md-doc-edit --no-browser
 ```
 
 Open http://127.0.0.1:8765/. `--offline --no-sync` launches the installed
-environment without dependency downloads or syncing. If you choose to sync
-again, include `--group editor` to retain the editor. Activation is optional. For activated commands: `source .venv/bin/activate`
+environment without dependency downloads or syncing. If you sync by hand with
+`--no-default-groups`, include `--group editor` to keep the editor. Its **Plugins** menu (the plug button in the header) installs and removes plugins the same way as `md-doc setup`, while the editor listens on `127.0.0.1`. Activation is optional. For activated commands: `source .venv/bin/activate`
 (Linux/macOS), `.\.venv\Scripts\Activate.ps1` (PowerShell), or
 `.venv\Scripts\activate.bat` (Command Prompt), then run
 `md-doc-edit`. See the [editor guide](md-doc-web-editor/README.md) for details.
@@ -150,7 +152,15 @@ All `_` prefixed files (`_meta.yml`, `_theme.css`, `_merge_fields.yml`) are pipe
 **Author a draft with an agent:** paste the entire [handbook](docs/handbook.md)
 into your agent with your draft and the output you want. It includes the rules for documents,
 forms, Word templates and decks in one file; project config is optional. Save the returned
-Markdown in your project folder, then lint and build it.
+Markdown in your project folder, then lint and build it. Or let md-doc drive the model
+itself: with the `llm` plugin (`md-doc plugins install llm`), `llm: true` and an endpoint
+(OpenAI-compatible, Anthropic, or your Claude Code / Codex login), `md-doc ai draft`, `review`,
+`fix`, `ask` and `agent` read your project, write the document, then lint and build it
+([LLM integration](docs/handbook.md#llm)). A `brief:` key in `_meta.yml` tells people and the
+model what each folder's documents are for. Agents with skills support can use
+the [agent skills pack](.agents/skills/README.md) instead: the same handbook split into task
+recipes (workspaces, authoring, editing, charts and diagrams, forms and templates, slides,
+theming) that load only the part a task needs.
 
 ### 1. Set up your first project
 
@@ -371,7 +381,7 @@ Finds the nearest parent `_theme.css` automatically, asks only for the colours t
 .cover-bar    { background: #7d3c00; }
 .cover-stripe { background: #e67e22; }
 h1            { color: #7d3c00; }
-h2            { color: #e67e22; }
+h2            { color: #d06e18; }
 /* ... */
 ```
 
@@ -447,6 +457,26 @@ Read it directly or paste the entire file into an agent with your draft.
 
 Workspace setup is covered in the handbook. Theme maintenance has its own
 [theme upgrade guide](docs/theme_upgrade.md).
+
+### Agent skills pack
+
+[`.agents/skills/`](.agents/skills/README.md) holds seven [Agent Skills](https://agentskills.io)
+built from the handbook — `md-doc-workspace`, `md-doc-authoring`, `md-doc-editing`,
+`md-doc-charts-diagrams`, `md-doc-forms-templates`, `md-doc-slides` and `md-doc-theming`. Each is
+a short recipe plus the handbook sections it needs. They follow the open Agent Skills format
+(plain Markdown with `name`/`description` frontmatter), so any agent that supports skills can use
+them: agents that read the shared `.agents/skills/` folder pick them up in this repository, and
+for any other agent or folder, link them into that agent's skills folder:
+
+```bash
+uv run python tools/build_skills.py --install ~/.codex/skills
+```
+
+Agents without skills support can be pointed at a `SKILL.md` directly. See
+[the pack's README](.agents/skills/README.md) for details.
+
+The `references/` files are generated: edit the handbook, then run
+`uv run python tools/build_skills.py` (a test fails while they are stale).
 
 The documentation is also buildable through the pipeline:
 

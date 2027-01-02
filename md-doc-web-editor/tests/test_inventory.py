@@ -16,7 +16,7 @@ def remote_demo(tmp_path):
     return create_demo(tmp_path / "demo")
 
 
-@pytest.mark.parametrize("name", ["affinity-demo", "affinity-linked-demo"])
+@pytest.mark.parametrize("name", ["example-demo", "example-linked-demo"])
 def test_fifteen_remote_folders_and_fifty_files(remote_demo, name):
     from pathlib import Path
 
@@ -39,10 +39,10 @@ def test_fifteen_remote_folders_and_fifty_files(remote_demo, name):
         for document in documents:
             response = client.get("/api/file", params={"workspace": name, "path": document})
             assert response.status_code == 200, response.text
-            assert "# Affinity document" in response.json()["content"]
+            assert "# Example document" in response.json()["content"]
         document = next(path for path in documents if path.endswith("document-01.md"))
         original = client.get("/api/file", params={"workspace": name, "path": document}).json()
-        edited = original["content"].replace("Affinity document 01", "Unsaved remote document")
+        edited = original["content"].replace("Example document 01", "Unsaved remote document")
         job = client.post(
             "/api/preview/jobs",
             params={"workspace": name},
@@ -58,7 +58,7 @@ def test_fifteen_remote_folders_and_fifty_files(remote_demo, name):
         with pdfplumber.open(io.BytesIO(pdf.content)) as document_pdf:
             text = "\n".join(page.extract_text() or "" for page in document_pdf.pages)
         assert "Unsaved remote document" in text
-        assert "Affinity Demo" in text
+        assert "Example Demo" in text
         assert "Included from the remote document root" in text
         assert (
             client.get("/api/file", params={"workspace": name, "path": document}).json()["content"]

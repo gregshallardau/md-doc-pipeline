@@ -22,9 +22,9 @@ Config keys consumed
 
 from __future__ import annotations
 
-import datetime
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -34,7 +34,9 @@ logging.getLogger("fonttools").setLevel(logging.ERROR)
 
 import weasyprint  # noqa: E402
 
+from ..accessibility import LOGO_ALT  # noqa: E402
 from ..config import coerce_bool  # noqa: E402
+from .. import stages  # noqa: E402
 from ._cover import footer_band_geometry  # noqa: E402
 from ..forms import collapse_select_markup  # noqa: E402
 from ..renderer import BLANK_MARKER_RE  # noqa: E402
@@ -54,6 +56,7 @@ from ..critic import (  # noqa: E402
 from ..pdf_features import (  # noqa: E402
     chain_finishers,
     change_bars_finisher,
+    display_title_finisher,
     color_profile_css,
     expand_directives,
     font_face_css,
@@ -564,18 +567,26 @@ _BLOCK_RE = re.compile(rf"(<{_BLOCK_TAG}[^>]*>.*?</{_BLOCK_TAG}>)", re.DOTALL)
 _BREAK_DIV_MARKERS = ("md-doc-page-break", "md-doc-section-break")
 
 
-_LABEL_TEXTAREA_RE = re.compile(
-    r"(<p>(?:(?!</p>).)*</p>)(\s*)(<textarea\b.*?</textarea>)", re.DOTALL
+_LABEL_FIELD_RE = re.compile(
+    r"(<p>(?:(?!</p>).)*</p>)(\s*)"
+    r"(<textarea\b.*?</textarea>"
+    r'|<div class="signature-field">.*?<div class="signature-label">.*?</div>\s*</div>'
+    r'|<table class="field-row"[^>]*>(?:(?!</table>).)*?class="signature-field"'
+    r"(?:(?!</table>).)*</table>)",
+    re.DOTALL,
 )
 
 
-def _group_label_with_textarea(html_body: str) -> str:
-    """Wrap ``<p>label</p><textarea>`` pairs so a label is never stranded.
+def _group_label_with_field(html_body: str) -> str:
+    """Wrap a label paragraph and the block field after it so the label is never stranded.
 
-    Python-Markdown emits a ``<textarea>`` as its own block after the label's
-    paragraph, so nothing ties the two together across a page break.
+    Python-Markdown emits a ``<textarea>``, a ``?[signature]`` block or a
+    ``?[row]`` holding a signature as its own element after the label's
+    paragraph, so nothing ties the two together across a page break: the label
+    would sit at the foot of one page and the field (or the signature rule and
+    caption) at the top of the next.
     """
-    return _LABEL_TEXTAREA_RE.sub(
+    return _LABEL_FIELD_RE.sub(
         lambda m: f'<div class="field-group">{m.group(1)}{m.group(2)}{m.group(3)}</div>',
         html_body,
     )
@@ -617,10 +628,16 @@ def _keep_heading_with_next(html_body: str, *, split_tables: bool = False) -> st
     result: list[str] = []
 
     i = 0
+    carried = ""  # a heading directly followed by another travels with it
     while i < len(parts):
         if heading_re.fullmatch(parts[i]):
-            heading = parts[i]
+            heading = carried + parts[i]
+            carried = ""
             tail = parts[i + 1] if i + 1 < len(parts) else ""
+            if not tail.strip() and i + 2 < len(parts) and heading_re.fullmatch(parts[i + 2]):
+                carried = heading + tail
+                i += 2
+                continue
             grouped: list[re.Match[str]] = []
             previous_end = 0
             for match in _BLOCK_RE.finditer(tail):
@@ -629,6 +646,11 @@ def _keep_heading_with_next(html_body: str, *, split_tables: bool = False) -> st
                 grouped.append(match)
                 previous_end = match.end()
                 if len(grouped) == 2:
+                    break
+                # A split diagram is several parts that together fill more than a page:
+                # the heading stays with the first part only, or the whole group could
+                # never fit one page and would jump ahead, leaving a blank page behind.
+                if 'class="mermaid-diagram"' in match.group(0):
                     break
             while grouped and not _balanced_html("".join(m.group(0) for m in grouped)):
                 grouped.pop()
@@ -769,7 +791,7 @@ def _build_cover(
             f"{stripe_inner}</div>"
         )
 
-    logo_html = f'<img class="cover-logo" src="{logo_uri}">' if logo_uri else ""
+    logo_html = f'<img class="cover-logo" src="{logo_uri}" alt="{LOGO_ALT}">' if logo_uri else ""
 
     divider_html = '<hr class="cover-divider">' if show_divider else ""
 
@@ -827,7 +849,11 @@ def _build_cover(
     {stripe_html}
 {content_block}"""
 
-    bar_logo_html = f'<img class="cover-bar-logo" src="{bar_logo_uri}">' if bar_logo_uri else ""
+    bar_logo_html = (
+        f'<img class="cover-bar-logo" src="{bar_logo_uri}" alt="{LOGO_ALT}">'
+        if bar_logo_uri
+        else ""
+    )
 
     has_bottom_bar = show_bar and bar_pos in ("bottom", "both")
     if has_bottom_bar and show_footer:
@@ -902,10 +928,16 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
         def __init__(self) -> None:
             super().__init__(convert_charrefs=True)
             self._select: str | None = None
+            self._label_depth = 0
+            self._label_for: str | None = None  # checkbox inside the open <label>
+            self._label_text: list[str] = []
 
         def handle_starttag(self, tag: str, attrs: list) -> None:
             a = dict(attrs)
             name = a.get("name")
+            if tag == "label":
+                self._label_depth += 1
+                self._label_for, self._label_text = None, []
             if tag in ("input", "textarea", "select") and name:
                 entry = meta.setdefault(name, {})
                 if "required" in a:
@@ -914,6 +946,17 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
                     entry["readonly"] = True
                 if a.get("title"):
                     entry["tooltip"] = a["title"]
+                elif a.get("aria-label"):
+                    entry["tooltip"] = a["aria-label"]
+                # Accessible name when there is no tooltip: the wrapping
+                # <label>'s text for a checkbox, else the field name in words.
+                entry.setdefault("accessible_name", _field_words(name))
+                if (
+                    self._label_depth
+                    and tag == "input"
+                    and (a.get("type") or "").lower() == "checkbox"
+                ):
+                    self._label_for = name
                 if tag == "select":
                     self._select = name
             elif tag == "option" and self._select and "selected" in a:
@@ -924,6 +967,8 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
                     meta.setdefault(self._select, {})["default"] = value
 
         def handle_data(self, data: str) -> None:
+            if self._label_for:
+                self._label_text.append(data)
             if getattr(self, "_pending_option", False) and self._select:
                 meta.setdefault(self._select, {})["default"] = data.strip()
                 self._pending_option = False
@@ -931,16 +976,29 @@ def _collect_form_field_meta(html_body: str) -> dict[str, dict[str, Any]]:
         def handle_endtag(self, tag: str) -> None:
             if tag == "select":
                 self._select = None
+            if tag == "label" and self._label_depth:
+                self._label_depth -= 1
+                text = " ".join("".join(self._label_text).split())
+                if self._label_for and text:
+                    meta[self._label_for]["accessible_name"] = text
+                self._label_for, self._label_text = None, []
 
     _P().feed(html_body)
     return {k: v for k, v in meta.items() if v}
+
+
+def _field_words(name: str) -> str:
+    """A form field name as words: ``contact_email`` -> ``Contact email``."""
+    words = " ".join(re.sub(r"[_\-.]+", " ", name).split())
+    return words[:1].upper() + words[1:] if words else name
 
 
 def _make_forms_finisher(field_meta: dict[str, dict[str, Any]]):
     """Build a WeasyPrint ``finisher`` that patches AcroForm field dicts.
 
     Sets ``/Ff`` bit 1 (ReadOnly) and bit 2 (Required), ``/TU`` (tooltip,
-    shown by viewers on hover and read by screen readers) and ``/V`` for a
+    shown by viewers on hover and read by screen readers: the ``title``, else
+    the checkbox's label text, else the field name in words) and ``/V`` for a
     select's default option — none of which WeasyPrint 68.x writes itself.
     """
 
@@ -963,8 +1021,10 @@ def _make_forms_finisher(field_meta: dict[str, dict[str, Any]]):
                     flags |= 2  # bit 2 — Required
                 if flags:
                     obj["Ff"] = flags
-                if entry.get("tooltip"):
-                    obj["TU"] = pydyf.String(entry["tooltip"])
+                # /TU is the field's accessible name (and hover tooltip).
+                accessible = entry.get("tooltip") or entry.get("accessible_name")
+                if accessible:
+                    obj["TU"] = pydyf.String(accessible)
                 if entry.get("default") and obj.get("FT") == "/Ch":
                     obj["V"] = pydyf.String(entry["default"])
             except Exception:  # never let metadata patching break the build
@@ -1017,7 +1077,7 @@ _BASE_FIXES_CSS = (
 _FORM_SUPPORT_CSS = """<style>
 /* Forms don't show the running date used by report footers */
 .running-date { display: none; }
-/* A label and its separate textarea block never split across pages */
+/* A label and its separate textarea / signature block never split across pages */
 .report-body .field-group { page-break-inside: avoid; break-inside: avoid; }
 /* Bordered field-grid (?[box] … ?[/box]) — crisp black rules, labels inside
    the cells, deterministic row heights so the grid has an even rhythm */
@@ -1104,7 +1164,7 @@ def form_rule_colors(primary: str | None) -> tuple[str, str, str]:
 
     Shared with the Word builder so both formats draw the same tints.
     """
-    from ..mermaid import _lighten
+    from ..diagram_theme import _lighten
 
     try:
         base = primary or "#2c3e50"
@@ -1152,6 +1212,7 @@ def _build_html(
     theme_body_justify: bool = False,
     theme_css_text: str | None = None,
     extra_head: str = "",
+    created: str | None = None,
 ) -> str:
     css_uri = css_path.as_uri()
 
@@ -1215,7 +1276,7 @@ def _build_html(
         stylesheets=(theme_css_text or "", header_style, footer_style),
         running_titles=uses_running_titles(header_text, footer_left, footer_center, footer_right),
     )
-    meta_tags = head_meta(full_config or {}, author=author)
+    meta_tags = head_meta(full_config or {}, author=author, created=created)
 
     cover_html = ""
     cover_support_style = ""
@@ -1257,7 +1318,7 @@ def _build_html(
             ".cover-text-on-bar .cover-label, .cover-text-on-bar .cover-title, .cover-text-on-bar .cover-meta, .cover-text-on-bar .cover-meta strong { color: white; }\n"
             ".cover-text-on-bar .cover-divider { border-top-color: white; }\n"
             ".cover-logo { display: inline-block; max-width: 50mm; max-height: 20mm; margin: 0 0 4mm; }\n"
-            ".cover-bar-logo { position: absolute; right: 30mm; top: 50%; transform: translateY(-50%); max-height: 70%; max-width: 50mm; }\n"
+            ".cover-bar-logo { position: absolute; right: 30mm; top: 50%; transform: translateY(-50%); max-height: 70%; max-width: 50mm; margin: 0; }\n"
             ".cover-bar-bottom { position: absolute; bottom: 0; left: 0; }\n"
             f".cover {{ width: {page_size_mm[0]}mm; height: {page_size_mm[1]}mm; }}\n"
             ".cover-align-right { text-align: right; }\n"
@@ -1497,7 +1558,30 @@ def _build_section_bar_style(config: dict[str, Any]) -> str:
 _COL_WIDTHS_COMMENT_RE = re.compile(r"<!--\s*col-widths:\s*([\d.,\s]+?)\s*-->", re.IGNORECASE)
 
 
-def _apply_table_col_widths(html: str, config_weights: list[float] | None = None) -> str:
+def _table_fit(css_path: Path | None, css_text: str | None) -> tuple[float, float, float]:
+    """(text width, table font size, cell left+right padding) in pt, from the theme."""
+    from ._assets import _page_geometry
+
+    geom = _page_geometry(css_text)
+    width_pt = (geom["w"] - geom["left"] - geom["right"]) / 25.4 * 72
+    font_pt, pad_pt = 10.0, 18.0
+    if css_path is not None:
+        try:
+            from ..docx_theme import parse_css_for_word
+
+            word = parse_css_for_word(css_path)
+            font_pt = float(word.get("font_size_table") or word.get("font_size_body") or font_pt)
+            pad_pt = 2 * float(word.get("padding_cell_lr_pt") or pad_pt / 2)
+        except Exception:  # pragma: no cover - a theme that cannot be read keeps defaults
+            pass
+    return width_pt, font_pt, pad_pt
+
+
+def _apply_table_col_widths(
+    html: str,
+    config_weights: list[float] | None = None,
+    fit: tuple[float, float, float] | None = None,
+) -> str:
     """Size table columns like the docx builder: comment > config > untouched.
 
     A ``<!-- col-widths: 30, 70 -->`` comment binds to the next ``<table>``
@@ -1507,6 +1591,10 @@ def _apply_table_col_widths(html: str, config_weights: list[float] | None = None
     fallback as Word. Widths become inline percentage styles on the first-row
     cells under ``table-layout: fixed``. Tables the builder generates with a
     class of their own (``field-box``/``field-row`` form grids) are left alone.
+
+    *fit* is ``(text width, table font size, cell padding)`` in pt: with it, a
+    column narrower than its longest word is widened so no word breaks in the
+    middle (see :func:`table_layout.clamp_to_longest_words`).
     """
     targets: dict[int, list[float]] = {}
     for m in _COL_WIDTHS_COMMENT_RE.finditer(html):
@@ -1542,6 +1630,17 @@ def _apply_table_col_widths(html: str, config_weights: list[float] | None = None
         cells = list(re.finditer(r"<t[hd][^>]*>", row))
         if len(cells) != len(weights):
             continue  # count mismatch — ignored, same as the docx builder
+        if fit:
+            from ..table_layout import clamp_to_longest_words
+
+            table_rows = [
+                [
+                    (tag == "th", body)
+                    for tag, body in re.findall(r"<(t[hd])\b[^>]*>(.*?)</t[hd]>", r, re.S)
+                ]
+                for r in re.findall(r"<tr[^>]*>.*?</tr>", seg, re.DOTALL)
+            ]
+            weights = clamp_to_longest_words(weights, table_rows, *fit)
 
         total = sum(weights)
         parts: list[str] = []
@@ -1745,7 +1844,7 @@ def _build_page_header_bar_elements(
 
     if header_logo_uri:
         slots.get(header_logo_position, right_parts).append(
-            f'<img class="phb-logo" src="{header_logo_uri}">'
+            f'<img class="phb-logo" src="{header_logo_uri}" alt="{LOGO_ALT}">'
         )
 
     logos = bar_cfg.get("logos", [])
@@ -1757,7 +1856,9 @@ def _build_page_header_bar_elements(
             uri = str(logo_entry)
             pos = "center"
         if uri:
-            slots.get(pos, center_parts).append(f'<img class="phb-logo" src="{uri}">')
+            slots.get(pos, center_parts).append(
+                f'<img class="phb-logo" src="{uri}" alt="{LOGO_ALT}">'
+            )
 
     html = (
         '<div class="page-header-bar-fixed"><div class="phb-row">'
@@ -1865,6 +1966,7 @@ def build(
     *,
     repo_root: Path | None = None,
     doc_path: Path | None = None,
+    html_sink: Callable[[str], None] | None = None,
 ) -> None:
     """
     Convert rendered Markdown to a PDF file using WeasyPrint.
@@ -1884,6 +1986,9 @@ def build(
         Optional path to the source .md file. When provided, enables nested
         CSS resolution — a ``_pdf-theme.css`` placed in any ancestor directory
         between the document and the repo root will be used (deepest wins).
+    html_sink:
+        When given, receives the finished HTML page instead of a PDF being
+        written (``md_doc.api.render_html``).
     """
     out_path = Path(out_path).resolve()
 
@@ -1911,12 +2016,19 @@ def build(
 
     # Strip frontmatter (already processed by renderer)
     body = re.sub(r"^---\s*\n.*?\n---\s*\n", "", rendered_md, count=1, flags=re.DOTALL)
+    review = stages.begin("review")
     review_counts = review_marks(body)
     body = prepare_review_markup(body, config, "pdf")
+    review.end()
 
     title: str = config.get("title") or _extract_title(body) or out_path.stem
     author: str = config.get("author", "Document Producer")
-    date_str: str = config.get("date") or f"{(today := datetime.date.today()).day} {today:%B %Y}"
+    # One shared rule for every format: explicit `date`, else SOURCE_DATE_EPOCH,
+    # else when the document's content last changed (md_doc.document_date).
+    from ..config import document_date
+
+    doc_date = document_date(doc_path, config, repo_root=repo_root)
+    date_str: str = doc_date.text
 
     cover_page: bool = coerce_bool(config.get("cover_page"), False)
 
@@ -1987,6 +2099,7 @@ def build(
                 "page_header_bar_logo_position", config.get("header_logo_position", "right")
             )
 
+    directives = stages.begin("directives")
     if cover_page:
         body = _strip_leading_h1(body)
     from ..pagination import inject_section_breaks, pdf_sections
@@ -1998,8 +2111,10 @@ def build(
     body = _expand_form_fields(collapse_select_markup(body), is_form)
     from ..components import expand_components
 
-    body = expand_components(body, "pdf")
+    body = expand_components(body, "pdf", config.get("callout_style"), config.get("callouts"))
+    directives.end()
 
+    html_stage = stages.begin("html")
     from ..math import markdown_html, render_math
     from ..toc import toc_extension_config
 
@@ -2060,22 +2175,21 @@ def build(
         isinstance(v, (int, float)) and not isinstance(v, bool) for v in raw_col_widths
     ):
         config_col_weights = [float(v) for v in raw_col_widths]
-    html_body = _apply_table_col_widths(html_body, config_col_weights)
+    html_body = _apply_table_col_widths(
+        html_body, config_col_weights, _table_fit(css_path if css_text else None, css_text)
+    )
 
-    # Render Mermaid diagram blocks to inline SVGs, themed from the CSS
-    from ..mermaid import diagram_theme, process_html as _process_mermaid
+    # Fenced blocks plugins render (Mermaid, charts, ...) become inline figures,
+    # themed from the CSS
+    from ..diagram_theme import diagram_theme
+    from ..fences import render_html as _render_fences
 
     mermaid_theme = diagram_theme(css_text, config, resolve_config_path)
-    html_body = _process_mermaid(html_body, theme=mermaid_theme)
-
-    # Vega-Lite / Vega charts from ``chart`` blocks, themed the same way
-    from ..charts import process_html as _process_charts
-
-    html_body = _process_charts(
-        html_body,
-        theme=mermaid_theme,
-        base_dir=(doc_path.parent if doc_path and doc_path.is_file() else doc_path),
+    html_stage.end()
+    html_body = _render_fences(
+        html_body, mermaid_theme, config=config, doc_path=doc_path, repo_root=repo_root
     )
+    html_stage = stages.begin("html")
 
     primary_color = mermaid_theme.get("primary") if mermaid_theme else None
 
@@ -2114,7 +2228,7 @@ def build(
         page_size_mm = review_geometry["size"]
         page_margins_mm = (page_margins_mm[0], review_geometry["margin_right"])
 
-    html_body = _keep_heading_with_next(_group_label_with_textarea(html_body), split_tables=True)
+    html_body = _keep_heading_with_next(_group_label_with_field(html_body), split_tables=True)
     html_body, section_css = pdf_sections(html_body, page_size_mm)
     html = _build_html(
         title,
@@ -2122,6 +2236,7 @@ def build(
         author,
         html_body,
         css_path,
+        created=doc_date.iso,
         cover_page=cover_page,
         cover_cfg=config,
         cover_logo_uri=cover_logo_uri,
@@ -2153,7 +2268,6 @@ def build(
     if section_css:
         html = html.replace("</head>", f"<style>{section_css}</style></head>")
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
     wp_kwargs: dict[str, Any] = render_options(
         config,
         resolve=resolve_config_path,
@@ -2161,12 +2275,19 @@ def build(
         doc_path=doc_path,
     )
     zoom = pdf_zoom(config)
+    html_stage.end()
+    layout = stages.begin("layout")
     if review_geometry:
         base_url = str(doc_path.resolve().parent if doc_path is not None else out_path.parent)
         html = spread_margin_notes(html, lambda markup: _measure_layout(markup, base_url))
         zoom = (zoom or 1.0) * review_geometry["zoom"]
     if zoom is not None:
         wp_kwargs["zoom"] = zoom
+    if html_sink is not None:
+        layout.end()
+        html_sink(html)
+        return
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     finishers: list[Any] = []
     if is_form:
         wp_kwargs["pdf_forms"] = True
@@ -2177,13 +2298,40 @@ def build(
     if "critic-changed" in html:  # review_markup: simple — change bars in the margin
         finishers.append(change_bars_finisher(zoom or 1.0))
     finishers.append(layout_check_finisher(strict=coerce_bool(config.get("pdf_layout_check"))))
-    wp_kwargs["finisher"] = chain_finishers(*finishers)
-    _write_pdf(
-        html,
-        str(doc_path.resolve().parent if doc_path is not None else out_path.parent),
-        out_path,
-        wp_kwargs,
-    )
+    finishers.append(display_title_finisher())
+    wp_kwargs["finisher"], last_stage = _staged_finisher(chain_finishers(*finishers), layout)
+    try:
+        _write_pdf(
+            html,
+            str(doc_path.resolve().parent if doc_path is not None else out_path.parent),
+            out_path,
+            wp_kwargs,
+        )
+    except BaseException as exc:
+        last_stage[0].fail(exc)
+        raise
+    last_stage[0].end()
+
+
+def _staged_finisher(
+    finisher: Callable[[Any, Any], None], layout: stages.StageHandle
+) -> tuple[Callable[[Any, Any], None], list[stages.StageHandle]]:
+    """Split WeasyPrint's one ``write_pdf`` call into layout, finish and write stages.
+
+    WeasyPrint lays the document out, calls the finisher, then writes the bytes,
+    so the finisher's start and end are the stage boundaries. ``last[0]`` is the
+    stage open when ``write_pdf`` returns (``layout`` if the finisher never ran).
+    """
+    last = [layout]
+
+    def staged(document: Any, pdf: Any) -> None:
+        last[0].end()
+        last[0] = stages.begin("finish")
+        finisher(document, pdf)
+        last[0].end()
+        last[0] = stages.begin("write")
+
+    return staged, last
 
 
 def _has_review_column(config: dict[str, Any], marks: dict[str, int]) -> bool:

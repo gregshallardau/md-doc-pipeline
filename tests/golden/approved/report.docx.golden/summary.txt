@@ -1,0 +1,85 @@
+TABLE 1x1
+  | 
+P[Normal]
+TABLE 1x1
+  | 
+P[Normal]
+P[Normal] [image]
+P[Normal] GOLDEN FIXTURE
+P[Normal] Golden Report
+P[Normal] Layout features that other changes must not move
+P[Normal]
+P[Normal] Version 1.0
+P[Normal] Prepared by Golden Fixture
+P[Normal] Date 7 October 2026
+P[Normal] Golden Fixture · Confidential
+P[Normal]
+P[Normal]
+P[Heading2] Text and lists
+P[Normal] Body text with bold, italic, inline code and a link (https://example.com). A statement with a page footnote. Another sentence cites a second note.
+P[ListBullet] First bullet
+P[ListBullet] Second bullet with a longer line of text that has to wrap onto a second line in the text column so that the wrap point is part of the approved layout
+P[ListBullet] Nested bullet
+P[ListBullet] Another nested bullet
+P[ListBullet] Third bullet
+P[Normal] An ordered list (a paragraph keeps it from joining the bullets above):
+P[ListNumber] First step
+P[ListNumber] Second step
+P[ListNumber] Sub-step one
+P[ListNumber] Sub-step two
+P[ListNumber] Third step
+P[Normal] Term
+P[Normal] A definition list entry.
+P[Heading2] Callouts and quotes
+P[Normal] Remember
+P[Normal] A plain blockquote with a list:
+P[ListBullet] Quoted item one
+P[ListBullet] Quoted item two
+P[Normal]
+P[Normal] A neutral callout box.
+P[Normal]
+P[Normal] WARNING
+P[Normal] Do not restart the service during business hours.
+P[Normal]
+P[Normal] Tip
+P[Normal] A tip directly after a warning stays a separate box.
+P[Heading2] Tables
+TABLE 4x3
+  | ITEM | QUANTITY | PRICE
+  | Widgets | 10 | $25.00
+  | Gadgets | 4 | $120.00
+  | Sprockets | 250 | $0.40
+P[Normal]
+TABLE 2x2
+  | SECOND TABLE | DIRECTLY AFTER THE FIRST
+  | Adjacent tables | stay separate
+P[Normal]
+TABLE 2x2
+  | Signed | Golden Fixture
+  | Date | 7 October 2026
+P[Heading2] Maths
+P[Normal] The roots are [math]x=−b±b2−4ac2a for any quadratic.
+P[Normal] [math]i=1ni=n(n+1)2
+P[Normal]
+P[Heading1] Breaks and sections
+P[Heading2] After a page break
+P[Normal] This heading starts a new page after an explicit page break.
+P[Normal]
+SECTION 11906x16838 portrait
+P[Heading2] Landscape section
+TABLE 3x6
+  | QUARTER | NORTH | SOUTH | EAST | WEST | TOTAL
+  | Q1 | 120 | 98 | 143 | 87 | 448
+  | Q2 | 131 | 102 | 150 | 91 | 474
+P[Normal]
+SECTION 16838x11906 landscape
+P[Heading2] Back to portrait
+P[Normal] The theme's original orientation is restored.
+SECTION 11906x16838 portrait
+FOOTER1: Golden Test Co	7 October 2026	Page [field]1 of [field]1
+FOOTER2: [image]
+FOOTNOTES: The first footnote, printed at the foot of its page. The second footnote.
+HEADER1: Golden Report[image]
+HEADER2: 
+MEDIA .png 96x32
+MEDIA .png 1x1

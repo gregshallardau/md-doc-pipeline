@@ -7,6 +7,164 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Guided setup: `md-doc setup`, `md-doc plugins` and the editor's Plugins menu** (#102).
+  `md-doc plugins list|status|install|remove` lists every plugin and optional feature the
+  checkout offers (from `plugins/*/pyproject.toml` and `[tool.md-doc.setup]` in the root
+  `pyproject.toml`) with what each installs, and installs or removes them with one
+  `uv sync` that keeps the groups and extras already installed. `md-doc setup` shows them
+  as a checklist (or takes `--with`, `--without`, `--all`), applies the choice and runs
+  `md-doc doctor`; `init.sh` / `init.bat` now end with it. The browser editor's **Plugins**
+  menu (plug button, or Commands → Plugins) lists the same items and installs through
+  `md-doc plugins` when the editor listens on 127.0.0.1 (`md-doc-edit --allow-plugin-install`
+  allows it on other addresses), then restarts its preview workers. README and handbook
+  install steps are rewritten around `md-doc setup`.
+- **LLM integration, as the `llm` plugin** (#143, part 2 of #141; installed on request with
+  `uv sync --group llm`, off until `llm: true`). `llm: true` plus a connection in `~/.config/md-doc/llm.yml`
+  (OpenAI-compatible API, Anthropic API, or the `claude` / `codex` CLI login) enables
+  `md-doc ai ping|draft|review|fix|ask|agent|cache`. The agent reads the project, writes files
+  (diff and confirmation per write, writes confined to the target folder), then lints and
+  builds. Build-time `<!-- ai: … -->` directives, `<!-- /ai -->` blocks and `{{ ai("…") }}` are
+  generated during `md-doc build` and cached in `.md-doc/ai-cache/`; `--ai-refresh` (on `build`
+  and `export`) regenerates; previews and lint only read the cache. Connection settings are
+  read only from user-level sources, never a project `_meta.yml`. A new `brief:` config key
+  says what the documents are for (audience, tone, house rules); every request carries it. The
+  browser editor gains an **AI assistant** panel (status, brief, the document's AI parts with
+  **Generate**, and a conversation to ask, draft, review and fix lint) and inline actions on a
+  selection; every change runs in a snapshot and comes back as a diff accepted into unsaved
+  buffers. Guide: docs/handbook.md#llm.
+- **Plugin API additions for the llm plugin** (#143). `md_doc.api.build_document()` and
+  `md_doc.api.extract_markdown()`; `EditorContext.snapshot(destination, buffers)`; editor
+  host methods `editor()`, `buffers()`, `readFile()`, `openFile()`, `replaceSource()`,
+  `createFile()`, `dialog()`, `refreshPreview()`, `lintIssues()` and the `editor` event.
+  Additive to plugin API 1.
+- **Plugin extension points** (#142, part 1 of #141). Plugins can now add `md-doc` commands
+  and groups (`Plugin.commands`), options on `md-doc build` and `md-doc export`
+  (`BuildOption`, e.g. `--ai-refresh`; `forces_rebuild` rebuilds up-to-date documents), Jinja
+  functions available in every document (`Plugin.jinja_globals`; a config key of the same name
+  keeps its value), Markdown comment directives such as `<!-- todo: … -->` expanded after Jinja
+  and before Markdown (`Directive`, with an optional `<!-- /todo -->` block form), and lines and
+  sections in `md-doc doctor` (`DoctorReport`). Functions and directives get a
+  `DocumentContext` that says whether the render may make network calls (`build`) or must use
+  cached results (`preview`, `lint`), plus the build option values, and are reported in the
+  `render` build stage under the plugin's name. A name that clashes with
+  the core (or with another plugin) is refused with a warning and the core keeps it. The
+  browser editor gains a general extension API: a plugin's `EditorExtension` adds server routes
+  under `/api/plugins/<name>/` (session token required on every request), scripts and styles
+  served from the plugin package, and files previews need; scripts use `window.MdDocEditor` to
+  add dock panels, command palette entries and syntax colouring. `md_doc.api.render_document`
+  gains `mode`, `options` and `plugin_state`. All additive to plugin API 1; the swatches and
+  Mermaid plugins are unchanged. Guide: docs/handbook.md#plugins-extension-points.
+- **Build stages** (part of #93). A build is now a sequence of named stages (`config`, `lint`,
+  `render`, `review`, `directives`, `diagrams`, `html`, `layout`, `finish`, `write`), each
+  reporting start and end, duration, status (ok, warning, failed, skipped), its warnings and the
+  plugin that ran it (`diagrams` has one entry per plugin) through one event stream
+  (`md_doc.api.subscribe_stages`). `md-doc build --stages` prints the per-stage view;
+  `--skip STAGE` (repeatable) turns off `lint` or `diagrams` and refuses stages the output needs;
+  `--no-lint` is now the same as `--skip lint`. The new `build_stages` config key toggles stages
+  and cascades entry by entry. `--debug` per-document timing now comes from the same stream and
+  adds a line per stage.
+- **Accessible output by default** (#98). Every picture, diagram and chart now has a text
+  alternative in every format: Markdown alt text, an `<!-- alt: … -->` comment before a fence,
+  Mermaid's `accTitle`/`accDescr`, a chart's `title`/`description`, a component's new `alt:`
+  option, or a generated English description ("Pie chart: Sales by region, 4 slices"). SVGs
+  get `role="img"`, `<title>` and `<desc>`; Word and PowerPoint pictures get alt text, and
+  decorative ones (`![](file)`, cover bands, page backgrounds) are *Mark as decorative*; logos
+  get "Logo". In a tagged PDF (`pdf_tags`, still opt-in, or `pdf_variant: pdf/ua-*`) inline
+  SVGs are tagged as figures with their text; every titled PDF asks viewers to show its title
+  (*DisplayDocTitle*); fillable PDF fields get an accessible name (title, label text or field
+  name). Word takes `lang` as its proofing language and `dc:language`. A PowerPoint slide with
+  no heading gets an off-slide "*previous title* (continued)" title. `md-doc lint` warns about
+  images without alt text, skipped heading levels, empty or vague link text, tables without a
+  header row, a missing `lang` and low-contrast theme colours (WCAG AA); the new
+  `accessibility` key (`warn` | `strict` | `off`) makes them errors or turns them off. The
+  editor's Problems panel gains an **Accessibility** filter. A reference document is validated
+  as PDF/UA-1 with veraPDF in a new CI job. Plugin API: `Figure` gains optional `alt` and
+  `long_desc`. Guide: docs/handbook.md#accessibility.
+- **Editor: rename and delete folders, a trash view, and Undo for Discard** (#88). The Files
+  panel now renames folders in place (**F2** or right-click → **Rename**); open files follow and
+  their history moves with them. **Delete** (or right-click → **Move to trash**) moves a folder
+  and everything in it to the editor trash as one item, with **Undo** in the toast. **Show
+  trash**, on every Files right-click menu, lists deleted files and folders and restores them
+  where they were. **Discard** on an unsaved tab and **Use disk version** after an external edit
+  can be undone from their toasts. The editor state database moves to schema 2 (trash items gain
+  a `kind`); an older md-doc refuses to open it once a newer one has upgraded it.
+
+- Mermaid flowcharts: fans of three or more lines leaving or entering one node share one trunk (drawn like any
+  other line) that branches later; the trunk lines up with a branch so merges don't hook, and unrelated lines
+  sharing a channel stay 14px apart (`%%{ mddoc: { bundle_edges: false } }%%` turns it off).
+- Mermaid flowcharts: edges meet node sides straight when both ends have room, a loop-back with no open side
+  leaves upward, and a label repeated on several edges into one target is shown once.
+- **`bpmn` diagrams.** A new diagram type that draws BPMN 2.0 (ISO/IEC 19510): typed events, tasks, gateways,
+  data objects, pools and lanes, sequence/message/association flows, and a check that logs each departure from
+  the standard.
+- **Editor state moves out of workspaces into a per-user SQLite database.** The browser editor's
+  revision history, trash, hidden shared-content matches and UI preferences now live in
+  `editor-state.sqlite3` in the user data folder (WAL mode; revisions stored once, compressed,
+  with 7-day/daily/weekly retention; trash purged after 30 days). Preview scratch files go to the
+  user cache folder. Workspaces hold only content. New `md-doc editor-state` command
+  (`info`, `prune`, `history`, `migrate`); `md-doc doctor` shows the database location and size.
+  The editor gains *File history* and *Trash* commands. Old `.editor-history/`, `.editor-trash/`
+  and `.editor-ignored-matches.json` are imported and verified the first time the editor opens a workspace, and the verified,
+  unchanged originals are then cleaned up automatically (the CLI `migrate` still needs
+  `--delete-old`); for one release anything left is still read as a fallback.
+- **Plugin architecture, phase 1** (#101). A versioned plugin API, `md_doc.api`
+  (`API_VERSION = 1`): rendering to HTML, theme and diagram colours, text measurement, asset
+  resolution, config access and lint. A registry, `md_doc.plugins`, finds plugins through the
+  `md_doc.plugins` entry-point group on first use; plugins can render fenced blocks in every
+  format, add config keys (with a `replace` or `append` cascade) and add lint rules. Mermaid
+  and charts now go through it as built-in plugins, with unchanged output. A fence whose plugin
+  is missing stays a code block and `md-doc lint` names the plugin to install;
+  `md-doc doctor` lists plugins; `MD_DOC_PLUGINS_DISABLE` switches them off. The repository is
+  a uv workspace, with `plugins/swatches` (```` ```swatches ```` colour strips, `swatch_size`,
+  `swatch_brand`) as the example plugin, installed by `uv sync`. The released wheel stays core
+  only. The diagram theme, design tokens and text measurement moved from `md_doc/mermaid.py`
+  to the core module `md_doc/diagram_theme.py` (the old names still import from
+  `md_doc.mermaid`). See [handbook › Plugins](docs/handbook.md#plugins).
+
+- **Golden-output tests.** `tests/test_golden.py` builds reference documents (cover, header and
+  section bars, tables, lists, callouts, footnotes, Mermaid, charts, maths, forms, review
+  markup, breaks, a client override theme) to PDF and DOCX and compares them with approved
+  outputs: PDF by per-page text, fonts, sizes, positions and a low-resolution visual diff, DOCX by
+  normalised XML and an outline. `pytest --update-golden` approves intended changes.
+
+- **`callouts` and `callout_style`.** Callout kinds are now yours to declare: `::: callout` is a
+  neutral box that needs no config, and the `callouts` key adds any others with their own
+  label and colours (the label colour defaults to one that meets WCAG AA on the fill).
+  `callout_style` chooses how every callout looks in PDF and Word: `box` (default), `rule`
+  (coloured left rule only) or `plain` (body text, no box). Word callouts are now upright like
+  the PDF, and an unfilled blockquote keeps its paragraphs and list items tightly spaced.
+
+- **`::: flow` groups.** A new `groups` option draws a tinted, rounded, labelled frame behind a
+  set of nodes (`label`, `nodes`, `fill`, `stroke`, `text`), under the arrows so no edge is
+  hidden. Works in PDF, Word and PowerPoint.
+- **Mermaid subgraphs laid out as blocks.** `direction TB|LR|RL|BT` inside a `subgraph` now
+  sets that group's own flow, independently of the parent; `style <groupId> fill:…,stroke:…,color:…`
+  and `class <groupId> <classDef>` colour the group's frame; edges to and from a group id
+  (`GOV --> IND`) meet the frame instead of an inner node; sibling frames never overlap; edges that
+  leave their group are routed at right angles around frames in the way (and off other lines and
+  frame titles); and edge labels move apart instead of overprinting.
+- **Flowcharts keep their direction.** A left-to-right chain, or a set of unlinked nodes, too
+  wide for the column now wraps into rows that still read left to right instead of flipping to
+  top-down. `%%{init: {"flowchart": {"keepDirection": true}}}%%` (or
+  `%%{ mddoc: { keep_direction: true } }%%`) keeps any diagram's declared direction.
+- **Invisible links.** `A ~~~ B` places nodes in the layout without drawing a line.
+- **Sequence `box` groups and coloured `rect` regions.** `box <colour> <Label> ... end` draws a
+  tinted band behind a group of lifelines; `rect rgb(...) ... end` now fills in that colour.
+- **Colour keys for Gantt, mind map and Venn.** `classDef` with `class` and `:::name` (and
+  `style` in mind maps) set section and task colours in Gantt charts and node and set colours in
+  mind maps and Venn diagrams, so they can follow a document-wide colour key.
+- Diagram warnings: an unreadable flowchart, sequence, Gantt or pie line is logged with the line
+  quoted, a diagram that draws nothing warns, and so does one taller than the page's text area.
+- **Tall diagrams split across pages.** A flowchart, state, use case or agent flow diagram taller
+  than the page's text area is cut between ranks (or wrapped rows) into page-sized parts in PDF
+  and Word, instead of being cut off at the bottom margin. Lines over a cut end and restart at
+  matching lettered off-page connectors. `md_doc.mermaid.render_to_svgs` returns the parts.
+- **Component option lint.** `md-doc lint` warns about unknown keys in `::: cards`, `tiers`,
+  `flow`, `rings`, `matrix` and `process` options (and options that are not valid YAML), naming
+  the component, key and line. This catches an unquoted comma in a `{...}` value, which silently
+  created a junk key and truncated the text.
+- PowerPoint output now draws `::: name` component figures (`flow`, `cards`, `tiers`, `rings`,
+  `matrix`, `process`) as pictures; they were previously left as raw text.
 - **Real Word footnotes.** With `page_footnotes: true`, DOCX/DOTX output now gets real Word
   footnotes at the foot of the page, as the PDF does; the theme's `.md-footnote` rule sets their
   font and size.
@@ -98,7 +256,189 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `md-doc lint` reports unclosed `columns` / `grid` blocks and config files (fonts, attachments,
   ICC profiles) that cannot be found.
 
+### Changed
+- **Mermaid is now a plugin** (#101). The renderer, BPMN included, moved from `md_doc/mermaid.py`
+  to `plugins/mermaid` (`md_doc_mermaid`), registered through the `md_doc.plugins` entry point and
+  reaching the theme and text measurement only through `md_doc.api` (which gained
+  `dark_surface`, `EDGE_COLOUR`, `OTHER_COLOUR` and `CRITICAL_COLOUR`). A plain `uv sync` still
+  installs it (it is in the default `plugins` group; `uv sync --group mermaid` adds it to a custom
+  install), and diagrams render exactly as before in PDF, Word and PowerPoint. Without it (core
+  only, or the released core wheel) a `mermaid` block stays a code block, the build warns once
+  and `md-doc lint` names `uv sync --group mermaid`. `md-doc doctor` lists it as a plugin rather
+  than a built-in. Its tests run in their own CI job.
+
+### Deprecated
+- **`md_doc.mermaid`.** The old import path still works for one minor release and emits a
+  `DeprecationWarning`: theme and text-measurement names (`diagram_theme`,
+  `extract_theme_from_css`, `register_fonts`, `_text_w`, ...) resolve from core (use
+  `md_doc.api`), the renderer names (`render_to_svg`, `render_to_svgs`, `process_html`, ...)
+  from the plugin (use `md_doc_mermaid.render`), with an `ImportError` naming the install command
+  when the plugin is missing. The private `md_doc.builders._assets._render_mermaid_to_images`
+  helper is gone; builders use the fence dispatcher (`md_doc.fences`).
+
+### Removed
+- **Built-in `::: must` / `should` / `may` callouts.** They were specific to one kind of
+  document. To keep them, declare them in your `_meta.yml`:
+  `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
+
 ### Fixed
+- `md-doc refactor` and the editor's Shared content panel ignore a document that is a link to a
+  file outside the scanned folder. Before, its text was read in as if it were part of the folder,
+  and applying a match would replace the link with a file (#77, by Tim Lok).
+- Editor: **Reset layout** no longer widens the sidebar when an installed plugin registers a
+  dock panel. Plugin panels are no longer part of the default layout (adding one there and
+  hiding it resized its neighbours); they are added the first time they are shown.
+- Editor: a layout or preference changed just before a reload or close is what the next load
+  shows (#134). The reloaded page's read could overtake the write sent on unload, and that write
+  could overtake an older one still in flight, so the old layout came back. Unconfirmed UI-state
+  writes are now journaled in local storage, laid over the server's values and resent on the next
+  load, and each write carries a per-browser sequence number so the server drops one that arrives
+  after a newer write.
+- Running the CLI in-process (`CliRunner`, the web editor, the Python API) no longer leaves the
+  `md_doc` logger changed afterwards (#138). The `--debug`/`--quiet`/`--log-level` setup set the
+  level, added a stream handler bound to that run's stderr and turned off propagation for good,
+  so later `caplog` tests and the caller's own log handlers saw nothing from md-doc. The logger's
+  level, handlers and propagation are now put back when the command finishes.
+- The Pulse example theme (`examples/blueshift/products/pulse/`) uses `#d06e18` for `h2`
+  headings in PDF and Word instead of `#e67e22`, which was 2.85:1 on white, below the WCAG AA
+  3:1 minimum for headings (#140). The new shade is 3.54:1, with the same hue. `md-doc lint
+  examples/` no longer reports a contrast warning, and a test keeps it that way.
+- PowerPoint: a top-down flowchart that would be tiny on a slide is also laid out left to right,
+  and the version that fills the slide better is used.
+
+- Mermaid flowcharts: a long edge label with no clear spot beside its line wraps onto two lines
+  instead of sitting on a neighbouring line.
+
+- Mermaid flowcharts: a drifting one-to-one chain snaps onto one line as a whole, pushing row neighbours (and lane markers) aside only as far as needed.
+
+- Mermaid flowcharts: lane markers beside a row can give way when a node needs to straighten its link, and the room check no longer fails on a float rounding at exactly-tight spacing.
+
+- Mermaid flowcharts: a short first run followed by a small sidestep (a loop leaving the top of a node) is straightened too.
+
+- Mermaid flowcharts: the alignment pass can also move a node while its row neighbours give way only as far as they must, so a tight row no longer blocks a straightening move.
+
+- Mermaid flowcharts: a line running down a lane just beside its node leaves close to the middle of the node side, so it no longer hairpins back from a far slot.
+
+- PDF: a heading directly followed by another heading (`##` then `###`) now travels with it and the content below, so the upper one is no longer stranded at the foot of a page.
+
+- Mermaid quadrant charts: long quadrant and axis names wrap instead of overlapping, and crowded point labels move out with a leader line instead of printing over each other.
+
+- Mermaid flowcharts: plain `---` links between members of one group pull the members into a column, so a stack of channels no longer staircases.
+
+- Mermaid flowcharts: tidying a route never slides a line into a node (a Web→BFF line ran through the iOS box in the layered example).
+
+- Mermaid charts: a title wider than the chart widens the canvas instead of being clipped.
+
+- Mermaid flowcharts: a decision only leaves by its corner when every branch toward that side can; otherwise the branches fan from the bottom in nested channels, so they never cross each other. Wide edge labels also try spots further off their line.
+
+- Mermaid flowcharts: a group frame too narrow to hold its title beside a line widens (and its parents with it) instead of hiding the line behind a title pill.
+
+- Mermaid flowcharts: a straight chain is straightened as one unit (no more small drifts down a long chain); `A(((label)))` double circles are supported; boxes with several labelled parallel edges grow so each label has its own line.
+
+- Mermaid flowcharts: circle/stadium nodes given a light `classDef`/`style` fill no longer keep the white terminal label colour (unreadable); the label now contrasts with the custom fill. Near-parallel edge runs are pushed apart.
+- Mermaid flowcharts: a line may cross another group's frame at a cost instead of being forced round the whole diagram (Curated zone → Consumption no longer wraps the right-hand side); decisions' branches leave by the diamond's corners and middle, and arrive in their own slots.
+- Mermaid flowcharts: the branch whose target sits straight across a node leaves its middle (a decision's "Yes" drops dead straight, the others fan either side); a long edge's lane no longer steps a few pixels from rank to rank; small sidesteps and stray jogs in routes are straightened; group titles that no line can avoid sit on a pill.
+- Mermaid flowcharts: loop-back edges leave one side of a node and enter the other side up the margin; lane nodes of long/back edges no longer pull real nodes out of line, so a simple chain with a loop stays in one column; the router passes through narrow gaps between nodes and is about twice as fast on dense charts.
+- Mermaid flowcharts: edges sharing a node side get evenly spaced slots (centre-out comb); fan-ins and fan-outs run in nested channels so they never cross; group titles move clear of lines; pixel-sized jogs are snapped flat; group layouts are relaxed and hill-climbed so nodes line up with their neighbours.
+
+- Mermaid flowcharts with subgraphs get a final polish: groups and their members are slid and swapped, keeping a change only when an estimate of the drawn lines improves (crossings first, then lines through unrelated nodes, bends, length). Rows of different lengths line up with the nodes they connect to and most lines run straight.
+
+- Mermaid flowcharts with subgraphs: a group whose members have no order of their own slides along its row so each member sits directly under (or over) the node it connects to — a row of four under a row of five leaves gaps where needed, and the lines between them run straight.
+
+- Mermaid flowcharts: an edge that is alone at both ends meets each node at the point where the two overlap, so it runs dead straight instead of jogging; detours prefer the middle of a side (or that straight-through point) and use a flank only when it avoids a clash.
+
+- Mermaid flowcharts with subgraphs: a detoured edge can meet a node at either flank of a side as well as its middle, so several edges into one node each arrive on their own line instead of sharing one corridor and wrapping round the node.
+
+- Mermaid flowcharts with subgraphs: group members are arranged jointly to minimise crossings (every order is tried for groups of up to six), free nodes line up with the middle of their neighbours so runs are straight instead of dog-legged, and detours are rerouted once all lines are known, keeping the path with fewer crossings, then fewer bends. Crossing another line now costs far more than a longer, cleaner path.
+
+- Mermaid flowcharts with subgraphs: members of a group are ordered by where their neighbours in earlier groups sit, so lines between groups stop crossing over (e.g. two sources feeding two targets in the opposite order).
+
+- Mermaid flowcharts: edges that detour around subgraph frames no longer leave or enter a node by its side (or the far face) when a top/bottom exit is available, and a group's title no longer blocks the way into its first node.
+
+- Mermaid flowcharts with subgraphs build several times faster (the detour router now searches toward its goal and caches obstacle checks); a dense 40-node diagram dropped from ~18s to ~3s.
+
+- Mermaid flowcharts: edges leave diamonds, circles and hexagons across a wider stretch of the outline, and nodes are placed by merging crowded neighbours into one block centred on what they want — a parent now sits over its branches instead of being pushed to one side.
+
+- Mermaid flowcharts: an edge from a node to itself (`B -->|retry| B`) is now drawn as a small loop beside the node, with its label; it used to vanish.
+- **Tall sequence, Gantt, timeline and other diagrams are no longer cut off.** A diagram that cannot be
+  split between ranks is scaled to fit one page when that keeps it readable (down to 55%), in the PDF
+  and in the pictures embedded in Word and PowerPoint. A sequence diagram too tall even for that is cut
+  between messages — never inside an `alt`/`loop` block or while a lifeline is activated — with every
+  participant repeated on each part and `autonumber` carrying on. Only a diagram that can be neither
+  split nor shrunk readably (a very tall class diagram) is still warned about.
+- **Split Mermaid diagrams no longer leave a blank page.** A diagram too tall for one page is cut
+  into parts sized to leave room for the heading and margins beside them (not a full page each), the
+  cuts are balanced so the last part is not a sliver, and a heading is kept with the first part only —
+  grouping every part under the heading made a block too big for any page, which jumped ahead and left
+  an empty page behind.
+- **Mermaid hexagon nodes survive templating.** `id{{label}}` was read as a Jinja expression, so
+  `MQ{{Message queue}}` aborted the build with a syntax error and `h{{Hex}}` drew as a plain box. Inside
+  `mermaid` fences a `{{ … }}` written straight after a node id is now the hexagon shape; a standalone
+  `{{ variable }}` is still a variable, in both the build and `md-doc lint`.
+- **Mermaid subgraphs no longer swallow strangers.** Every diagram with a `subgraph` is now laid
+  out block by block (each group arranged on its own, then the groups arranged as units), not just
+  those with a group `direction` or an edge to a group. Frames can no longer overlap, hold nodes
+  that are not theirs or leave their own members outside. Edges that run along the same corridor
+  are fanned a few pixels apart, and a gap between ranks widens with the number of edges crossing
+  it so each gets a lane.
+- **Mermaid flowchart edges and labels.** Edges meeting a decision diamond, circle, hexagon or
+  other non-rectangular node now each get their own entry point on its outline instead of all
+  converging on one vertex; staggered lanes are spaced further apart (8px, shrinking to fit);
+  a node with many edges grows along that side so every edge gets its own lane; and every edge
+  label is placed by scoring spots on and beside its own line against all nodes, all other lines
+  and all other labels, so a label no longer sits on a neighbour's trunk or runs off the edge of
+  the drawing.
+
+- **The default document date is when the content last changed, not today.** Without a `date`,
+  PDF and Word (cover, running date, PDF metadata) now use the latest change across the
+  document's body, the templates it includes and the config keys it reads: an uncommitted
+  change is today, a committed one its commit date, an untracked file (or no git) its
+  modification time. `SOURCE_DATE_EPOCH` still overrides; themes and `[[fields]]` never count.
+  Editor previews use the real project's date. (#95)
+- **A numbered list after a bullet list stays numbered.** Markdown joined a numbered list
+  written straight after a bullet list (or the reverse) onto the first list, so it rendered
+  as bullets. A change of marker type at the same indentation now starts a new list in PDF,
+  Word, PowerPoint and the editor outline; a loose list of one type is still one list.
+- **Word output no longer depends on the build machine's fonts.** A family supplied by the
+  `fonts` key now counts as available to Word, as it does to the PDF: the `.docx` names that
+  family instead of the machine's fallback, table column widths, code line spacing and form row
+  heights are measured with those files, and charts are measured and drawn in them.
+- **A quote after a callout stays outside it.** A `>` quote written straight after a `:::`
+  callout was pulled into the callout's box (PDF and Word), because Markdown continues the
+  previous blockquote.
+- **PDF callouts match Word.** Callout text inherited the theme's italic, muted quote style in
+  the PDF but was upright body text in Word; both are now upright in the body text colour.
+- **Body text is no longer taken for a caption.** A paragraph that starts with a dotted
+  reference, such as "Table 5.1 shows the ratios." or "Figure 1.1 in the guide …", was styled
+  as a caption in Word (and listed in the List of Figures / Tables), and in the PDF a table one
+  became a `table-caption` listed by `::: list-of`: the `.` inside the number counted as the
+  separator. A caption now needs `:` or `.` and a space after the complete number. A caption
+  written without one (`Figure 1.2 Components of …`) was only caught by accident before; add
+  the separator (`Figure 1.2: Components of …`).
+- **Adjacent callouts and quotes stay separate in Word.** Two `:::` callouts (or `>` quotes) in a
+  row printed as one box in DOCX/DOTX, because Word joins paragraphs with the same border and
+  fill. A spacer now separates them, with the PDF's gap, and a change bar stays in its own box.
+- **Word honours class-qualified heading breaks.** Theme rules such as
+  `.report-body h2.frontmatter { break-before: auto }` or `h3.chapter { break-before: page }`
+  now apply in Word as in the PDF; before, every such heading followed the plain `h2` rule.
+- **Word TOC title stays with the contents.** The page break after the cover moves onto the
+  `toc_title` paragraph, which also takes the theme's `p.toctitle` style when there is one.
+- **`text-transform: uppercase`** in a `p.class` rule sets Word all-caps.
+- A diagram taller than a page no longer loses everything past the bottom margin (it pushed to a
+  new page, leaving the one before blank, and was clipped there without a warning).
+- `::: cards`: a title that wraps no longer overprints the subtitle; it pushes the subtitle and
+  items down and the card grows to fit.
+- `::: tiers`: text keeps a minimum size with six or more tiers (tiers grow taller to fit
+  instead), and a tier with no `subtitle` has its title centred vertically.
+- Tables with `<!-- col-widths -->` or `table_col_widths` never break a word in the middle: each
+  column is at least as wide as its longest word, in PDF, DOCX and DOTX.
+- Mermaid flowcharts no longer flip from left-to-right to top-down without a way to stop it
+  (see `keepDirection` above), and long chains wrap into rows instead.
+- A Mermaid `~~~` link no longer swallows the line it is on (the diagram came out missing its
+  nodes, with no warning).
+- A `flowchart LR` with nodes but no links lays them out in a row instead of a column.
+- A sequence `rect rgb(...)` block is filled in its colour instead of a fixed tint.
+- A straight flowchart edge that leaves a node off-centre has its label on the line, not beside it.
 - `\bar`, `\vec`, `\overbrace` and other stretchy accents no longer fail the Word build
   (mathml2omml writes a malformed `m:groupChrPr`, now repaired).
 - A page footnote that fits is no longer moved to the next page when `@footnote` uses

@@ -72,14 +72,20 @@ def author_path(workspace: Path, relative: str) -> Path:
     return path
 
 
-def project_files(root: Path):
-    """Follow project-local links while bounding traversal and excluding hidden inputs."""
+def project_files(root: Path, directories: bool = False):
+    """Follow project-local links while bounding traversal and excluding hidden inputs.
+
+    With ``directories``, each folder walked (the root included) is yielded before its
+    contents, so callers can watch folder modification times as well as files.
+    """
     root = root.resolve()
 
     def walk(directory, ancestors):
         resolved = directory.resolve()
         if not resolved.is_relative_to(root) or resolved in ancestors:
             return
+        if directories:
+            yield directory
         for path in sorted(directory.iterdir()):
             if path.name.startswith(".") or path.name in EXCLUDED:
                 continue
@@ -122,6 +128,34 @@ def make_snapshot(workspace: Path, destination: Path, buffers: dict[str, str]) -
             raw = raw.replace(str(root).encode(), str(destination).encode())
         target.write_bytes(raw)
         fingerprint.update(str(rel).encode() + original)
+    # Files plugins need in previews (EditorExtension.preview_files), e.g. a result
+    # cache in a hidden folder that project_files() leaves out.
+    from .extensions import preview_patterns
+
+    for pattern in preview_patterns():
+        try:
+            matches = sorted(root.glob(pattern))
+        except (ValueError, NotImplementedError):  # absolute or malformed pattern
+            continue
+        for source in matches:
+            if source.is_symlink() or not source.is_file():
+                continue
+            if not source.resolve().is_relative_to(root.resolve()):
+                continue
+            rel = source.relative_to(root)
+            target = destination / rel
+            if target.exists():
+                continue
+            raw = source.read_bytes()
+            size += len(raw)
+            count += 1
+            if count > MAX_FILES:
+                raise ValueError("Project exceeds 10,000 snapshot inputs; select a smaller project")
+            if len(raw) > MAX_FILE_BYTES or size > MAX_SNAPSHOT_BYTES:
+                raise ValueError("Project exceeds the 128 MiB snapshot or 20 MiB file limit")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            fingerprint.update(str(rel).encode() + raw)
     for relative, content in sorted(buffers.items()):
         source = author_path(workspace, relative)
         if source.suffix.lower() not in TEXT_SUFFIXES:
@@ -144,17 +178,23 @@ def make_snapshot(workspace: Path, destination: Path, buffers: dict[str, str]) -
 
 
 def atomic_write(path: Path, content: str) -> None:
+    atomic_write_bytes(path, content.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, content: bytes, mode: int | None = None) -> None:
     import tempfile
 
     descriptor, name = tempfile.mkstemp(prefix=".editor-save-", dir=path.parent)
     temporary = Path(name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+        with os.fdopen(descriptor, "wb") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
         if path.exists():
             shutil.copymode(path, temporary)
+        elif mode is not None:
+            os.chmod(temporary, mode)
         os.replace(temporary, path)
         if os.name == "posix":
             directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -167,13 +207,11 @@ def atomic_write(path: Path, content: str) -> None:
 
 
 def preserve_revision(path: Path, content: bytes) -> None:
-    """Keep content-addressed recovery copies beside the edited source directory.
+    """Keep a content-addressed recovery copy of *path* in the editor state database.
 
-    Hidden history is excluded from builds, previews and Git actions. It is not
-    temporary build storage and is never removed by the editor's cleanup jobs.
+    Copies live in the per-user database (``md_doc.editor_state``), never in the
+    workspace. A failure raises, so callers must preserve before replacing a source.
     """
-    folder = path.parent / ".editor-history" / path.name
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = folder / (revision(content) + ".txt")
-    if not target.exists():
-        atomic_write(target, content.decode("utf-8"))
+    from .state_db import preserve_revision as record
+
+    record(path, content)

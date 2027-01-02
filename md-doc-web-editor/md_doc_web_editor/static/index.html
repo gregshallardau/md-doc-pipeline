@@ -45,11 +45,25 @@
             ><span id="appearance-label">Dark mode</span></button
           ><button
             class="icon-button"
+            data-action="plugins"
+            title="Plugins: install or remove plugins and optional features"
+            aria-label="Plugins"
+          >
+            <span data-icon="plug"></span></button
+          ><button
+            class="icon-button"
             data-action="help"
             title="Keyboard shortcuts"
             aria-label="Keyboard shortcuts"
           >
             <span data-icon="help"></span></button
+          ><button
+            class="button export-button"
+            data-action="export-workspace"
+            title="Build every document in the workspace into a ZIP"
+            aria-label="Export workspace"
+          >
+            <span data-icon="folder"></span>Export workspace</button
           ><button class="button export-button" data-action="export">
             <span data-icon="download"></span>Export<span
               data-icon="chevron-down"
@@ -112,6 +126,9 @@
             <span data-icon="settings"></span>
           </button>
         </nav>
+        <div class="dock" id="dock"></div>
+        <!-- Panel contents live here until the dock shows them (panels.js). -->
+        <div class="panel-park" id="panel-park" hidden>
         <aside
           class="workspace-sidebar"
           id="sidebar"
@@ -127,6 +144,13 @@
                 aria-label="New document"
               >
                 <span data-icon="file-plus"></span></button
+              ><button
+                class="icon-button small"
+                data-action="new-folder"
+                title="New folder"
+                aria-label="New folder"
+              >
+                <span data-icon="folder-plus"></span></button
               ><button
                 class="icon-button small"
                 data-action="import"
@@ -209,17 +233,6 @@
             >
           </div>
         </aside>
-        <div
-          class="splitter nav-splitter"
-          id="nav-splitter"
-          role="separator"
-          tabindex="0"
-          aria-label="Resize navigation"
-          aria-orientation="vertical"
-          aria-valuemin="180"
-          aria-valuemax="420"
-          aria-valuenow="240"
-        ></div>
         <main class="editor-pane" id="editor-pane">
           <div
             class="document-tabs"
@@ -361,17 +374,6 @@
             ><span id="editor-language">Markdown</span>
           </div>
         </main>
-        <div
-          class="splitter preview-splitter"
-          id="preview-splitter"
-          role="separator"
-          tabindex="0"
-          aria-label="Resize preview"
-          aria-orientation="vertical"
-          aria-valuemin="320"
-          aria-valuemax="1600"
-          aria-valuenow="600"
-        ></div>
         <section
           class="preview-pane"
           id="preview-pane"
@@ -402,8 +404,8 @@
               ><button
                 class="icon-button small"
                 data-action="popout-preview"
-                title="Pop out preview"
-                aria-label="Pop out preview"
+                title="Move preview to new window"
+                aria-label="Move preview to new window"
               >
                 <span data-icon="external"></span>
               </button>
@@ -564,7 +566,6 @@
         <aside
           class="inspector"
           id="inspector"
-          hidden
           aria-label="Document inspector"
         >
           <div class="pane-heading">
@@ -584,21 +585,39 @@
           </div>
           <div id="inspector-content" class="inspector-content"></div>
         </aside>
-      </div>
-      <section class="diagnostics-panel" id="diagnostics-panel" hidden>
-        <div class="pane-heading">
-          <span>RENDER & DIAGNOSTICS</span
-          ><button class="text-button" data-action="lint">Check workspace</button
-          ><button
-            class="icon-button small"
-            data-action="diagnostics"
-            aria-label="Close diagnostics"
-          >
-            <span data-icon="close"></span>
-          </button>
+        <section class="problems-panel" id="problems-panel" aria-label="Problems">
+          <div class="pane-heading">
+            <span>PROBLEMS</span
+            ><span id="problems-summary" class="problems-summary"></span
+            ><button
+              class="text-button"
+              id="problems-accessibility"
+              data-action="problems-accessibility"
+              aria-pressed="false"
+              title="Show only accessibility problems (alt text, headings, links, contrast, language)"
+              hidden
+            >
+              Accessibility</button
+            ><button class="text-button" data-action="lint">Check workspace</button>
+          </div>
+          <div id="problems-content" class="problems-content"></div>
+        </section>
+        <section class="diagnostics-panel" id="diagnostics-panel" aria-label="Output">
+          <div class="pane-heading">
+            <span>RENDER &amp; DIAGNOSTICS</span
+            ><button class="text-button" data-action="lint">Check workspace</button
+            ><button
+              class="icon-button small"
+              data-action="diagnostics"
+              aria-label="Close diagnostics"
+            >
+              <span data-icon="close"></span>
+            </button>
+          </div>
+          <div id="diagnostics-content"></div>
+        </section>
         </div>
-        <div id="diagnostics-content"></div>
-      </section>
+      </div>
       <footer class="status-bar">
         <button data-action="nav-toggle" aria-label="Toggle navigation">
           <span data-icon="panel"></span></button
@@ -609,7 +628,7 @@
         ><span class="status-divider"></span
         ><span id="save-status">All changes saved</span
         ><span class="toolbar-space"></span
-        ><button data-action="diagnostics" id="diagnostic-count">
+        ><button data-action="problems" id="diagnostic-count" title="Problems">
           <span data-icon="check"></span>No issues</button
         ><span class="status-divider"></span><span>UTF-8</span
         ><span class="status-divider"></span><span>Local workspace</span>
@@ -659,12 +678,15 @@
       role="status"
       aria-live="polite"
     ></div>
-    <div id="resize-shield" hidden></div>
+    <!-- Before Monaco's AMD loader, so the UMD bundle sets window["dockview-core"]. -->
+    <script src="/static/vendor/dockview-core-8.11.1/dockview-core.min.js"></script>
     <script src="/static/vendor/marked-17.0.5/marked.umd.js"></script>
     <script src="/static/vendor/monaco-editor-0.52.2/min/vs/loader.js"></script>
     <script src="/static/tokenizers.js"></script>
     <script src="/static/chart-wizard.js"></script>
     <script src="/static/composition.js"></script>
+    <script src="/static/plugin-host.js"></script>
+    <script src="/static/panels.js"></script>
     <script src="/static/editor.js" defer></script>
   </body>
 </html>

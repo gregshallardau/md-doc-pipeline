@@ -12,12 +12,16 @@ Checks performed:
   - {% include "path" %} targets resolve in the template search path
   - [[field]] references exist in the _merge_fields.yml cascade
     (only checked when at least one _merge_fields.yml is present)
+  - ``::: figure`` component options are valid YAML with known keys
+  - ``chart`` block data files (``data: {url: ...}``) stay inside the project
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +30,22 @@ from jinja2 import Environment, TemplateSyntaxError, meta
 
 from .config import _find_repo_root, load_config, load_merge_fields
 from .config_schema import validate_config
-from .renderer import _build_search_dirs, _MarkdownLoader, _strip_frontmatter
+from .discovery import walk_files
+from .renderer import (
+    _build_search_dirs,
+    _MarkdownLoader,
+    _strip_frontmatter,
+    protect_mermaid_hexagons,
+)
 
 _FIELD_RE = re.compile(r"\[\[(\w+)\]\]")
 _PIPE_LINE_RE = re.compile(r"^\s*\|")
 _SEP_ROW_RE = re.compile(r"^\s*\|[\s\-:|]*-[\s\-:|]*\|\s*$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+_CHART_FENCE_RE = re.compile(
+    r"^(?P<fence>`{3,}|~{3,})[ \t]*(?:chart|vega-lite|vega)[ \t]*\n(?P<src>.*?)^(?P=fence)[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
 
 
 @dataclass
@@ -39,6 +53,8 @@ class LintIssue:
     path: Path
     message: str
     severity: str  # "error" or "warning"
+    line: int | None = None  # 1-based line in the file, when the issue has one
+    category: str | None = None  # "accessibility" for the accessibility checks
 
     def __str__(self) -> str:
         return f"[{self.severity.upper()}] {self.path.name}: {self.message}"
@@ -387,6 +403,67 @@ def _check_review_markup_outside_code(
     transform_outside_code(body, check)
 
 
+@lru_cache(maxsize=64)
+def _theme_css_text(path: str, _mtime_ns: int) -> str:
+    """A theme file with its ``@import``s, read once per file version per run."""
+    from .docx_theme import _load_css_with_imports
+
+    return _load_css_with_imports(Path(path))
+
+
+def _check_accessibility(
+    body: str,
+    body_start: int,
+    config: dict[str, Any],
+    doc_path: Path,
+    repo_root: Path,
+    issues: list[LintIssue],
+) -> None:
+    """Accessibility checks (docs/handbook.md#accessibility).
+
+    Warnings by default; ``accessibility: strict`` makes them errors and
+    ``accessibility: off`` skips them.
+    """
+    from .accessibility import (
+        accessibility_mode,
+        find_theme_css,
+        lang_problem,
+        markdown_problems,
+        theme_contrast_problems,
+    )
+
+    mode = accessibility_mode(config.get("accessibility"))
+    if mode == "off":
+        return
+    severity = "error" if mode == "strict" else "warning"
+
+    def add(message: str, line: int | None = None) -> None:
+        where = f"line {line}: " if line else ""
+        issues.append(
+            LintIssue(
+                path=doc_path,
+                message=f"{where}accessibility: {message}",
+                severity=severity,
+                line=line,
+                category="accessibility",
+            )
+        )
+
+    for line, message in markdown_problems(body, first_line=body_start):
+        add(message, line)
+    problem = lang_problem(config)
+    if problem:
+        add(problem)
+    css_path = find_theme_css(config, doc_path, repo_root)
+    if css_path is not None:
+        try:
+            css_text = _theme_css_text(str(css_path), css_path.stat().st_mtime_ns)
+        except OSError:
+            css_text = ""
+        for message in theme_contrast_problems(css_text, config):
+            add(f"{message} (theme {css_path.name})")
+
+
 def _check_pdf_assets(
     config: dict[str, Any], doc_path: Path, repo_root: Path, issues: list[LintIssue]
 ) -> None:
@@ -417,6 +494,120 @@ def _check_pdf_assets(
                     severity="warning",
                 )
             )
+
+
+def _check_chart_data_paths(
+    body: str, doc_path: Path, repo_root: Path, issues: list[LintIssue]
+) -> None:
+    """Local chart data files must resolve inside the project (the build refuses them otherwise)."""
+    from .charts import ChartError, local_data_urls, parse_spec, resolve_data_path
+
+    for match in _CHART_FENCE_RE.finditer(body):
+        try:
+            spec = parse_spec(match.group("src"))
+        except ChartError:
+            continue  # an unparseable spec is reported by the build
+        for url in local_data_urls(spec, doc_path.parent):
+            try:
+                resolve_data_path(url, doc_path.parent, repo_root)
+            except ChartError as exc:
+                issues.append(LintIssue(path=doc_path, message=str(exc), severity="error"))
+
+
+def _check_plugin_fences(
+    body: str, first_line: int, doc_path: Path, issues: list[LintIssue]
+) -> None:
+    """A fence whose plugin is not installed renders as plain code: name the plugin."""
+    from .fences import iter_fences
+    from .plugins import install_hint, registry
+
+    reg = registry()
+    for language, _source, line in iter_fences(body, first_line):
+        hint = install_hint(language)
+        if hint and reg.fence(language) is None:
+            issues.append(
+                LintIssue(
+                    path=doc_path,
+                    message=(
+                        f"line {line}: ```{language} block needs {hint}; "
+                        "without it the block renders as plain code"
+                    ),
+                    severity="warning",
+                )
+            )
+
+
+def _run_plugin_rules(
+    doc_path: Path,
+    repo_root: Path,
+    body: str,
+    first_line: int,
+    config: dict[str, Any],
+    frontmatter: dict[str, Any],
+    issues: list[LintIssue],
+) -> None:
+    """Lint rules registered by plugins (``Plugin.lint``)."""
+    from .plugins import LintContext, registry
+
+    ctx = LintContext(
+        doc_path=doc_path,
+        repo_root=repo_root,
+        body=body,
+        body_start_line=first_line,
+        config=config,
+        frontmatter=frontmatter,
+    )
+    for name, rule in registry().lint_rules:
+        try:
+            found = list(rule(ctx))
+        except Exception as exc:  # a broken rule must not stop the lint run
+            issues.append(
+                LintIssue(
+                    path=doc_path,
+                    message=f"plugin {name!r} lint rule failed: {type(exc).__name__}: {exc}",
+                    severity="warning",
+                )
+            )
+            continue
+        for item in found:
+            prefix = f"line {item.line}: " if item.line else ""
+            issues.append(
+                LintIssue(path=doc_path, message=f"{prefix}{item.message}", severity=item.severity)
+            )
+
+
+def _check_plugin_directives(
+    body: str, first_line: int, doc_path: Path, issues: list[LintIssue]
+) -> None:
+    """Syntax of plugin comment directives (``<!-- ai: … -->``); no plugin code runs."""
+    from .plugins.source import directive_problems
+
+    for line, message in directive_problems(body, first_line):
+        issues.append(LintIssue(path=doc_path, message=f"line {line}: {message}", severity="error"))
+
+
+def _check_template_copies(doc_path: Path, repo_root: Path, issues: list[LintIssue]) -> None:
+    """Hint at paragraphs that repeat a template: include it instead (see ``md-doc refactor``)."""
+    from .refactor import similar_templates
+
+    for hint in similar_templates(doc_path, repo_root):
+        try:
+            name = hint.template.relative_to(repo_root).as_posix()
+        except ValueError:
+            name = hint.template.as_posix()
+        alike = (
+            f"repeats {name}"
+            if hint.score >= 1
+            else f"is {int(hint.score * 100)}% similar to {name}"
+        )
+        issues.append(
+            LintIssue(
+                path=doc_path,
+                message=f"line {hint.line}: this paragraph {alike}; include the template "
+                "instead, or run md-doc refactor",
+                severity="warning",
+            )
+        )
 
 
 def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
@@ -509,7 +700,7 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
     )
 
     try:
-        ast = env.parse(body)
+        ast = env.parse(protect_mermaid_hexagons(body))
     except TemplateSyntaxError as exc:
         issues.append(
             LintIssue(
@@ -523,7 +714,10 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
 
     # Undefined variables
     undeclared = _unguarded_undeclared(ast)
-    known_vars = set(config.keys())
+    from .plugins import registry as _plugin_registry
+
+    # Plugin Jinja functions ({{ ai("…") }}) are defined in every document.
+    known_vars = set(config.keys()) | set(_plugin_registry().jinja_globals)
     for var in sorted(undeclared - known_vars):
         issues.append(
             LintIssue(
@@ -567,13 +761,33 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
 
     transform_outside_code(body, check_directives)
 
+    # ------------------------------------------------------------------
+    # 3d. ::: figure component options (unknown keys, broken YAML)
+    # ------------------------------------------------------------------
+    from .components import component_problems
+
+    body_start = frontmatter_block.count("\n") + 1
+    for line, message in component_problems(body, first_line=body_start):
+        issues.append(
+            LintIssue(path=doc_path, message=f"line {line}: {message}", severity="warning")
+        )
+
     _check_pdf_assets(config, doc_path, repo_root, issues)
+    _check_chart_data_paths(body, doc_path, repo_root, issues)
+    _check_plugin_fences(body, body_start, doc_path, issues)
+    _run_plugin_rules(doc_path, repo_root, body, body_start, config, frontmatter, issues)
+    _check_plugin_directives(body, body_start, doc_path, issues)
     _check_review_markup_outside_code(body, config, doc_path, issues)
 
     # ------------------------------------------------------------------
     # 3d. Adjacent tables without a blank line (silently merge into one)
     # ------------------------------------------------------------------
     _check_adjacent_tables(body, doc_path, issues)
+
+    # ------------------------------------------------------------------
+    # 3e. Accessibility (images, headings, links, tables, lang, contrast)
+    # ------------------------------------------------------------------
+    _check_accessibility(body, body_start, config, doc_path, repo_root, issues)
 
     # ------------------------------------------------------------------
     # 4. {% include %} resolution
@@ -593,6 +807,11 @@ def lint_file(doc_path: Path, repo_root: Path | None = None) -> list[LintIssue]:
                     severity="error",
                 )
             )
+
+    # ------------------------------------------------------------------
+    # 4b. Text that (nearly) repeats a template the document can include
+    # ------------------------------------------------------------------
+    _check_template_copies(doc_path, repo_root, issues)
 
     # ------------------------------------------------------------------
     # 5. [[field]] references
@@ -705,7 +924,7 @@ def lint_template_file(tmpl_path: Path, repo_root: Path | None = None) -> list[L
     )
 
     try:
-        ast = env.parse(raw)
+        ast = env.parse(protect_mermaid_hexagons(raw))
     except TemplateSyntaxError as exc:
         issues.append(
             LintIssue(
@@ -825,11 +1044,19 @@ def lint_meta_file(meta_path: Path) -> list[LintIssue]:
     return issues
 
 
-def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list[LintIssue]]:
+def lint_directory(
+    root: Path,
+    repo_root: Path | None = None,
+    *,
+    include: Callable[[Path], bool] | None = None,
+) -> dict[Path, list[LintIssue]]:
     """
     Lint all buildable Markdown documents under *root*.
 
     Uses the same discovery logic as ``md-doc build`` to find documents.
+    *include*, when given, picks the documents to lint (``md-doc build`` leaves
+    out those whose ``build_stages`` turns lint off); templates and ``_meta.yml``
+    files are always linted.
 
     Returns
     -------
@@ -845,6 +1072,8 @@ def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list
 
     results: dict[Path, list[LintIssue]] = {}
     for doc_path in _discover_markdown(root):
+        if include is not None and not include(doc_path):
+            continue
         doc_issues = lint_file(doc_path, repo_root=repo_root)
         if doc_issues:
             results[doc_path] = doc_issues
@@ -852,11 +1081,8 @@ def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list
     # Lint template/theme fragments — different rule set (no frontmatter checks,
     # no undefined-variable checks; Jinja2 syntax + include resolution only).
     _TEMPLATE_DIRS = {"templates", "themes"}
-    _SKIP = {".git", ".venv", "node_modules"}
-    for tmpl_path in sorted(root.rglob("*.md")):
+    for tmpl_path in walk_files(root, "*.md"):
         if not any(part in _TEMPLATE_DIRS for part in tmpl_path.parts):
-            continue
-        if any(part in _SKIP for part in tmpl_path.parts):
             continue
         tmpl_issues = lint_template_file(tmpl_path, repo_root=repo_root)
         if tmpl_issues:
@@ -864,9 +1090,7 @@ def lint_directory(root: Path, repo_root: Path | None = None) -> dict[Path, list
 
     # Also lint every _meta.yml in the tree for structural issues (extra '---'
     # separators, non-mapping top-level, invalid YAML).
-    for meta_path in sorted(root.rglob("_meta.yml")):
-        if any(part in {".git", ".venv", "node_modules"} for part in meta_path.parts):
-            continue
+    for meta_path in walk_files(root, "_meta.yml"):
         meta_issues = lint_meta_file(meta_path)
         if meta_issues:
             results[meta_path] = meta_issues

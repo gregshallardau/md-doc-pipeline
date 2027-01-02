@@ -69,6 +69,7 @@ def test_unresolved_image_falls_back_to_alt_text(tmp_repo):
 
 def test_mermaid_diagram_is_rasterized(tmp_repo):
     pytest.importorskip("cairosvg")
+    pytest.importorskip("md_doc_mermaid", reason="needs the mermaid plugin")
     out = _build(tmp_repo, '```mermaid\npie\n"Done" : 100\n```\n', {})
     assert len(_media_names(out)) == 1
     # The diagram source must not leak as literal text.
@@ -357,6 +358,28 @@ def test_h1_page_break_before_from_theme(tmp_repo):
     second = next(p for p in d.paragraphs if p.text == "Second")
     assert not starts_new_page(first)
     assert starts_new_page(second)
+
+
+def test_class_qualified_heading_breaks_from_theme(tmp_repo):
+    # `h2.run-on { break-before: auto }` lets marked sections run on, and a class
+    # rule can also force a break the tag rule doesn't, as in the PDF.
+    (tmp_repo / "_pdf-theme.css").write_text(
+        "@page { size: A4; margin: 25mm 20mm 22mm 25mm; }\n"
+        ".report-body h2 { break-before: page; }\n"
+        ".report-body h2.run-on { break-before: auto; }\n"
+        "h3.chapter { page-break-before: always; }\n",
+        encoding="utf-8",
+    )
+    body = (
+        "intro\n\n## Breaks\n\ntext\n\n## Runs on {: .run-on }\n\ntext\n\n"
+        "### Plain h3\n\ntext\n\n### Forced h3 {: .chapter }\n\ntext\n"
+    )
+    d = Document(str(_build(tmp_repo, body, {})))
+    para = {p.text: p for p in d.paragraphs}
+    assert starts_new_page(para["Breaks"])
+    assert not starts_new_page(para["Runs on"])
+    assert not starts_new_page(para["Plain h3"])
+    assert starts_new_page(para["Forced h3"])
 
 
 def test_theme_default_footers_render_in_word(tmp_repo):

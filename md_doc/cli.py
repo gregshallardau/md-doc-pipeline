@@ -21,13 +21,16 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import click
 import yaml
 
+from . import stages
 from .config import _find_repo_root, get_output_formats, load_config, load_merge_fields
+from .plugins.cli import PluginGroup, PluginOptionsCommand, forces_rebuild, option_values
 from .renderer import render
 
 logger = logging.getLogger(__name__)
@@ -138,12 +141,15 @@ def _discover_markdown(root: Path) -> list[Path]:
     Excludes:
     - Files whose name starts with ``_`` (config/meta files)
     - Files inside ``templates/`` or ``themes/`` directories
-    - Files inside dependency/tooling directories (.venv, node_modules, etc.)
+    - Files inside hidden directories (``.editor-history``, ``.editor-trash``,
+      ``.git`` …) and dependency/tooling directories (node_modules, etc.)
     - Well-known repo infrastructure files (README.md, AGENTS.md, CLAUDE.md, etc.)
     """
+    from .discovery import walk_files
+
     return sorted(
         p
-        for p in root.rglob("*.md")
+        for p in walk_files(root, "*.md")
         if not p.name.startswith("_")
         and p.name.lower() not in _SKIP_FILES
         and not _SKIP_DIRS.intersection(p.parts)
@@ -287,19 +293,68 @@ def _build_document(
     force: bool,
     verbose: bool,
     review: str | None = None,
+    skip: frozenset[str] = frozenset(),
+    plugin_options: Mapping[str, Any] | None = None,
+    render_mode: str = "build",
 ) -> dict[str, Any]:
     """Build one document to all its formats. Pure/worker-safe: returns a result
     dict (no console I/O) so it can run in a process pool.
 
+    *plugin_options* are the plugin build option values (``--ai-refresh``);
+    *render_mode* is ``"build"`` here and ``"preview"`` for editor previews, which
+    must not let plugins make network calls (see ``md_doc.renderer.render``).
+
     Result keys: ``rel`` (str), ``formats`` (list[str]), ``events``
     (list of ``(level, text)`` where level is wrote|skip|error|warn),
-    ``built`` (int), ``skipped`` (int), ``errored`` (bool).
+    ``built`` (int), ``skipped`` (int), ``errored`` (bool), ``stages`` (the
+    document's ``end`` :class:`~md_doc.stages.StageEvent` dicts, in order) and
+    ``seconds`` (wall time). *skip* is the stages ``--skip`` turned off; the
+    document's ``build_stages`` config can turn off more.
     """
+    with stages.run(doc=_rel(doc_path, root), skip=skip) as run:
+        result = _build_document_stages(
+            doc_path,
+            run,
+            root=root,
+            cascade_root=cascade_root,
+            output=output,
+            theme=theme,
+            fmt=fmt,
+            strict=strict,
+            force=force,
+            verbose=verbose,
+            review=review,
+            plugin_options=plugin_options,
+            render_mode=render_mode,
+        )
+    result["stages"] = [event.to_dict() for event in run.events if event.kind == "end"]
+    result["seconds"] = run.elapsed
+    return result
+
+
+def _build_document_stages(
+    doc_path: Path,
+    run: stages.Run,
+    *,
+    root: Path,
+    cascade_root: Path,
+    output: Path | None,
+    theme: Path | None,
+    fmt: str,
+    strict: bool,
+    force: bool,
+    verbose: bool,
+    review: str | None,
+    plugin_options: Mapping[str, Any] | None,
+    render_mode: str,
+) -> dict[str, Any]:
+    """:func:`_build_document` inside its stage run."""
     events: list[tuple[str, str]] = []
     built = 0
     skipped = 0
     errored = False
 
+    config_stage = stages.begin("config")
     config = load_config(doc_path, repo_root=cascade_root)
     config = _render_config_strings(config)
     if theme is not None:
@@ -309,6 +364,19 @@ def _build_document(
         config.pop("review_exports", None)  # an explicit --review is a single build
 
     formats = get_output_formats(config) if fmt == "all" else [fmt]
+    try:
+        run.skip = run.skip | stages.config_skips(config)
+    except stages.StageError as exc:
+        config_stage.end("failed", str(exc))
+        events.append(("error", str(exc)))
+        return {
+            "rel": _rel(doc_path, root),
+            "formats": formats,
+            "events": events,
+            "built": built,
+            "skipped": skipped,
+            "errored": True,
+        }
 
     effective_output = output
     if effective_output is None:
@@ -361,6 +429,7 @@ def _build_document(
             skipped += 1
         else:
             stale.append((format_name, out_path, review_mode))
+    config_stage.end()
 
     if not stale:
         return {
@@ -373,7 +442,14 @@ def _build_document(
         }
 
     try:
-        rendered_md = render(doc_path, repo_root=cascade_root, strict=strict)
+        with stages.stage("render"):
+            rendered_md = render(
+                doc_path,
+                repo_root=cascade_root,
+                strict=strict,
+                mode=render_mode,
+                options=plugin_options,
+            )
     except Exception as exc:
         msg = f"render failed: {type(exc).__name__}: {exc}"
         if verbose:
@@ -394,33 +470,22 @@ def _build_document(
         out_path.parent.mkdir(parents=True, exist_ok=True)
         build_config = {**config, "review_markup": review_mode} if review_mode else config
         try:
-            if format_name == "pdf":
-                from .builders.pdf import build as build_pdf  # type: ignore[import]
-
-                build_pdf(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            elif format_name == "docx":
-                from .builders.docx import build as build_docx  # type: ignore[import]
-
-                build_docx(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            elif format_name == "dotx":
-                from .builders.dotx import build as build_dotx  # type: ignore[import]
-
-                build_dotx(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            elif format_name == "pptx":
-                from .builders.pptx import build as build_pptx  # type: ignore[import]
-
-                build_pptx(
-                    rendered_md, build_config, out_path, doc_path=doc_path, repo_root=cascade_root
-                )
-            else:
+            builder = _builder_for(format_name)
+            if builder is None:
                 events.append(("warn", f"unknown format '{format_name}' — skipped"))
                 continue
+            with stages.output_format(format_name):
+                try:
+                    builder(
+                        rendered_md,
+                        build_config,
+                        out_path,
+                        doc_path=doc_path,
+                        repo_root=cascade_root,
+                    )
+                except BaseException as exc:
+                    stages.fail_open(exc)
+                    raise
             # Builders may initialise a default theme; record the final inputs.
             out_path.with_name("." + out_path.name + ".md-doc-state").write_text(
                 signature(cascade_root, config, theme_dep)
@@ -463,6 +528,31 @@ def _build_document(
     }
 
 
+def _builder_for(format_name: str) -> Any:
+    """The ``build(rendered_md, config, out_path, *, doc_path, repo_root)`` for a format.
+
+    ``None`` for an unknown format; an ``ImportError`` when its builder's
+    dependencies are missing.
+    """
+    if format_name == "pdf":
+        from .builders.pdf import build as build_pdf  # type: ignore[import]
+
+        return build_pdf
+    if format_name == "docx":
+        from .builders.docx import build as build_docx  # type: ignore[import]
+
+        return build_docx
+    if format_name == "dotx":
+        from .builders.dotx import build as build_dotx  # type: ignore[import]
+
+        return build_dotx
+    if format_name == "pptx":
+        from .builders.pptx import build as build_pptx  # type: ignore[import]
+
+        return build_pptx
+    return None
+
+
 def _rel(p: Path, root: Path) -> str:
     try:
         return str(p.relative_to(root))
@@ -470,7 +560,7 @@ def _rel(p: Path, root: Path) -> str:
         return str(p)
 
 
-def _print_doc_result(res: dict[str, Any]) -> None:
+def _print_doc_result(res: dict[str, Any], *, show_stages: bool = False) -> None:
     """Render a :func:`_build_document` result to the console."""
     click.echo(f"  {_info(res['rel'])}  →  {_bold(', '.join(res['formats']))}")
     for level, text in res["events"]:
@@ -482,6 +572,133 @@ def _print_doc_result(res: dict[str, Any]) -> None:
             click.echo(f"    {_warn('WARN')} {text}", err=True)
         else:  # error
             click.echo(f"    {_err('ERROR')} {text}", err=True)
+    if show_stages:
+        _print_stage_rows(stages.summarize(res.get("stages", ())), indent="      ")
+
+
+_STATUS_MARK = {"ok": "✓", "warning": "!", "failed": "✗", "skipped": "–"}
+
+
+def _stage_label(row: stages.StageSummary) -> str:
+    label = f"{row.fmt}/{row.stage}" if row.fmt else row.stage
+    return label if row.plugin == stages.CORE else f"{label} [{row.plugin}]"
+
+
+def _stage_line(row: stages.StageSummary) -> str:
+    """One plain-text line of the ``--stages`` view (no colour)."""
+    if row.status == "skipped":
+        timing = "skipped"
+    else:
+        timing = f"{row.duration * 1000:7.1f} ms"
+    extra = ""
+    if row.count > 1 and row.plugin != stages.CORE:
+        extra = f"  ({row.count} blocks)"
+    if row.warnings:
+        extra += f"  {len(row.warnings)} warning(s)"
+    if row.error:
+        extra += f"  {row.error}"
+    return f"{_STATUS_MARK[row.status]} {_stage_label(row):<28} {timing}{extra}"
+
+
+def _print_stage_rows(rows: list[stages.StageSummary], *, indent: str) -> None:
+    """The compact per-stage view for ``md-doc build --stages``."""
+    paint = {"ok": _ok, "warning": _warn, "failed": _err, "skipped": _dim}
+    for row in rows:
+        click.echo(indent + paint[row.status](_stage_line(row)))
+        for warning in row.warnings[:3]:
+            click.echo(indent + "    " + _dim(warning.splitlines()[0] if warning else warning))
+        if len(row.warnings) > 3:
+            click.echo(indent + "    " + _dim(f"… {len(row.warnings) - 3} more"))
+
+
+def _log_stage_timing(res: dict[str, Any]) -> None:
+    """``--debug`` timing for one document, read from its stage events."""
+    if not logger.isEnabledFor(logging.INFO):
+        return
+    logger.info("%s → %d built in %.2fs", res["rel"], res["built"], res.get("seconds", 0.0))
+    if logger.isEnabledFor(logging.DEBUG):
+        for row in stages.summarize(res.get("stages", ())):
+            logger.debug("%s   %s", res["rel"], _stage_line(row))
+
+
+def _lint_enabled(doc_path: Path, cascade_root: Path) -> bool:
+    """Does the document's ``build_stages`` leave lint on? (An invalid value: yes.)"""
+    try:
+        config = load_config(doc_path, repo_root=cascade_root)
+        return "lint" not in stages.config_skips(config)
+    except stages.StageError:
+        return True  # lint reports the bad build_stages value
+    except Exception:
+        return True
+
+
+def _preflight_lint(
+    root: Path,
+    single_file: Path | None,
+    docs: list[Path],
+    cascade_root: Path,
+    skip: frozenset[str],
+) -> None:
+    """The ``lint`` stage: lint what is about to be built; exit on errors.
+
+    Abort on errors so users see all issues in one pass rather than having the
+    build halt-and-resume on the first broken doc. Warnings are printed but
+    don't abort. Scope the lint to what we're actually building: a single-file
+    build lints only that file, so an unrelated sibling's lint error can't block
+    the file you asked for. Documents whose ``build_stages`` turns lint off are
+    left out.
+    """
+    if "lint" in skip:
+        stages.skipped("lint", detail="--skip lint")
+        return
+    handle = stages.begin("lint", detail=f"{len(docs)} document(s)")
+    if single_file is not None:
+        from .linter import lint_file as _lint_file
+
+        lint_results = (
+            {single_file: _lint_file(single_file, repo_root=cascade_root)}
+            if _lint_enabled(single_file, cascade_root)
+            else {}
+        )
+    else:
+        from .linter import lint_directory as _lint_dir
+
+        lint_results = _lint_dir(
+            root,
+            repo_root=cascade_root,
+            include=lambda doc: _lint_enabled(doc, cascade_root),
+        )
+    lint_errors: list[str] = []
+    lint_warnings: list[str] = []
+    for path, issues in sorted(lint_results.items()):
+        try:
+            rel = path.relative_to(root)
+        except ValueError:
+            rel = path
+        for issue in issues:
+            line = f"  {_info(str(rel))}: {issue.message}"
+            if issue.severity == "error":
+                lint_errors.append(f"  {_err('ERROR')}{line}")
+                handle.warnings.append(f"{rel}: {issue.message}")
+            else:
+                lint_warnings.append(f"  {_warn('warn ')}{line}")
+                handle.warnings.append(f"{rel}: {issue.message}")
+
+    if lint_warnings:
+        click.echo(_dim("Lint warnings:"))
+        for w in lint_warnings:
+            click.echo(w)
+
+    if lint_errors:
+        handle.end("failed", f"{len(lint_errors)} lint error(s)")
+        click.echo(
+            _err("Lint errors — aborting build (use --skip lint or --no-lint to skip):"),
+            err=True,
+        )
+        for e in lint_errors:
+            click.echo(e, err=True)
+        sys.exit(1)
+    handle.end()
 
 
 def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
@@ -498,7 +715,7 @@ def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
     from jinja2.sandbox import SandboxedEnvironment
 
     from .config import coerce_bool
-    from .config_schema import BOOL_KEYS
+    from .config_schema import BOOL_KEYS, plugin_keys
 
     env = SandboxedEnvironment(undefined=DebugUndefined, trim_blocks=True, lstrip_blocks=True)
     result = dict(config)
@@ -512,7 +729,8 @@ def _render_config_strings(config: dict[str, Any]) -> dict[str, Any]:
     # Coerce boolean keys to real bools *after* rendering.  A rendered template
     # (or a quoted YAML value) yields the string "false", and plain bool("false")
     # is True — so builders must receive a proper bool, not a truthy string.
-    for key in BOOL_KEYS:
+    bool_keys = set(BOOL_KEYS) | {k for k, spec in plugin_keys().items() if spec.type == "bool"}
+    for key in bool_keys:
         if key in result and not isinstance(result[key], bool):
             result[key] = coerce_bool(result[key])
     return result
@@ -648,7 +866,7 @@ def _resolve_workspace_root(workspace: str, root: Path, repo_root: Path) -> Path
 # ---------------------------------------------------------------------------
 
 
-@click.group()
+@click.group(cls=PluginGroup)
 @click.version_option(package_name="md-doc-pipeline")
 @click.option(
     "--log-level",
@@ -670,6 +888,17 @@ def main(log_level: str | None, debug: bool, quiet: bool) -> None:
     name = "debug" if debug else "error" if quiet else (log_level or "warning")
     level = getattr(logging, name.upper())
     pkg_logger = logging.getLogger("md_doc")
+    # Put the logger back when the command finishes, so in-process callers
+    # (CliRunner, the web editor) don't inherit a handler bound to this run's
+    # stderr or a logger that no longer propagates to theirs.
+    saved = pkg_logger.level, list(pkg_logger.handlers), pkg_logger.propagate
+
+    def _restore_logger() -> None:
+        pkg_logger.setLevel(saved[0])
+        pkg_logger.handlers[:] = saved[1]
+        pkg_logger.propagate = saved[2]
+
+    click.get_current_context().call_on_close(_restore_logger)
     pkg_logger.setLevel(level)
     if not any(getattr(h, "_md_doc", False) for h in pkg_logger.handlers):
         handler = logging.StreamHandler()
@@ -775,6 +1004,19 @@ def doctor() -> None:
         except Exception:  # noqa: BLE001
             click.echo(f"  {_dim('·')} {label} — {_dim(note)}")
 
+    click.echo("\n" + _bold("Editor state") + _dim(" (history, trash, layout; not content)"))
+    from . import editor_state
+
+    state_path = editor_state.db_path()
+    if state_path.exists():
+        click.echo(f"  {_dim('·')} database {state_path}  ({_human_size(editor_state.db_size())})")
+    else:
+        click.echo(f"  {_dim('·')} database {state_path}  {_dim('(not created yet)')}")
+    click.echo(f"  {_dim('·')} preview cache {editor_state.cache_dir()}")
+    click.echo(f"  {_dim('·')} {_dim('shrink it with: md-doc editor-state prune')}")
+
+    _doctor_plugins()
+
     click.echo("")
     if ok:
         click.echo(_ok("✓ All required checks passed."))
@@ -783,12 +1025,264 @@ def doctor() -> None:
         sys.exit(1)
 
 
+def _human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} GB"  # pragma: no cover
+
+
+# ---------------------------------------------------------------------------
+# editor-state
+# ---------------------------------------------------------------------------
+
+
+@main.group("editor-state")
+def editor_state_cmd() -> None:
+    """Inspect, prune and migrate the web editor's state database.
+
+    The browser editor keeps revision history, the trash, hidden shared-content
+    matches and UI layout in one SQLite file per user (see ``md-doc doctor`` for
+    where). Deleting it loses only that convenience data, never a document.
+    """
+
+
+@editor_state_cmd.command("info")
+def editor_state_info() -> None:
+    """Show the database location, size and what it holds per workspace."""
+    from .editor_state import StateDB
+
+    info = StateDB().info()
+    click.echo(f"Database: {info['path']}")
+    if not info["exists"]:
+        click.echo(_dim("  (not created yet — the editor creates it on first use)"))
+        return
+    click.echo(
+        f"Size: {_human_size(info['size'])}  ·  {info['revisions']} revisions, "
+        f"{info['blobs']} stored versions ({_human_size(info['stored_bytes'])} compressed), "
+        f"{info['trash']} in trash"
+    )
+    for ws in info["workspaces"]:
+        click.echo(
+            f"  {ws['path']}\n    {ws['revisions']} revisions of {ws['files']} files · "
+            f"{ws['trash']} in trash · {ws['ignored']} hidden matches · {ws['ui_keys']} UI settings"
+        )
+
+
+@editor_state_cmd.command("prune")
+@click.option(
+    "--trash-days",
+    type=click.IntRange(min=0),
+    default=None,
+    help="Purge trash older than this many days (default 30).",
+)
+@click.option(
+    "--no-vacuum",
+    is_flag=True,
+    default=False,
+    help="Skip VACUUM (rewriting the file to return free space to the disk).",
+)
+def editor_state_prune(trash_days: int | None, no_vacuum: bool) -> None:
+    """Apply history retention, empty old trash and compact the database.
+
+    Keeps every revision for 7 days, then one per day up to 30 days, then one per
+    week; a file's newest revision is always kept. The editor does the same pruning
+    once a day on its own; this command also runs VACUUM.
+    """
+    from .editor_state import TRASH_DAYS, StateDB, db_size
+
+    db = StateDB()
+    if not db.path.exists():
+        click.echo(f"Nothing to prune: {db.path} does not exist.")
+        return
+    before = db_size(db.path)
+    stats = db.prune(trash_days=TRASH_DAYS if trash_days is None else trash_days)
+    if not no_vacuum:
+        db.vacuum()
+    click.echo(
+        f"Removed {stats['revisions']} revisions, {stats['trash']} trash items and "
+        f"{stats['blobs']} unused versions. "
+        f"{_human_size(before)} → {_human_size(db_size(db.path))}."
+    )
+
+
+@editor_state_cmd.command("history")
+@click.argument("file", type=click.Path(path_type=Path, dir_okay=False))
+@click.option(
+    "--revision",
+    "revision",
+    default=None,
+    help="Print this revision (a hash, or a unique prefix of one) to stdout.",
+)
+def editor_state_history(file: Path, revision: str | None) -> None:
+    """List the editor's saved revisions of FILE, or print one.
+
+    For recovery without the editor: ``md-doc editor-state history doc.md
+    --revision 3fa2 > recovered.md``.
+    """
+    import datetime
+
+    from .editor_state import StateDB, legacy_history
+
+    full = file.resolve()
+    scope = _find_repo_root(full.parent)
+    relative = full.relative_to(scope).as_posix()
+    db = StateDB()
+    items = db.revisions(scope, relative) if db.path.exists() else []
+    known = {item["hash"] for item in items}
+    items += [item for item in legacy_history(full) if item["hash"] not in known]
+    if revision is None:
+        if not items:
+            click.echo(f"No saved revisions of {file}.")
+        for item in sorted(items, key=lambda r: r["created_at"], reverse=True):
+            when = datetime.datetime.fromtimestamp(item["created_at"]).strftime("%Y-%m-%d %H:%M")
+            click.echo(f"{item['hash'][:12]}  {when}  {_human_size(item['size'])}")
+        return
+    matches = [item for item in items if item["hash"].startswith(revision.lower())]
+    if len(matches) != 1:
+        raise click.UsageError(
+            f"{'No' if not matches else 'More than one'} revision of {file} matches {revision!r}."
+        )
+    content = (
+        matches[0]["file"].read_bytes()
+        if "file" in matches[0]
+        else db.revision_content(scope, relative, matches[0]["hash"])
+    )
+    click.echo((content or b"").decode("utf-8", errors="replace"), nl=False)
+
+
+@editor_state_cmd.command("migrate")
+@click.argument("root", default=".", type=click.Path(path_type=Path, file_okay=False))
+@click.option(
+    "--delete-old",
+    is_flag=True,
+    default=False,
+    help="After a verified import, delete the old .editor-* files (asks first).",
+)
+@click.option("--yes", is_flag=True, default=False, help="Do not ask before deleting.")
+def editor_state_migrate(root: Path, delete_old: bool, yes: bool) -> None:
+    """Import .editor-history/, .editor-trash/ and .editor-ignored-matches.json.
+
+    Older editors kept these inside the workspace. The editor imports them on its
+    own when it opens a workspace; this command does it for ROOT's project without
+    starting the editor. Nothing is deleted unless you pass --delete-old and confirm,
+    and only copies that were verified and have not changed since are deleted.
+    """
+    from .editor_state import StateDB
+
+    scope = _find_repo_root(root.resolve())
+    db = StateDB()
+    report = db.import_legacy(scope)
+    click.echo(f"Project: {scope}")
+    if not report.sources:
+        click.echo("No old editor state files found.")
+        return
+    click.echo(
+        f"Imported {report.revisions} revisions, {report.trash} trash items and "
+        f"{report.ignored} hidden matches into {db.path}."
+    )
+    for error in report.errors:
+        click.echo(_warn(f"  ! {error}"))
+    sources = db.legacy_sources(scope)
+    for entry in sources:
+        mark = _ok("✓ verified") if entry["deletable"] else _warn("✗ not verified")
+        click.echo(f"  {mark}  {entry['source']}  ({entry['items']} items)")
+    deletable = [e for e in sources if e["deletable"]]
+    if not delete_old:
+        if deletable:
+            click.echo(_dim("Run again with --delete-old to remove the verified copies."))
+        return
+    if not deletable:
+        click.echo("Nothing can be deleted safely.")
+        return
+    if not yes and not click.confirm(f"Delete {len(deletable)} old editor state location(s)?"):
+        click.echo("Kept the old files.")
+        return
+    for source in db.delete_legacy(scope):
+        click.echo(f"  deleted {source}")
+
+
+def _doctor_plugins() -> None:
+    """List loaded, failed, disabled and known-but-missing plugins (never fails doctor).
+
+    Each plugin's doctor hook adds lines under its entry; a section the hook opens
+    is printed after the list.
+    """
+    from .plugins import API_VERSION, DISABLE_ENV, INSTALL_HINTS, DoctorReport, registry
+    from .plugins.cli import refused_commands
+
+    marks = {"ok": _ok("✓"), "warn": _warn("!"), "info": _dim("·")}
+    reg = registry()
+    hooks = dict(reg.doctor_hooks)
+    sections: list[str] = []
+    click.echo("\n" + _bold("Plugins") + _dim(f" (md-doc plugin API {API_VERSION})"))
+    for name, plugin in sorted(reg.plugins.items()):
+        origin = "built in" if reg.is_builtin(name) else f"v{plugin.version or '?'}"
+        parts = [
+            ", ".join(f"```{lang}" for lang in sorted(plugin.fences)),
+            ", ".join(key.name for key in plugin.config_keys),
+            ", ".join(f"md-doc {cmd}" for cmd in sorted(plugin.commands)),
+            ", ".join(option.flag for option in plugin.build_options),
+            ", ".join(f"{fn}()" for fn in sorted(plugin.jinja_globals)),
+            ", ".join(f"<!-- {d}: -->" for d in sorted(plugin.directives)),
+            "editor" if plugin.editor is not None else "",
+        ]
+        detail = "; ".join(part for part in parts if part)
+        click.echo(
+            f"  {_ok('✓')} {name}  {_dim(origin)}" + (f" — {_dim(detail)}" if detail else "")
+        )
+        hook = hooks.get(name)
+        if hook is None:
+            continue
+        below: list[str] = []  # lines from the first section on, printed after the list
+
+        def emit(kind: str, text: str, note: str, _below: list[str] = below) -> None:
+            mark = marks.get(kind, marks["info"])
+            if kind == "section":
+                _below.append("\n" + _bold(text) + (_dim(f" ({note})") if note else ""))
+            elif _below:
+                _below.append(f"  {mark} {text}")
+            else:
+                click.echo(f"      {mark} {text}")
+
+        try:
+            hook(DoctorReport(emit))
+        except Exception as exc:  # noqa: BLE001 — a plugin's check never fails doctor
+            click.echo(f"      {_warn('!')} doctor check failed: {type(exc).__name__}: {exc}")
+        sections.extend(below)
+    for plugin_name, command in refused_commands(main.commands):
+        click.echo(
+            f"  {_warn('!')} {plugin_name} — {_dim(f'command {command!r} refused: md-doc has one')}"
+        )
+    for name, reason in sorted(reg.failed.items()):
+        click.echo(f"  {_err('✗')} {name} — {reason}")
+    for name in sorted(reg.disabled):
+        click.echo(f"  {_dim('·')} {name} — {_dim(f'disabled by {DISABLE_ENV}')}")
+    for name, hint in sorted(INSTALL_HINTS.items()):
+        if name not in reg.plugins and name not in reg.failed and name not in reg.disabled:
+            click.echo(f"  {_dim('·')} {name} — {_dim(f'not installed ({hint})')}")
+    for line in sections:
+        click.echo(line)
+
+
+# ---------------------------------------------------------------------------
+# plugins, setup (md_doc/plugins/manage_cli.py)
+# ---------------------------------------------------------------------------
+
+from .plugins.manage_cli import plugins_cmd, setup_cmd  # noqa: E402
+
+main.add_command(plugins_cmd)
+main.add_command(setup_cmd)
+
+
 # ---------------------------------------------------------------------------
 # build
 # ---------------------------------------------------------------------------
 
 
-@main.command()
+@main.command(cls=PluginOptionsCommand)
 @click.argument("root", default=".", type=click.Path(path_type=Path))
 @click.option(
     "--output",
@@ -825,10 +1319,30 @@ def doctor() -> None:
     is_flag=True,
     default=False,
     help=(
-        "Skip the pre-flight lint check that runs before build. "
+        "Skip the pre-flight lint check that runs before build (same as --skip lint). "
         "Lint errors normally abort the build with a clear list of issues; "
         "use this flag to build anyway (e.g. while iterating)."
     ),
+)
+@click.option(
+    "--skip",
+    "skip_stages",
+    multiple=True,
+    metavar="STAGE",
+    type=click.Choice(list(stages.STAGES), case_sensitive=False),
+    help=(
+        "Turn a build stage off for this run (repeatable). Only "
+        + " and ".join(sorted(stages.SKIPPABLE))
+        + " can be skipped; the other stages are needed for the output. "
+        "Adds to the build_stages config key."
+    ),
+)
+@click.option(
+    "--stages",
+    "show_stages",
+    is_flag=True,
+    default=False,
+    help="Print each document's build stages: status, time, plugin and warnings.",
 )
 @click.option(
     "--dry-run", is_flag=True, default=False, help="Print what would be built without building."
@@ -873,6 +1387,8 @@ def build(
     theme: Path | None,
     strict: bool,
     no_lint: bool,
+    skip_stages: tuple[str, ...],
+    show_stages: bool,
     dry_run: bool,
     force: bool,
     review: str | None,
@@ -891,8 +1407,17 @@ def build(
       md-doc build products/ --format pdf
       md-doc build --workspace acme
       md-doc build -w acme --format dotx
+      md-doc build report.md --stages --skip diagrams
     """
+    try:
+        skip = stages.check_skips([*skip_stages, *(["lint"] if no_lint else [])])
+    except stages.StageError as exc:
+        raise click.UsageError(str(exc)) from exc
     repo_root = _find_repo_root(Path.cwd())
+    # Plugin build options (e.g. --ai-refresh); one may also force a rebuild.
+    plugin_values = option_values()
+    if forces_rebuild(plugin_values):
+        force = True
 
     if workspace is not None:
         root = _resolve_workspace_root(workspace, root, repo_root)
@@ -936,39 +1461,10 @@ def build(
     # Warnings are printed but don't abort.  Scope the lint to what we're
     # actually building: a single-file build lints only that file, so an
     # unrelated sibling's lint error can't block the file you asked for.
-    if not no_lint:
-        if single_file is not None:
-            from .linter import lint_file as _lint_file
-
-            lint_results = {single_file: _lint_file(single_file, repo_root=cascade_root)}
-        else:
-            from .linter import lint_directory as _lint_dir
-
-            lint_results = _lint_dir(root, repo_root=cascade_root)
-        lint_errors: list[str] = []
-        lint_warnings: list[str] = []
-        for path, issues in sorted(lint_results.items()):
-            try:
-                rel = path.relative_to(root)
-            except ValueError:
-                rel = path
-            for issue in issues:
-                line = f"  {_info(str(rel))}: {issue.message}"
-                if issue.severity == "error":
-                    lint_errors.append(f"  {_err('ERROR')}{line}")
-                else:
-                    lint_warnings.append(f"  {_warn('warn ')}{line}")
-
-        if lint_warnings:
-            click.echo(_dim("Lint warnings:"))
-            for w in lint_warnings:
-                click.echo(w)
-
-        if lint_errors:
-            click.echo(_err("Lint errors — aborting build (use --no-lint to skip):"), err=True)
-            for e in lint_errors:
-                click.echo(e, err=True)
-            sys.exit(1)
+    with stages.run(skip=skip) as lint_run:
+        _preflight_lint(root, single_file, docs, cascade_root, skip)
+    if show_stages:
+        _print_stage_rows(stages.summarize(lint_run.events), indent="  ")
 
     errors: list[str] = []
     skipped = 0
@@ -996,6 +1492,8 @@ def build(
             force=force,
             verbose=verbose,
             review=review.lower() if review else None,
+            skip=skip,
+            plugin_options=plugin_values,
         )
 
     built_total = 0
@@ -1033,22 +1531,22 @@ def build(
                         force=force,
                         verbose=verbose,
                         review=review.lower() if review else None,
+                        skip=skip,
+                        plugin_options=plugin_values,
                     )
                     for d in docs
                 ]
                 for fut in futures:  # submission order → deterministic output
                     res = fut.result()
-                    _print_doc_result(res)
+                    _log_stage_timing(res)
+                    _print_doc_result(res, show_stages=show_stages)
                     _tally(res)
         else:
             logger.info("building %d document(s) sequentially", len(docs))
             for doc_path in docs:
-                t0 = time.perf_counter()
                 res = _build_one(doc_path)
-                logger.info(
-                    "%s → %d built in %.2fs", res["rel"], res["built"], time.perf_counter() - t0
-                )
-                _print_doc_result(res)
+                _log_stage_timing(res)
+                _print_doc_result(res, show_stages=show_stages)
                 _tally(res)
     finally:
         _set_image_cache(False)
@@ -1113,7 +1611,7 @@ def workspaces_cmd() -> None:
 # ---------------------------------------------------------------------------
 
 
-@main.command()
+@main.command(cls=PluginOptionsCommand)
 @click.argument(
     "source", default=".", type=click.Path(file_okay=False, path_type=Path), required=False
 )
@@ -1207,7 +1705,7 @@ def export(
         # Walk up from source looking for export_folder in any _meta.yml
         for candidate in [source, *source.parents]:
             _meta_file = candidate / "_meta.yml"
-            if _meta_file.exists():
+            if _meta_file.is_file():
                 _meta = _yaml.safe_load(_meta_file.read_text())
                 if isinstance(_meta, dict) and _meta.get("export_folder"):
                     cfg_folder = _meta["export_folder"]
@@ -1253,7 +1751,7 @@ def export(
         staged = stage_files(
             exportable, staging_dir, use_symlinks=not no_symlinks, source_dir=source
         )
-        _run_export_build(staged, staging_dir, source, dest, fmt, verbose)
+        _run_export_build(staged, staging_dir, source, dest, fmt, verbose, option_values())
     finally:
         shutil.rmtree(staging_dir, ignore_errors=True)
     return
@@ -1266,6 +1764,7 @@ def _run_export_build(
     dest: Path,
     fmt: str,
     verbose: bool,
+    plugin_options: Mapping[str, Any] | None = None,
 ) -> None:
     from .exporter import collect_outputs
 
@@ -1292,7 +1791,13 @@ def _run_export_build(
         click.echo(f"  {_info(doc_path.name)}  →  {_bold(', '.join(formats))}")
 
         try:
-            rendered_md = render(orig_path, repo_root=source, strict=False)
+            rendered_md = render(
+                orig_path,
+                repo_root=source,
+                strict=False,
+                mode="build",
+                options=plugin_options,
+            )
         except Exception as exc:
             click.echo(f"    {_err('ERROR')} render failed: {type(exc).__name__}: {exc}", err=True)
             if verbose:
@@ -1499,7 +2004,7 @@ def lint(root: Path, workspace: str | None, render: bool, fix: bool) -> None:
     if render:
         for doc_path in _discover_markdown(root):
             try:
-                _render_doc(doc_path, repo_root=cascade_root, strict=True)
+                _render_doc(doc_path, repo_root=cascade_root, strict=True, mode="lint")
             except UndefinedError as exc:
                 results.setdefault(doc_path, []).append(
                     LintIssue(
@@ -1705,6 +2210,12 @@ def fields(directory: Path, workspace: str | None) -> None:
     help="Scan a named remote workspace from workspace/remote-workspaces.yml.",
 )
 @click.option(
+    "--within",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Compare with every document under this folder (default: the project root).",
+)
+@click.option(
     "--min-docs",
     default=2,
     show_default=True,
@@ -1714,50 +2225,132 @@ def fields(directory: Path, workspace: str | None) -> None:
     "--min-chars", default=80, show_default=True, help="Ignore shared text shorter than this."
 )
 @click.option(
+    "--similarity",
+    type=click.FloatRange(0.5, 1.0),
+    default=0.9,
+    show_default=True,
+    help="Lowest score for near-duplicates; 1 matches identical text only.",
+)
+@click.option(
+    "--heading-levels",
+    is_flag=True,
+    help="Match headings of any level (such matches are reported, never applied).",
+)
+@click.option(
+    "--no-frontmatter",
+    is_flag=True,
+    help="Don't suggest frontmatter keys for a folder's _meta.yml.",
+)
+@click.option(
     "--templates-dir",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
     help="Write fragments here instead of a templates/ folder next to the shared documents.",
 )
 @click.option(
+    "--match",
+    "only",
+    multiple=True,
+    metavar="ID",
+    help="Only this match (its id in brackets); repeat for several.",
+)
+@click.option(
+    "--name",
+    "names",
+    multiple=True,
+    metavar="ID=NAME",
+    help="Name the new template of a match; repeat for several.",
+)
+@click.option(
+    "--preview",
+    is_flag=True,
+    help="Show each template and a diff of every file that would change.",
+)
+@click.option(
     "--apply",
     "apply_changes",
     is_flag=True,
-    help="Write the fragments and replace the repeated text with {% include %} lines.",
+    help="Write the templates and replace the repeated text with {% include %} lines.",
+)
+@click.option(
+    "--undo",
+    "undo_id",
+    default=None,
+    metavar="ID",
+    help="Undo a refactor: the id --apply printed, or 'last'.",
+)
+@click.option(
+    "--force", is_flag=True, help="With --undo: also restore files changed since the refactor."
+)
+@click.option(
+    "--inline",
+    "inline_doc",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="Replace an include in this document with the template's text.",
+)
+@click.option(
+    "--fragment",
+    default=None,
+    metavar="NAME",
+    help="With --inline: the template to inline, when the document includes several.",
 )
 def refactor(
     directory: Path,
     workspace: str | None,
+    within: Path | None,
     min_docs: int,
     min_chars: int,
+    similarity: float,
+    heading_levels: bool,
+    no_frontmatter: bool,
     templates_dir: Path | None,
+    only: tuple[str, ...],
+    names: tuple[str, ...],
+    preview: bool,
     apply_changes: bool,
+    undo_id: str | None,
+    force: bool,
+    inline_doc: Path | None,
+    fragment: str | None,
 ) -> None:
     """Find text repeated across documents and move it to a template.
 
-    Reports sections (paragraphs, lists, tables, ...) that appear verbatim in
-    several documents under DIRECTORY, and text that duplicates a template that
-    already exists. Without --apply nothing is changed. With --apply each new
-    section is saved as a fragment in a templates/ folder and
-    replaced by an {% include %}; the documents are re-rendered first and last
-    and everything is rolled back if the output would differ.
+    Reports text repeated in several documents under DIRECTORY (whole sections,
+    list items, table rows, sentences, near-duplicates that differ in a name or
+    an amount), text that duplicates an existing template, and frontmatter keys a
+    folder's documents share. Each match has an id in brackets. Without --apply
+    nothing is changed; --preview shows the diffs. With --apply each match is
+    saved as a template and replaced by an {% include %} (frontmatter keys move
+    to _meta.yml); the documents are rendered to HTML first and last and
+    everything is rolled back if the output would differ. --undo reverses an
+    applied refactor and --inline reverses one include.
 
     \b
     Examples:
       md-doc refactor workspace/acme/
-      md-doc refactor workspace/acme/ --min-docs 3 --apply
+      md-doc refactor workspace/acme/ --preview --match 1a2b3c4d
+      md-doc refactor workspace/acme/ --apply --match 1a2b3c4d --name 1a2b3c4d=about-us
+      md-doc refactor --undo last
+      md-doc refactor --inline workspace/acme/proposal.md --fragment about-us.md
     """
-    from .refactor import apply_groups, find_shared_sections
+    import re
+
+    from .refactor import (
+        UndoConflict,
+        apply_refactor,
+        find_shared_sections,
+        inline_include,
+        undo_refactor,
+    )
+    from .refactor._report import describe
+    from .refactor._report import preview as preview_lines
 
     if workspace is not None:
         directory = _resolve_workspace_root(workspace, directory, _find_repo_root(Path.cwd()))
+        within = within or directory
     directory = Path(directory).resolve()
     repo_root = _find_repo_root(directory)
-
-    groups = find_shared_sections(directory, min_docs, min_chars, templates_dir)
-    if not groups:
-        click.echo(_dim("No repeated sections found."))
-        return
 
     def rel(p: Path) -> str:
         try:
@@ -1765,32 +2358,95 @@ def refactor(
         except ValueError:
             return str(p)
 
-    for g in groups:
-        copies = len(g.occurrences)
-        kind = "matches existing template" if g.existing else f"{copies} copies"
-        click.echo(f"\n{_bold(g.name)}  —  {kind} in {len(g.docs)} documents, {g.chars} characters")
-        preview = [ln for ln in g.text.splitlines() if ln.strip()][:2]
-        for ln in preview:
-            click.echo(_dim(f"    {ln[:90]}"))
-        click.echo(f"  → {'uses ' if g.existing else ''}{rel(g.target)}")
-        for doc in g.docs:
-            click.echo(f"    {rel(doc)}")
-
-    if not apply_changes:
-        click.echo(_dim("\nDry run — re-run with --apply to create the templates."))
+    if undo_id is not None:
+        try:
+            restored = undo_refactor(undo_id, directory, force=force)
+        except UndoConflict as exc:
+            raise click.ClickException(
+                "Not undone; these files changed since the refactor: "
+                + ", ".join(rel(p) for p in exc.paths)
+                + ". Re-run with --force to overwrite them."
+            ) from exc
+        except (LookupError, ValueError) as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(_info(f"Undone: {len(restored)} file(s) restored."))
         return
 
+    if inline_doc is not None:
+        try:
+            inline_doc = Path(inline_doc).resolve()
+            done = inline_include(inline_doc, fragment, _find_repo_root(inline_doc.parent))
+        except Exception as exc:
+            raise click.ClickException(f"Not inlined, no files changed: {exc}") from exc
+        click.echo(_info(f"Inlined into {rel(inline_doc)}; output is unchanged."))
+        if done.id:
+            click.echo(_dim(f"Undo with: md-doc refactor --undo {done.id}"))
+        return
+
+    groups = find_shared_sections(
+        directory,
+        min_docs,
+        min_chars,
+        templates_dir,
+        within=(within or repo_root).resolve(),
+        similarity=similarity,
+        heading_levels=heading_levels,
+        frontmatter=not no_frontmatter,
+    )
+    if only:
+        unknown = [i for i in only if not any(g.key.startswith(i) for g in groups)]
+        if unknown:
+            raise click.ClickException("No match with id " + ", ".join(unknown))
+        groups = [g for g in groups if any(g.key.startswith(i) for i in only)]
+    for entry in names:
+        ident, _, new_name = entry.partition("=")
+        target = [g for g in groups if g.key.startswith(ident)] if ident else []
+        if not new_name or len(target) != 1:
+            raise click.ClickException(f"--name {entry}: expected ID=NAME for one match")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,60}", new_name.removesuffix(".md")):
+            raise click.ClickException(
+                f"--name {entry}: use lowercase letters, digits, '-', '_' and '.'"
+            )
+        target[0].rename(new_name.removesuffix(".md"))
+    if not groups:
+        click.echo(_dim("No repeated sections found."))
+        return
+
+    for g in groups:
+        click.echo("")
+        for line in describe(g, lambda p: rel(p), _bold, _dim):
+            click.echo(line)
+
+    if preview:
+        for line in preview_lines(groups, lambda p: rel(p)):
+            click.echo(line)
+
+    if not apply_changes:
+        click.echo(
+            _dim(
+                "\nDry run — re-run with --apply (and --match ID for one match) to make the changes."
+            )
+        )
+        return
+
+    ready = [g for g in groups if g.applicable]
+    skipped = [g for g in groups if not g.applicable]
+    if not ready:
+        raise click.ClickException("Nothing to apply: no match can be applied unchanged.")
     try:
-        written = apply_groups(groups, repo_root)
+        done = apply_refactor(ready, repo_root)
     except Exception as exc:
         raise click.ClickException(f"Refactor rolled back, no files changed: {exc}") from exc
-    updated = len({d for g in groups for d in g.docs})
     click.echo(
         _info(
-            f"\n{len(written)} new template(s), {updated} document(s) updated; "
+            f"\n{len(done.created)} new file(s), {len(done.changed)} file(s) updated; "
             "output of every document is unchanged."
         )
     )
+    if skipped:
+        click.echo(_dim(f"{len(skipped)} match(es) skipped because the output would change."))
+    if done.id:
+        click.echo(_dim(f"Undo with: md-doc refactor --undo {done.id}"))
 
 
 # ---------------------------------------------------------------------------

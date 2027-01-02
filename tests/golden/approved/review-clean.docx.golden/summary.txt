@@ -1,0 +1,11 @@
+P[Heading1] Golden Review
+P[Normal] The deadline is Monday. Budget approval The project is on track.
+P[ListBullet] A bullet the reviewer wants added
+P[ListBullet] An unchanged bullet
+TABLE 2x2
+  | COLUMN | VALUE
+  | Owner | Bob
+P[Normal] A callout with a new word.
+SECTION 11906x16838 portrait
+FOOTER1: Golden Test Co	7 October 2026	Page [field]1 of [field]1
+HEADER1: 
