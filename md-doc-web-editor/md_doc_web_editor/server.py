@@ -116,6 +116,7 @@ def create_app(
     *,
     project: Path | None = None,
     plugin_manager: PluginManager | None = None,
+    allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     """Build a FastAPI app.
 
@@ -125,6 +126,8 @@ def create_app(
     the first segment of every API path. *project* is where discovery starts (default: the
     current directory). *plugin_manager* decides whether the Plugins menu may install
     (``md-doc-edit`` allows it on a loopback address); without it the menu only lists.
+    *allowed_hosts* restricts the ``Host`` header (blocks DNS rebinding); the default
+    ``None`` accepts any host.
     """
     if plugin_manager is None:
         plugin_manager = PluginManager()
@@ -211,8 +214,12 @@ def create_app(
     app.state.builds = builds
     app.state.build_root = build_root
 
+    trusted_hosts = {h.strip("[]").lower() for h in allowed_hosts or []}
+
     @app.middleware("http")
     async def local_resources_only(request, call_next):
+        if trusted_hosts and _host_name(request.headers.get("host", "")) not in trusted_hosts:
+            return JSONResponse({"detail": "Invalid host header"}, status_code=400)
         if request.method in {"POST", "PUT", "DELETE", "PATCH"}:
             origin = request.headers.get("origin")
             if origin and origin != str(request.base_url).rstrip("/"):
@@ -1126,6 +1133,14 @@ def create_app(
 
 
 # ── Module-level helpers (kept top-level so tests can import them) ───────────
+
+
+def _host_name(header: str) -> str:
+    """Host header without its port; handles bracketed IPv6 such as ``[::1]:8765``."""
+    header = header.strip().lower()
+    if header.startswith("["):
+        return header[1:].partition("]")[0]
+    return header.partition(":")[0]
 
 
 def _build_storage(project: Path) -> Path:

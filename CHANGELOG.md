@@ -282,6 +282,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- Editor: `md-doc-edit` rejects requests whose `Host` header is not the address it listens on
+  (or `localhost` / `127.0.0.1`), which blocks DNS-rebinding pages from reading the session token
+  and the workspace. Listening on all interfaces (`--host 0.0.0.0`) prints a warning that the
+  editor has no sign-in (#74, by Tim Lok).
 - Editor: **Reset layout** no longer widens the sidebar when an installed plugin registers a
   dock panel. Plugin panels are no longer part of the default layout (adding one there and
   hiding it resized its neighbours); they are added the first time they are shown.
