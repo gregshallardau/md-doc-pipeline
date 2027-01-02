@@ -299,6 +299,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (or `localhost` / `127.0.0.1`), which blocks DNS-rebinding pages from reading the session token
   and the workspace. Listening on all interfaces (`--host 0.0.0.0`) prints a warning that the
   editor has no sign-in (#74, by Tim Lok).
+- `md-doc refactor` and the editor's Shared content panel ignore a document that is a link to a
+  file outside the scanned folder. Before, its text was read in as if it were part of the folder,
+  and applying a match would replace the link with a file (#77, by Tim Lok).
 - Editor: **Reset layout** no longer widens the sidebar when an installed plugin registers a
   dock panel. Plugin panels are no longer part of the default layout (adding one there and
   hiding it resized its neighbours); they are added the first time they are shown.
