@@ -45,6 +45,12 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 | [`workspaces`](#commands-workspaces) | List named remote workspaces. |
 | [`doctor`](#commands-doctor) | Check that the environment can build documents. |
 | [`editor-state`](#commands-editor-state) | Inspect, prune and migrate the browser editor's state database. |
+| [`ai`](#commands-ai) | LLM-assisted authoring: draft, review, fix, ask, agent. From the [llm plugin](llm.md#llm); needs `llm: true`. |
+
+Installed [plugins](plugins.md#plugins-cli-commands) can add commands of their own (for example
+`md-doc ai …`); `md-doc --help` lists them after the core commands. A plugin cannot replace a
+core command: the core command runs and the plugin's is refused with a warning, which
+`md-doc doctor` repeats.
 
 <a id="commands-build"></a>
 
@@ -91,6 +97,14 @@ md-doc build -w acme                               # a named remote workspace
 PDF forms (`pdf_forms: true`) are written with a `-form` suffix: `intake.md` becomes
 `intake-form.pdf`.
 
+**Plugin options.** Installed plugins can add options to `build` (and most of them to
+`export`), for example `--ai-refresh`; `md-doc build --help` lists them after the core
+options. See [build options](plugins.md#plugins-build-options).
+
+| Plugin option | Description |
+|--------|-------------|
+| `--ai-refresh` | ([llm plugin](llm.md#llm)) Regenerate every `<!-- ai: … -->` directive and `{{ ai() }}` call instead of reusing [cached results](llm.md#llm-generation) (needs `llm: true`). Implies `--force`. Also on `export`. |
+
 <a id="commands-build-stages"></a>
 
 #### Build stages
@@ -103,7 +117,7 @@ ran, and the plugin that ran it (`core` for md-doc itself):
 |-------|--------------|
 | `config` | Resolves the `_meta.yml` cascade and frontmatter, the output paths and the freshness check. Once per document. |
 | `lint` | The pre-flight lint. Once per build, before any document. |
-| `render` | Jinja2: variables, includes, macros. Once per document. |
+| `render` | Jinja2: variables, includes, macros, then plugin [directives](plugins.md#plugins-directives). Once per document. Each plugin's directives and [Jinja functions](plugins.md#plugins-jinja-functions) are also reported as a `render` entry under the plugin's name. |
 | `review` | CriticMarkup review marks (`review_markup`). |
 | `directives` | Page and section breaks, `<!-- columns -->`/`<!-- grid -->` blocks, `?[…]` form fields, `:::` components, slide markers. |
 | `diagrams` | Fenced blocks a plugin draws (Mermaid, charts, …). One entry per plugin; when a plugin drew more than one block the view shows how many. |
@@ -202,6 +216,46 @@ md-doc fields [DIRECTORY] [-w NAME]
 
 Lists every `[[merge field]]` available at `DIRECTORY` (default: current folder), grouped by the
 `_merge_fields.yml` file that defines it, shallowest first. Deeper files add to their parents.
+
+<a id="commands-ai"></a>
+
+### ai
+
+```
+md-doc ai ping [PATH]
+md-doc ai agent [PATH] [INSTRUCTION] [--read-only]
+md-doc ai draft SOURCE… -o FILE.md [--as report|letter|deck|form|template] [-i TEXT]
+md-doc ai review DOCUMENT [-o FILE.md] [--focus TEXT]
+md-doc ai fix [PATH] [-i TEXT]
+md-doc ai ask PATH QUESTION
+md-doc ai cache list [PATH]
+md-doc ai cache clear [PATH] [--yes]
+```
+
+The [LLM integration](llm.md#llm) commands, added by the `llm` plugin (install it with `uv sync --group llm`). All
+but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
+[brief](llm.md#llm-brief) that applies at `PATH`.
+
+| Command | What it does |
+|---|---|
+| `ai ping` | Prints the resolved provider, model, endpoint and whether the key variable is set, then sends one short request. |
+| `ai agent` | Runs the authoring agent on `PATH` with `INSTRUCTION`; with no instruction it starts an interactive session (`exit` to leave). `--read-only` offers no tools that change files. |
+| `ai draft` | Turns `SOURCE` files (notes, `.docx`, `.pdf`, `.pptx`, …) into a new document at `-o, --output` (required), shaped by `--as` (default `report`); `-i, --instructions` adds guidance. Sources outside the project are read by md-doc and passed to the model. |
+| `ai review` | Proofreads `DOCUMENT` and writes CriticMarkup suggestions into it, or into `-o, --output`. `--focus` names what to look at. |
+| `ai fix` | Lints `PATH` (default: current folder), fixes the issues and lints again until clean. `-i, --instructions` adds guidance. |
+| `ai ask` | Answers `QUESTION` about the documents or settings at `PATH`. Read-only. |
+| `ai cache list` | Lists cached build-time generations for documents under `PATH`. |
+| `ai cache clear` | Deletes them (they regenerate at the next build); `-y, --yes` skips the confirmation. |
+
+Options shared by the commands that talk to the model:
+
+| Option | Description |
+|---|---|
+| `--provider [openai\|anthropic\|claude-code\|codex]` | Provider for this run, overriding `llm_provider`. |
+| `-m, --model NAME` | Model for this run, overriding `llm_model`. |
+| `--base-url URL` | Endpoint for this run, overriding `llm_base_url`. |
+| `-y, --yes` | (`agent`, `draft`, `review`, `fix`) Write changes without asking. |
+| `--dry-run` | (`agent`, `draft`, `review`, `fix`) Show the proposed changes; write nothing. |
 
 <a id="commands-new"></a>
 
@@ -443,8 +497,13 @@ It also shows where the browser editor's state database lives and how big it is,
 cache folder (see [editor-state](#commands-editor-state)).
 A **Plugins** list shows each loaded [plugin](plugins.md#plugins) with its fences and config keys, any
 plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
-first-party plugins that are not installed with the command that installs them. Plugin
-problems never fail `doctor`. Exits non-zero if a required check fails, so it can gate CI.
+first-party plugins that are not installed with the command that installs them. Each entry
+also names the plugin's commands, build options, Jinja functions, directives and editor
+extension, and a plugin can add its own lines and sections (see
+[doctor checks](plugins.md#plugins-doctor-checks)); the [llm plugin](llm.md#llm-setup), for example, adds an
+**LLM** section (off, or the provider, endpoint and whether its key variable or CLI is present)
+without making a request. Plugin problems never fail `doctor`. Exits non-zero if
+a required check fails, so it can gate CI.
 
 <a id="commands-editor-state"></a>
 
@@ -524,6 +583,10 @@ workspace*: `md-doc build -w acme products/nova`.
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |
 | anything you name | `sync_config` | Referenced as `"${NAME}"`. |
+| `MD_DOC_LLM_CONFIG` | [llm plugin](llm.md#llm-setup) | Path of the user LLM settings file (default `~/.config/md-doc/llm.yml`). |
+| `MD_DOC_LLM`, `MD_DOC_LLM_PROVIDER`, `MD_DOC_LLM_MODEL`, `MD_DOC_LLM_BASE_URL`, `MD_DOC_LLM_API_KEY_ENV`, `MD_DOC_LLM_TEMPERATURE`, `MD_DOC_LLM_MAX_TOKENS`, `MD_DOC_LLM_TIMEOUT`, `MD_DOC_LLM_CACHE`, `MD_DOC_LLM_AGENT_MAX_STEPS` | [llm plugin](llm.md#llm-setup) | Same as the `llm*` keys; win over every config file. |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (or the name in `llm_api_key_env`) | [llm plugin](llm.md#llm-setup) | The API key, sent only to the configured endpoint. |
+| `MD_DOC_HANDBOOK` | [llm plugin](llm.md#llm-commands) | Another copy of `docs/handbook.md` for the agent to read (default: the checkout the plugin is installed from). |
 
 <a id="commands-exit-codes"></a>
 

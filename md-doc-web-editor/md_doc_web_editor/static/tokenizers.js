@@ -8,6 +8,11 @@
  *
  * Usage (inside the Monaco require() callback):
  *   registerMdDocLanguages(monaco);
+ *
+ * Plugins add rules for their own syntax with addMdDocTokens({ rules, colors })
+ * (exposed to plugin scripts as MdDocEditor.addTokens, see plugin-host.js). Their rules
+ * run first in the Markdown root state; their colours extend the mddoc-light theme.
+ * Either order works: rules added after registration re-register the tokenizer.
  */
 
 (function (global) {
@@ -471,6 +476,42 @@
         colors: {},
     };
 
+    // ── Plugin additions ──────────────────────────────────────────────────────
+
+    const PLUGIN_RULES = [];
+    const PLUGIN_COLORS = [];
+    let registeredMonaco = null;
+
+    function markdownDefinition() {
+        if (!PLUGIN_RULES.length) return MDDOC_MARKDOWN_DEF;
+        const [frontmatter, ...rest] = MDDOC_MARKDOWN_DEF.tokenizer.root;
+        return {
+            ...MDDOC_MARKDOWN_DEF,
+            tokenizer: {
+                ...MDDOC_MARKDOWN_DEF.tokenizer,
+                // The frontmatter rule stays first (it must see line 1); plugins come next.
+                root: [frontmatter, ...PLUGIN_RULES, ...rest],
+            },
+        };
+    }
+
+    function lightTheme() {
+        return { ...MDDOC_LIGHT_THEME, rules: [...MDDOC_LIGHT_THEME.rules, ...PLUGIN_COLORS] };
+    }
+
+    /**
+     * Add Monarch rules (e.g. [/<!--\s*ai:.*?-->/, 'directive.ai']) and theme colours
+     * (e.g. { token: 'directive.ai', foreground: '8b5cf6' }) for a plugin's syntax.
+     */
+    function addMdDocTokens(spec) {
+        for (const rule of (spec && spec.rules) || []) PLUGIN_RULES.push(rule);
+        for (const color of (spec && spec.colors) || []) PLUGIN_COLORS.push(color);
+        if (registeredMonaco) {
+            registeredMonaco.languages.setMonarchTokensProvider('mddoc-markdown', markdownDefinition());
+            registeredMonaco.editor.defineTheme('mddoc-light', lightTheme());
+        }
+    }
+
     // ── Registration ──────────────────────────────────────────────────────────
 
     /**
@@ -483,7 +524,7 @@
 
         // mddoc-markdown
         monaco.languages.register({ id: 'mddoc-markdown' });
-        monaco.languages.setMonarchTokensProvider('mddoc-markdown', MDDOC_MARKDOWN_DEF);
+        monaco.languages.setMonarchTokensProvider('mddoc-markdown', markdownDefinition());
         monaco.languages.setLanguageConfiguration('mddoc-markdown', {
             comments: { lineComment: '//' },
             brackets: [
@@ -537,10 +578,12 @@
         });
 
         // Custom light theme
-        monaco.editor.defineTheme('mddoc-light', MDDOC_LIGHT_THEME);
+        monaco.editor.defineTheme('mddoc-light', lightTheme());
+        registeredMonaco = monaco;
     }
 
     // Export
     global.registerMdDocLanguages = registerMdDocLanguages;
+    global.addMdDocTokens = addMdDocTokens;
 
 }(window));

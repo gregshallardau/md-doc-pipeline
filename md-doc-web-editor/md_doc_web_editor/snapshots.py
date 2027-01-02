@@ -128,6 +128,34 @@ def make_snapshot(workspace: Path, destination: Path, buffers: dict[str, str]) -
             raw = raw.replace(str(root).encode(), str(destination).encode())
         target.write_bytes(raw)
         fingerprint.update(str(rel).encode() + original)
+    # Files plugins need in previews (EditorExtension.preview_files), e.g. a result
+    # cache in a hidden folder that project_files() leaves out.
+    from .extensions import preview_patterns
+
+    for pattern in preview_patterns():
+        try:
+            matches = sorted(root.glob(pattern))
+        except (ValueError, NotImplementedError):  # absolute or malformed pattern
+            continue
+        for source in matches:
+            if source.is_symlink() or not source.is_file():
+                continue
+            if not source.resolve().is_relative_to(root.resolve()):
+                continue
+            rel = source.relative_to(root)
+            target = destination / rel
+            if target.exists():
+                continue
+            raw = source.read_bytes()
+            size += len(raw)
+            count += 1
+            if count > MAX_FILES:
+                raise ValueError("Project exceeds 10,000 snapshot inputs; select a smaller project")
+            if len(raw) > MAX_FILE_BYTES or size > MAX_SNAPSHOT_BYTES:
+                raise ValueError("Project exceeds the 128 MiB snapshot or 20 MiB file limit")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            fingerprint.update(str(rel).encode() + raw)
     for relative, content in sorted(buffers.items()):
         source = author_path(workspace, relative)
         if source.suffix.lower() not in TEXT_SUFFIXES:

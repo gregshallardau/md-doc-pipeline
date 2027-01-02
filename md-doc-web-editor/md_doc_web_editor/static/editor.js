@@ -616,6 +616,7 @@
             window.ChartWizard?.bindEditor(state.editor, () =>
               current() ? chartHost() : null,
             );
+            state.plugins?.emit("editor", state.editor);
             state.editor.addAction({
               id: "md-doc.edit-include",
               label: "Edit included template inline",
@@ -1499,6 +1500,7 @@
       if (focus) state.editor.focus();
     } else if (state.fallback) state.fallback.value = buffer.content;
     state.switching = false;
+    state.plugins?.emit("file", path);
     $("welcome").hidden = true;
     const parts = path.split("/");
     $("md-doc-filename").replaceChildren();
@@ -2073,6 +2075,7 @@
       $("preview-recovery-link")?.remove();
       setRenderState("Current", "");
       scheduleSourceScroll();
+      state.plugins?.emit("preview", { path });
       $("preview-time").textContent =
         "Updated " +
         new Date().toLocaleTimeString([], {
@@ -4831,6 +4834,18 @@
     ];
     const items = [];
     if (commands) {
+      for (const command of state.plugins?.commands() || []) {
+        const score = matchScore(command.title, query);
+        if (!Number.isFinite(score)) continue;
+        items.push({
+          title: command.title,
+          detail: command.plugin,
+          icon: "panel",
+          shortcut: "",
+          score,
+          run: () => (state.lastActionEl = null) || command.run(),
+        });
+      }
       for (const [title, action, shortcut] of commandList) {
         const score = matchScore(title, query);
         if (!Number.isFinite(score)) continue;
@@ -6111,6 +6126,8 @@
       $("workspace-name").textContent = state.workspace.name;
       $("tree-root-name").textContent = state.workspace.name;
       $("workspace-button").onclick = openWorkspaceChooser;
+      // Plugin scripts register their panels before the saved layout is restored.
+      await state.plugins?.load();
       await state.panels.restore();
       syncExplorerTitle();
       state.appearance = readStorage("appearance", "system");
@@ -6253,6 +6270,51 @@
     };
     panels.onChange(() => applyLayout());
     state.panels = panels;
+    // Editor extensions from md-doc plugins (plugin-host.js): window.MdDocEditor.
+    state.plugins = window.MdDocPluginHost?.create({
+      api,
+      el,
+      icon,
+      toast,
+      panels,
+      park: $("panel-park"),
+      activeFile: () => state.active,
+      source: () => {
+        const buffer = current();
+        return buffer ? (buffer.model ? buffer.model.getValue() : buffer.content) : null;
+      },
+      editor: () => state.editor || null,
+      buffers,
+      async readFile(path) {
+        const open = state.buffers.get(path);
+        if (open) return open.model ? open.model.getValue() : open.content;
+        try {
+          return (await api("/api/file?path=" + encodeURIComponent(path))).content;
+        } catch (error) {
+          if (error.status === 404) return null;
+          throw error;
+        }
+      },
+      openFile: (path) => openFile(path),
+      async replaceSource(path, text) {
+        await openFile(path);
+        if (state.active !== path) throw new Error(`Could not open ${path}`);
+        if (state.editor) state.editor.pushUndoStop();
+        sourceValue(text); // one undoable edit; the buffer stays unsaved
+        if (state.editor) state.editor.pushUndoStop();
+      },
+      async createFile(path, text) {
+        await api("/api/files/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "new", path, content: text }),
+        });
+        await loadTree();
+        await openFile(path);
+      },
+      dialog,
+      refreshPreview: () => schedulePreview(0, true),
+      lintIssues: () => state.lintIssues || [],
+    });
   }
   document.readyState === "loading"
     ? document.addEventListener("DOMContentLoaded", init)
