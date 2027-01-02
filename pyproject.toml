@@ -126,6 +126,36 @@ default-groups = ["dev", "editor", "plugins"]
 [tool.uv.workspace]
 members = ["plugins/mermaid", "plugins/swatches", "plugins/llm"]
 
+# What `md-doc setup`, `md-doc plugins` and the editor's Plugins menu offer besides the
+# plugins under plugins/ (each of those describes itself in its own pyproject.toml, in
+# [tool.md-doc.setup]). `groups` and `extras` are the ones above that it installs; `plugin`
+# names the built-in plugin a feature powers.
+[tool.md-doc.setup.editor]
+summary = "Browser editor with live preview (md-doc-edit)"
+installs = "FastAPI, uvicorn and httpx, about 10 MB"
+groups = ["editor"]
+
+[tool.md-doc.setup.charts]
+summary = "Vega-Lite charts from ```chart blocks (the engine of the built-in charts plugin)"
+installs = "vl-convert-python, a 31 MB download"
+extras = ["charts"]
+plugin = "charts"
+
+[tool.md-doc.setup.xlsx]
+summary = "Excel (.xlsx) import in md-doc extract and the editor"
+installs = "pandas and openpyxl, about 12 MB (plus numpy if it is not installed yet)"
+extras = ["xlsx"]
+
+[tool.md-doc.setup.s3]
+summary = "Upload built files to AWS S3 (md-doc sync)"
+installs = "boto3, an 18 MB download"
+extras = ["s3"]
+
+[tool.md-doc.setup.azure]
+summary = "Upload built files to an Azure File Share (md-doc sync)"
+installs = "azure-storage-file-share, about 5 MB"
+extras = ["azure"]
+
 [tool.uv.sources]
 md-doc-web-editor = { path = "md-doc-web-editor", editable = true }
 md-doc-mermaid = { workspace = true }

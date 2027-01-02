@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Guided setup: `md-doc setup`, `md-doc plugins` and the editor's Plugins menu** (#102).
+  `md-doc plugins list|status|install|remove` lists every plugin and optional feature the
+  checkout offers (from `plugins/*/pyproject.toml` and `[tool.md-doc.setup]` in the root
+  `pyproject.toml`) with what each installs, and installs or removes them with one
+  `uv sync` that keeps the groups and extras already installed. `md-doc setup` shows them
+  as a checklist (or takes `--with`, `--without`, `--all`), applies the choice and runs
+  `md-doc doctor`; `init.sh` / `init.bat` now end with it. The browser editor's **Plugins**
+  menu (plug button, or Commands → Plugins) lists the same items and installs through
+  `md-doc plugins` when the editor listens on 127.0.0.1 (`md-doc-edit --allow-plugin-install`
+  allows it on other addresses), then restarts its preview workers. README and handbook
+  install steps are rewritten around `md-doc setup`.
 - **LLM integration, as the `llm` plugin** (#143, part 2 of #141; installed on request with
   `uv sync --group llm`, off until `llm: true`). `llm: true` plus a connection in `~/.config/md-doc/llm.yml`
   (OpenAI-compatible API, Anthropic API, or the `claude` / `codex` CLI login) enables

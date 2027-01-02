@@ -44,6 +44,7 @@ from pydantic import BaseModel
 from md_doc.config import _find_repo_root
 
 from .extensions import plugin_route
+from .plugin_manager import PluginManager, install_plugin_manager
 from .workspaces import Workspace, discover, find_project
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
@@ -110,15 +111,23 @@ class WorkspaceExportRequest(BaseModel):
     format: str = ""  # "" = per-document config, else pdf|docx|dotx|pptx|all
 
 
-def create_app(workspace: Path | None = None, *, project: Path | None = None) -> FastAPI:
+def create_app(
+    workspace: Path | None = None,
+    *,
+    project: Path | None = None,
+    plugin_manager: PluginManager | None = None,
+) -> FastAPI:
     """Build a FastAPI app.
 
     With *workspace* the app is rooted at that one directory and API paths are relative to it.
     Without it the app discovers the project's workspaces (local ``workspace/*`` folders and the
     names in ``workspace/remote-workspaces.yml``) on every request; each is a top-level folder and
     the first segment of every API path. *project* is where discovery starts (default: the
-    current directory).
+    current directory). *plugin_manager* decides whether the Plugins menu may install
+    (``md-doc-edit`` allows it on a loopback address); without it the menu only lists.
     """
+    if plugin_manager is None:
+        plugin_manager = PluginManager()
     fixed: Workspace | None = None
     if workspace is not None:
         root = Path(workspace).resolve()
@@ -1091,7 +1100,13 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
     from .extensions import install_extensions
 
     extension_root = fixed.root if fixed else discover(project_root)[0].root
-    install_extensions(app, extension_root, _find_repo_root(extension_root), write_lock, _safe_path)
+    extensions = install_extensions(
+        app, extension_root, _find_repo_root(extension_root), write_lock, _safe_path
+    )
+
+    # The Plugins menu (md-doc plugins); one manager for this app and its workspace apps.
+    install_plugin_manager(app, plugin_manager)
+    plugin_manager.attach(app, extensions)
 
     from .static_assets import EditorStaticFiles
 
@@ -1103,7 +1118,10 @@ def create_app(workspace: Path | None = None, *, project: Path | None = None) ->
 
     from .discovery import install_discovery
 
-    install_discovery(app, project_root, create_app, fixed=fixed)
+    manager = plugin_manager
+    install_discovery(
+        app, project_root, lambda root: create_app(root, plugin_manager=manager), fixed=fixed
+    )
     return app
 
 

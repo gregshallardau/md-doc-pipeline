@@ -43,6 +43,8 @@ Place these **before** the subcommand: `md-doc --debug build workspace/`.
 | [`sync`](#commands-sync) | Upload built files to Azure, S3 or a local folder. |
 | [`register`](#commands-register) | Write a document register (JSON, Markdown, CSV). |
 | [`workspaces`](#commands-workspaces) | List named remote workspaces. |
+| [`setup`](#commands-setup) | Choose plugins and optional features from a checklist, install them, then run `doctor`. |
+| [`plugins`](#commands-plugins) | List, install and remove plugins and optional features one at a time. |
 | [`doctor`](#commands-doctor) | Check that the environment can build documents. |
 | [`editor-state`](#commands-editor-state) | Inspect, prune and migrate the browser editor's state database. |
 | [`ai`](#commands-ai) | LLM-assisted authoring: draft, review, fix, ask, agent. From the [llm plugin](llm.md#llm); needs `llm: true`. |
@@ -232,7 +234,7 @@ md-doc ai cache list [PATH]
 md-doc ai cache clear [PATH] [--yes]
 ```
 
-The [LLM integration](llm.md#llm) commands, added by the `llm` plugin (install it with `uv sync --group llm`). All
+The [LLM integration](llm.md#llm) commands, added by the `llm` plugin (install it with `md-doc plugins install llm`). All
 but `cache` need `llm: true` and fail with a hint otherwise. Every request carries the
 [brief](llm.md#llm-brief) that applies at `PATH`.
 
@@ -448,8 +450,8 @@ out of `_meta.yml`. An unset variable is an error (a `--dry-run` leaves it unexp
 
 | Backend | `sync_config` keys | Notes |
 |---------|--------------------|-------|
-| `azure` | `share_name` (required), `connection_string`, `directory` | Needs the `azure` extra (`uv sync --extra azure`, or see [Installation](../../../../README.md#installation)). `connection_string` falls back to the `AZURE_STORAGE_CONNECTION_STRING` environment variable. |
-| `s3` | `bucket` (required), `prefix`, `region` | Needs the `s3` extra (`uv sync --extra s3`, or see [Installation](../../../../README.md#installation)). `region` falls back to `AWS_DEFAULT_REGION`; credentials come from boto3's normal chain (environment, profile, role). |
+| `azure` | `share_name` (required), `connection_string`, `directory` | Needs the `azure` extra (`md-doc plugins install azure`, or see [Installation](../../../../README.md#installation)). `connection_string` falls back to the `AZURE_STORAGE_CONNECTION_STRING` environment variable. |
+| `s3` | `bucket` (required), `prefix`, `region` | Needs the `s3` extra (`md-doc plugins install s3`, or see [Installation](../../../../README.md#installation)). `region` falls back to `AWS_DEFAULT_REGION`; credentials come from boto3's normal chain (environment, profile, role). |
 | `local` | `path` (required) | Copies atomically to a folder; the destination must differ from the source. |
 
 ```yaml
@@ -483,6 +485,79 @@ md-doc workspaces
 Lists the names in `workspace/remote-workspaces.yml` with their resolved path and whether it
 exists (for example a share that is not mounted).
 
+<a id="commands-setup"></a>
+
+### setup
+
+```
+md-doc setup [--with NAMES] [--without NAMES] [--all] [--dry-run] [--yes] [--no-doctor]
+```
+
+Shows a checklist of every plugin and optional feature the checkout offers (the list
+[`md-doc plugins list`](#commands-plugins) prints), marks what is installed, and asks which to
+have. Type numbers to switch items on or off (`3 5`), `a` for all, `n` for none, Enter to
+apply or `q` to quit. It prints the `uv sync` it will run and asks before running it, then
+runs [`md-doc doctor`](#commands-doctor) in a fresh process and exits with doctor's status.
+Re-run it to add or remove items. `init.sh` / `init.bat` end with it.
+
+| Option | Description |
+|--------|-------------|
+| `--with NAMES` | Install these (comma-separated, repeatable) without the checklist, e.g. `--with mermaid,charts`. |
+| `--without NAMES` | Remove these without the checklist. |
+| `--all` | Install everything offered. |
+| `--dry-run` | Print the `uv sync` command only; change nothing and skip doctor. |
+| `--yes`, `-y` | Do not ask before running `uv sync`. `--with`, `--without` and `--all` never ask. |
+| `--no-doctor` | Do not run `md-doc doctor` at the end. |
+
+When standard input is not a terminal and no option is given, `setup` only prints the list
+and runs doctor. Outside a checkout (an installed wheel), it explains that plugins are
+installed from a clone and still runs doctor.
+
+<a id="commands-plugins"></a>
+
+### plugins
+
+```
+md-doc plugins list [--json]
+md-doc plugins status
+md-doc plugins install NAME... [--dry-run]
+md-doc plugins remove NAME... [--dry-run]
+```
+
+The engine behind `md-doc setup` and the browser editor's **Plugins** menu.
+
+- **`md-doc plugins list`** prints every plugin (Mermaid, swatches, the LLM assistant, the
+  charts engine) and optional feature (the browser editor, Excel import, S3 and Azure sync)
+  with a one-line description, what it installs (size, system libraries) and whether it is
+  installed, partly installed or a default. `--json` prints the same for tools, plus each
+  plugin's status in the registry (`loaded`, `failed`, `disabled` or `absent`) and
+  installed plugins that are not part of the checkout.
+- **`md-doc plugins status`** says where installs go (the checkout, the Python environment,
+  the `uv` found) and whether installing works here, then prints the Plugins list from
+  [`md-doc doctor`](#commands-doctor).
+- **`md-doc plugins install NAME...`** and **`md-doc plugins remove NAME...`** run one
+  `uv sync` in the checkout. `--dry-run` prints it without running it.
+
+Nothing keeps a record of your choice: `md-doc plugins` reads what is installed from the
+Python environment and runs `uv sync --no-default-groups` with every dependency group and
+extra the environment already has in full, plus (or minus) the ones the named items need.
+An install adds `--inexact`, so it never uninstalls anything. A removal is an exact sync:
+it also removes packages you installed by hand outside `uv sync`. The sync targets the
+environment md-doc is running in (it sets `UV_PROJECT_ENVIRONMENT`). A later plain
+`uv sync` goes back to the defaults (the editor and the default plugins), so run
+`md-doc setup` again after one, or pass the groups yourself.
+
+What is offered comes from the checkout, never a list in md-doc: each plugin under
+`plugins/` describes itself in its own `pyproject.toml` (see
+[Writing a plugin](plugins.md#plugins-writing-a-plugin)), and the other features are
+`[tool.md-doc.setup.<name>]` tables in the root `pyproject.toml`.
+
+Installing needs a repository checkout (md-doc installed from it with `uv sync`), `uv`
+(`$UV` or on `PATH`) and a virtual environment; otherwise `install`, `remove` and `setup`
+say which is missing. Plugins are not published, so the released wheel cannot install
+them. A running browser editor uses a change in its next preview; restart it to load a new
+plugin's editor panels.
+
 <a id="commands-doctor"></a>
 
 ### doctor
@@ -495,7 +570,7 @@ Verifies the Python version, core dependencies and WeasyPrint's system libraries
 in-memory render), and reports which optional extras (S3, Azure, Mermaid-in-Word) are installed.
 It also shows where the browser editor's state database lives and how big it is, and the preview
 cache folder (see [editor-state](#commands-editor-state)).
-A **Plugins** list shows each loaded [plugin](plugins.md#plugins) with its fences and config keys, any
+A **Plugins** list shows each loaded [plugin](#plugins) with its fences and config keys, any
 plugin that failed to load (and why), plugins switched off with `MD_DOC_PLUGINS_DISABLE`, and
 first-party plugins that are not installed with the command that installs them. Each entry
 also names the plugin's commands, build options, Jinja functions, directives and editor
@@ -578,7 +653,8 @@ workspace*: `md-doc build -w acme products/nova`.
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
 | `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
 | `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
-| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](plugins.md#plugins) names to skip, built-in ones included (`charts,mermaid,swatches`). Their fences stay code blocks. |
+| `UV` | `setup`, `plugins` | The `uv` executable to run (`uv run` sets it); otherwise `uv` on `PATH`. |
+| `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](#plugins) names to skip, built-in ones included (`charts,mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
 | `AWS_DEFAULT_REGION` | `sync` (s3) | Region when `sync_config.region` is not set. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, … | `sync` (s3) | Standard boto3 credentials. |

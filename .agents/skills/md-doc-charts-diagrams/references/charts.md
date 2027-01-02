@@ -64,7 +64,7 @@ encoding:
 - **Formats.** PDF gets vector SVG; Word and PowerPoint get a 2x PNG. Interactive features (tooltips,
   selections, bound controls) show only in the presentation framework, which runs the same spec in the
   browser.
-- **Install.** Needs the optional `charts` extra: `uv sync --extra charts`. Without it, or when a spec is
+- **Install.** Needs the optional `charts` extra: `md-doc plugins install charts` (or `md-doc setup`). Without it, or when a spec is
   invalid (including malformed or unreadable data files), the build warns and leaves the block as a code block.
 
 Use Mermaid for flowcharts, sequences and the other diagrams below, and `chart` for data.

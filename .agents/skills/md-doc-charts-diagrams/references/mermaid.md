@@ -13,7 +13,7 @@ Mermaid's `accTitle:` / `accDescr:`, or an `<!-- alt: … -->` comment before th
 either a description is generated ("Pie chart: Sales by region, 4 slices"). See
 [Accessibility](../../md-doc-authoring/references/accessibility.md#accessibility-text-alternatives).
 
-Diagrams are drawn by the `mermaid` [plugin](../../md-doc-workspace/references/plugins.md#plugins) (`plugins/mermaid`), which a plain
+Diagrams are drawn by the `mermaid` [plugin](../../md-doc-workspace/references/commands.md#plugins) (`plugins/mermaid`), which a plain
 `uv sync` installs. In an install without it (`uv sync --no-default-groups`, or the released
 core wheel) a `mermaid` block stays a code block and `md-doc lint` names the plugin to install
 (`uv sync --group mermaid`).

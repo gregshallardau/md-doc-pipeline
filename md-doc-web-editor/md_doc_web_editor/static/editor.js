@@ -55,6 +55,7 @@
     copy: "M8 8h13v13H8Z M16 8V3H3v13h5",
     edit: "m15 3 6 6-12 12H3v-6Z M12 6l6 6",
     clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M12 6v6l4 2",
+    plug: "M9 2v5 M15 2v5 M6 7h12v4a6 6 0 0 1-12 0Z M12 17v5",
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -4578,6 +4579,93 @@
     }
     dialog("Trash", body, [{ label: "Close", run: (d) => d.close() }]);
   }
+  // Plugins menu: what `md-doc plugins list` reports for this checkout, with Install and
+  // Remove buttons that run `md-doc plugins install|remove` on the server. Installing is
+  // allowed only when the editor listens on 127.0.0.1 (or --allow-plugin-install).
+  async function showPlugins() {
+    const body = el("div", "plugin-manager");
+    body.append(el("p", "inspector-note", "Reading plugins…"));
+    dialog("Plugins", body, [{ label: "Close", run: (d) => d.close() }], true);
+    let data;
+    try {
+      data = await api("/api/plugin-manager");
+    } catch (error) {
+      body.replaceChildren(el("p", "inspector-note", error.message));
+      return;
+    }
+    const render = (data) => {
+      body.replaceChildren();
+      const blocked = !data.allowed ? data.reason : !data.can_install ? data.problem : "";
+      if (blocked) body.append(el("p", "plugin-manager-note", blocked));
+      if (data.restart?.length)
+        body.append(
+          el(
+            "p",
+            "plugin-manager-note plugin-manager-restart",
+            "Restart md-doc-edit to load the editor panels of: " + data.restart.join(", ") + ".",
+          ),
+        );
+      for (const [kind, title] of [
+        ["plugin", "Plugins"],
+        ["feature", "Optional features"],
+      ]) {
+        const entries = data.components.filter((entry) => entry.kind === kind);
+        if (!entries.length) continue;
+        body.append(el("h3", "plugin-manager-heading", title));
+        for (const entry of entries) {
+          const row = el("div", "plugin-item");
+          row.dataset.plugin = entry.name;
+          row.dataset.state = entry.state;
+          const name = el("span", "plugin-name");
+          name.append(icon("plug"), el("strong", null, entry.name));
+          const badges = [];
+          if (entry.state === "installed") badges.push("Installed");
+          if (entry.state === "partial") badges.push("Partly installed");
+          if (entry.default) badges.push("Default");
+          if (entry.status === "failed") badges.push("Failed to load");
+          if (entry.status === "disabled") badges.push("Disabled");
+          for (const text of badges) name.append(el("span", "plugin-badge", text));
+          const installed = entry.state !== "missing";
+          const action = installed ? "remove" : "install";
+          const button = el("button", "button" + (installed ? "" : " primary"), installed ? "Remove" : "Install");
+          button.type = "button";
+          button.setAttribute("aria-label", (installed ? "Remove " : "Install ") + entry.name);
+          const self = installed && entry.name === "editor";
+          button.disabled = Boolean(blocked) || self;
+          if (self) button.title = "The editor cannot remove itself; use md-doc plugins remove editor";
+          button.onclick = async () => {
+            for (const other of body.querySelectorAll(".plugin-item button")) other.disabled = true;
+            button.textContent = installed ? "Removing…" : "Installing…";
+            try {
+              const result = await api("/api/plugin-manager", {
+                method: "POST",
+                body: JSON.stringify({ action, name: entry.name }),
+              });
+              toast((installed ? "Removed " : "Installed ") + entry.name);
+              render(result);
+              if (state.active) schedulePreview();
+            } catch (error) {
+              toast(error.message, true);
+              render(data);
+            }
+          };
+          const details = el("small", null, entry.summary);
+          row.append(name, details, button);
+          if (entry.installs) row.append(el("small", "plugin-installs", "Installs: " + entry.installs));
+          if (entry.error) row.append(el("small", "plugin-error", entry.error));
+          body.append(row);
+        }
+      }
+      body.append(
+        el(
+          "p",
+          "inspector-note",
+          "The same list and commands are in a terminal: md-doc plugins list, md-doc setup.",
+        ),
+      );
+    };
+    render(data);
+  }
   // Older editors kept history and trash inside the workspace. They are copied into
   // the per-user database automatically; deleting the old files needs consent.
   async function offerLegacyCleanup() {
@@ -4643,6 +4731,7 @@
   const actions = {
     history: () => showHistory(),
     "trash-view": () => showTrash(),
+    plugins: () => showPlugins(),
     "quick-open": () => commandPalette(),
     lint: () => checkWorkspace(),
     "problems-accessibility": () => {
@@ -4828,6 +4917,7 @@
       ["Studio settings", "settings", ""],
       ["File history", "history", ""],
       ["Trash", "trash-view", ""],
+      ["Plugins", "plugins", ""],
       ["Find repeated text", "shared", ""],
       ["Source control", "git", ""],
       ["Insert form or diagram", "insert-menu", ""],

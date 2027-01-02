@@ -15,6 +15,10 @@ dependencies = ["md-doc-pipeline", "pyyaml>=6.0", "click>=8.1", "jinja2>=3.1"]
 [project.entry-points."md_doc.plugins"]
 llm = "md_doc_llm:plugin"
 
+# What `md-doc setup` and `md-doc plugins` show for this plugin.
+[tool.md-doc.setup]
+installs = "Pure Python, no download; off until llm: true. Needs an endpoint (OpenAI-compatible, Anthropic, or a Claude Code / Codex login)"
+
 [tool.hatch.build.targets.wheel]
 packages = ["md_doc_llm"]
 

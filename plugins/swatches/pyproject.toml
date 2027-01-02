@@ -14,6 +14,10 @@ dependencies = ["md-doc-pipeline"]
 [project.entry-points."md_doc.plugins"]
 swatches = "md_doc_swatches:plugin"
 
+# What `md-doc setup` and `md-doc plugins` show for this plugin.
+[tool.md-doc.setup]
+installs = "Pure Python, no download"
+
 [tool.hatch.build.targets.wheel]
 packages = ["md_doc_swatches"]
 

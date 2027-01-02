@@ -20,30 +20,55 @@ Get up and running with your first document in 10 minutes.
 ```bash
 git clone https://github.com/gregshallardau/md-doc-pipeline
 cd md-doc-pipeline
+./init.sh          # Windows: init.bat
+```
 
-# Create and activate virtual environment
-uv venv
-source .venv/bin/activate  # on Windows: .venv\Scripts\activate
+`init.sh` checks Python, installs uv if it is missing, creates `.venv`, installs md-doc with the
+browser editor and the default plugins, and on Linux offers to install WeasyPrint's system
+libraries. It then hands over to **`md-doc setup`**, a checklist of the
+[plugins](commands.md#plugins) and optional features the checkout offers (Mermaid, charts, the LLM
+assistant, the browser editor, Excel import, S3 and Azure sync), each with a one-line
+description and what it installs. Type the numbers to switch items on or off and press
+Enter: setup installs your choice in one `uv sync` and finishes with
+[`md-doc doctor`](commands.md#commands-doctor).
 
-# Install dependencies
-uv sync --group dev
+```text
+Plugins
+  1. [ ] charts    Vega-Lite charts from ```chart blocks (the engine of the built-in charts plugin)
+                   installs: vl-convert-python, a 31 MB download
+  2. [ ] llm       LLM-assisted authoring (md-doc ai), build-time <!-- ai: --> generation ...
+  3. [x] mermaid   Mermaid diagrams (flowcharts, sequence, Gantt, BPMN and more) in pure Python  (installed, default)
+  ...
+Numbers to switch on or off (e.g. 3 5), a = all, n = none, Enter = apply, q = quit:
+```
+
+Run `uv run md-doc setup` again at any time to add or remove items, or use
+[`md-doc plugins`](commands.md#commands-plugins) for one at a time (`uv run md-doc plugins install llm`).
+In scripts and CI, skip the checklist: `uv run md-doc setup --with mermaid,charts` or
+`--all`. Without the init script, the same steps are:
+
+```bash
+uv sync               # core, the browser editor, the default plugins and dev tools
+uv run md-doc setup   # choose the rest, then md-doc doctor
 ```
 
 <a id="getting-started-browser-editor"></a>
 
 #### Browser editor
 
-From the repository root, install the editor in the same `.venv`:
+The editor is installed by default (`editor` in `md-doc setup`). Start it from the
+repository root:
 
 ```bash
-uv venv  # skip if .venv already exists
-uv sync --group editor
 uv run --offline --no-sync md-doc-edit --no-browser
 ```
 
 Open http://127.0.0.1:8765/. `--offline --no-sync` launches the installed
-environment without dependency downloads or syncing. If you choose to sync
-again, include `--group editor` to retain the editor. Activation is optional. For activated commands: `source .venv/bin/activate`
+environment without dependency downloads or syncing. If you sync by hand with
+`--no-default-groups`, include `--group editor` to keep the editor. The plug button in
+the header opens the **Plugins** menu: the same list as `md-doc setup`, with **Install** and
+**Remove** buttons (only while the editor listens on `127.0.0.1`; see
+[md-doc plugins](commands.md#commands-plugins)). Activation is optional. For activated commands: `source .venv/bin/activate`
 (Linux/macOS), `.\.venv\Scripts\Activate.ps1` (PowerShell), or
 `.venv\Scripts\activate.bat` (Command Prompt), then run
 `md-doc-edit`. See the [editor guide](../../../../md-doc-web-editor/README.md) for details.

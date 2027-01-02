@@ -65,7 +65,7 @@ uv run --offline --no-sync md-doc-edit serve workspace/
 uv run --offline --no-sync md-doc-edit serve workspace/acme/ --port 9000
 ```
 
-Add `--no-browser` to start only the server. The editor and pipeline must be installed in the same Python environment. In this repository a plain `uv sync` keeps the editor installed (`default-groups` in `pyproject.toml`); if you pass `--no-default-groups`, include `--group editor` to keep it. Installation needs internet access or a populated package cache; running the installed editor does not.
+Add `--no-browser` to start only the server. `--host 0.0.0.0` exposes the editor on the network; add `--allow-plugin-install` only if the [Plugins menu](#plugins-menu) should still install there. The editor and pipeline must be installed in the same Python environment. In this repository a plain `uv sync` keeps the editor installed (`default-groups` in `pyproject.toml`); if you pass `--no-default-groups`, include `--group editor` to keep it. Installation needs internet access or a populated package cache; running the installed editor does not.
 
 ## Editing and preview
 
@@ -196,6 +196,7 @@ Limits: 128 MiB / 10,000 snapshot inputs, 20 MiB text files, 100 unsaved buffers
 | GET `/api/git/status`, `/api/git/diff` | Workspace source control inspection |
 | POST `/api/git/action` | Explicit stage, unstage, commit, branch or pull |
 | GET `/api/plugins` | Editor extensions from installed md-doc plugins: route prefix, scripts, styles, load error |
+| GET/POST `/api/plugin-manager` | The [Plugins menu](#plugins-menu): `md-doc plugins list --json` plus `allowed`, `reason` and `restart`; POST `{action: install\|remove, name}` runs `md-doc plugins` (session token required; loopback or `--allow-plugin-install` only) |
 | any `/api/plugins/<name>/…` | A plugin's own routes; the session token is required on every method |
 
 Snapshot job responses include effective configuration, provenance, theme, fields and includes. Editable inherited resources use scoped `project:` handles. Legacy config/CSS/includes and saved-file `/api/build` endpoints remain available for existing integrations. Browser mutations send `X-Editor-Token` from capabilities; cross-origin requests are rejected.
@@ -220,6 +221,23 @@ the server for a snapshot of the project with the unsaved buffers. A plugin pane
 of the default layout: it is added the first time it is shown. Previews render plugin directives in `preview` mode (cached results,
 no network calls). Guide: [Editor extensions](../docs/handbook.md#plugins-editor-extensions);
 example: `tests/demo_plugin`.
+
+## Plugins menu
+
+The plug button in the header (or **Commands → Plugins**) lists every plugin and optional
+feature the checkout offers, the same list as `md-doc plugins list`: what each one does, what
+it installs, and whether it is installed, a default or failed to load. **Install** and
+**Remove** run `md-doc plugins install NAME` / `md-doc plugins remove NAME` on the server (one
+`uv sync` in the checkout), then restart the preview workers, so the next preview, export and
+lint use the change. A plugin's own editor panels are mounted when the editor starts: the
+menu says when to restart `md-doc-edit` to load them (or drop them after a removal). The
+editor cannot remove itself from the menu.
+
+Installing runs a package manager, so the buttons work only when the editor listens on a
+loopback address (the default `127.0.0.1`, `::1` or `localhost`). Under `--host 0.0.0.0` the
+menu lists but does not install, and says why; start the editor with
+`--allow-plugin-install` to allow it anyway. Every install request needs the editor session
+token. Guide: [md-doc plugins](../docs/handbook.md#commands-plugins).
 
 ## AI assistant
 
