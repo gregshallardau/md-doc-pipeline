@@ -211,6 +211,9 @@ class Run:
     events: list[StageEvent] = field(default_factory=list)
     started: float = field(default_factory=time.perf_counter)
     open: list[StageHandle] = field(default_factory=list)
+    #: The document's build hooks (:class:`md_doc.hooks.HookRunner`), told when a
+    #: format stage begins or is skipped so ``before_``/``after_`` hooks can run.
+    hooks: Any = None
 
     @property
     def elapsed(self) -> float:
@@ -245,6 +248,11 @@ class StageHandle:
     __slots__ = ("name", "plugin", "detail", "warnings", "_t0", "_run", "_fmt", "_done")
 
     def __init__(self, name: str, plugin: str, detail: str) -> None:
+        run_ = _current.get()
+        if run_ is not None and run_.hooks is not None and run_.fmt is not None:
+            # ``before_<name>`` (and the ``after_`` hooks of the stages it follows)
+            # run before the stage opens; a failing one raises from here.
+            run_.hooks.stage_begins(name)
         self.name = name
         self.plugin = plugin
         self.detail = detail
@@ -325,6 +333,8 @@ def stage(name: str, *, plugin: str = CORE, detail: str = "") -> Iterator[StageH
 def skipped(name: str, *, plugin: str = CORE, detail: str = "") -> None:
     """Report that stage *name* was turned off."""
     run_ = _current.get()
+    if run_ is not None and run_.hooks is not None and run_.fmt is not None:
+        run_.hooks.stage_skipped(name)
     _emit(
         StageEvent(
             "end",
@@ -456,6 +466,18 @@ class StageSummary:
     count: int = 1
 
 
+def _position(name: str) -> float:
+    """Where a stage sorts in the pipeline; a ``hook:<event>`` stage sits beside its stage."""
+    if name.startswith("hook:"):
+        event = name[5:]
+        if event == "pre_build":
+            return _ORDER["config"] + 0.5
+        when, _, stage_name = event.partition("_")
+        if stage_name in _ORDER:
+            return _ORDER[stage_name] + (-0.5 if when == "before" else 0.5)
+    return float(_ORDER.get(name, 99))
+
+
 def summarize(events: Iterable[StageEvent | Mapping[str, Any]]) -> list[StageSummary]:
     """One row per (format, stage, plugin) from ``end`` events, in pipeline order.
 
@@ -492,10 +514,12 @@ def summarize(events: Iterable[StageEvent | Mapping[str, Any]]) -> list[StageSum
         fmt_order.setdefault(fmt, len(fmt_order))
     first_seen = {key: index for index, key in enumerate(order)}
 
-    def sort_key(key: tuple[str | None, str, str]) -> tuple[int, int, int, int]:
+    def sort_key(key: tuple[str | None, str, str]) -> tuple[int, int, float, int]:
         fmt, name, _plugin = key
-        # Document-level stages (no format) first, then each format in build order.
-        return (0 if fmt is None else 1, fmt_order[fmt], _ORDER.get(name, 99), first_seen[key])
+        # Document-level stages (no format) first, then each format in build order;
+        # post_build hooks last of all.
+        group = 2 if name == "hook:post_build" else 0 if fmt is None else 1
+        return (group, fmt_order[fmt], _position(name), first_seen[key])
 
     return [
         StageSummary(

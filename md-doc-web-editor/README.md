@@ -65,7 +65,7 @@ uv run --offline --no-sync md-doc-edit serve workspace/
 uv run --offline --no-sync md-doc-edit serve workspace/acme/ --port 9000
 ```
 
-Add `--no-browser` to start only the server. `--host 0.0.0.0` exposes the editor on the network; add `--allow-plugin-install` only if the [Plugins menu](#plugins-menu) should still install there. The editor and pipeline must be installed in the same Python environment. In this repository a plain `uv sync` keeps the editor installed (`default-groups` in `pyproject.toml`); if you pass `--no-default-groups`, include `--group editor` to keep it. Installation needs internet access or a populated package cache; running the installed editor does not.
+Add `--no-browser` to start only the server. The editor answers only requests whose `Host` header names the address it listens on (or `localhost` / `127.0.0.1`), so a web page that rebinds its own domain to your machine cannot reach it. `--host 0.0.0.0` exposes the editor on the network, accepts any `Host` and prints a warning, because the editor has no sign-in; add `--allow-plugin-install` only if the [Plugins menu](#plugins-menu) should still install there. The editor and pipeline must be installed in the same Python environment. In this repository a plain `uv sync` keeps the editor installed (`default-groups` in `pyproject.toml`); if you pass `--no-default-groups`, include `--group editor` to keep it. Installation needs internet access or a populated package cache; running the installed editor does not.
 
 ## Editing and preview
 

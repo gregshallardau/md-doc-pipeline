@@ -6646,6 +6646,7 @@ override shallower ones. Lengths are CSS lengths (`mm`, `pt`, `cm`, `in`, `px`).
 | `review_markup` | enum | `accept` | What a build does with CriticMarkup review marks: `accept` every change, `reject` every change, `show` them (PDF colours and comment footnotes, Word tracked changes and comments), `simple` (final text with change bars, highlights and comments), or `hybrid` (final text with a light highlight and bars, the changes and comments written out in a margin column). |
 | `review_author` | string | `Reviewer` | Author name on Word tracked changes and comments (`show` and `simple` modes). |
 | `review_exports` | list | — | Build several review versions at once, one file each: `clean`, `original`, `simple`, `hybrid`, `markup` (alias `full`). Files get a `-clean`, `-original`, `-simple`, `-hybrid` or `-markup` suffix. |
+| `build_hooks` | mapping | none | [Build hooks](#commands-build-hooks): event → hook name → `true` (a plugin hook), `false` (off) or `{hook: NAME}` / `{run: COMMAND, shell, timeout, required}`. **Merges** per event and per hook name. Command hooks run only in workspaces you trust in `~/.config/md-doc/hooks.yml`. |
 | `build_stages` | mapping | all on | Turn [build stages](#commands-build-stages) on or off: stage → `true`/`false`, e.g. `{lint: false, diagrams: false}`. Only `lint` and `diagrams` can be turned off. **Merges** down the cascade entry by entry. `md-doc build --skip` adds to it. |
 | `sync_target` | enum | — | `azure`, `s3` or `local`. |
 | `sync_config` | mapping | — | Backend settings; `${NAME}` is replaced from the environment. |
@@ -6759,6 +6760,7 @@ not built as documents.
 | `--force` | Rebuild everything. By default a document is skipped when its outputs are newer than its source, config, theme, templates and the md-doc code itself. |
 | `--review [accept\|reject\|show\|simple\|hybrid]` | What to do with CriticMarkup review marks for this build, overriding `review_markup` and `review_exports` (see [review markup](#markdown-review-markup)). |
 | `-j, --jobs N` | Build up to N documents in parallel (process pool). Default 1. |
+| `--allow-command-hooks` | Run the command hooks in [`build_hooks`](#commands-build-hooks) for this run, even in a workspace you have not trusted. Without it, command hooks in an untrusted workspace are skipped with a warning. |
 | `-v, --verbose` | Print full tracebacks on errors. |
 
 ```bash
@@ -6848,6 +6850,124 @@ with every stage event in the process (a `StageEvent`: `kind` `start` or `end`, 
 `plugin`, `doc`, `fmt`, `duration`, `status`, `warnings`, `error`) and returns a function that
 unsubscribes. `md_doc.api.STAGES` lists the stages in order. See
 [the plugin API](#plugins-writing-a-plugin).
+
+<a id="commands-build-hooks"></a>
+
+#### Build hooks
+
+Build hooks run something of your own before or after a stage of a document's build: stamp a
+version, run a spell check, copy the PDF to a share, tell someone it is ready. They are set with
+the `build_hooks` config key, in frontmatter or any `_meta.yml`, and cascade like other keys.
+
+```yaml
+# workspace/acme/_meta.yml
+build_hooks:
+  pre_build:
+    stamp: true                 # the plugin hook named "stamp"
+  after_write:
+    copy-to-share:              # a command hook
+      run: cp "$MD_DOC_OUTPUT" /srv/share/acme/
+      shell: true
+      required: true            # a failure fails the document
+  post_build:
+    notify:
+      run: [notify-send, "md-doc", "built"]
+```
+
+**Events.** Hooks run per document, in this order:
+
+| Event | When | A plugin hook may change |
+|-------|------|--------------------------|
+| `pre_build` | The document is about to be built (after `config`). | the config and the source |
+| `before_render`, `after_render` | Around Jinja. `after_render` sees the rendered Markdown. | `before_render`: the config and the source |
+| `before_<stage>`, `after_<stage>` | Around each format stage: `review`, `directives`, `diagrams`, `html`, `layout`, `finish`, `write`. Once per output format. | `after_html`: the HTML, for PDF and Word |
+| `post_build` | Every format built. Sees every output file. | nothing |
+
+`config` and `lint` take no hooks (hooks are read from the config, and lint runs once per build,
+not per document); an unknown event is an error. Diagrams are drawn from the converted HTML, so
+`before_diagrams` and `after_diagrams` run between `before_html` and `after_html`. A hook on a
+stage that does not run is reported as skipped: a stage turned off with `--skip` or
+`build_stages`, a stage the format does not have (slides have no `finish`), or `diagrams` in a
+document without diagram blocks. A document that is already up to date runs no hooks.
+
+**Two kinds of hook.** Each entry is a name and either `true`, `false` or settings:
+
+| Setting | Meaning |
+|---------|---------|
+| `name: true` | Run the [plugin hook](#plugins-build-hooks) called `name`. |
+| `hook: NAME` | Run the plugin hook called `NAME` (when the entry's own name differs). |
+| `run: COMMAND` | A command hook: a command line, split like a shell would split it but run **without** a shell, or a list of arguments. |
+| `shell: true` | Run `run` through the shell (`sh -c` on Linux and macOS), for pipes, `>` and `$VARIABLES`. Command hooks only. |
+| `timeout: SECONDS` | Stop a command hook after this long. Default 60. |
+| `required: true` | A failing `after_*` or `post_build` hook fails the document instead of warning. |
+| `name: false` | Turn off a hook inherited from a parent folder. |
+
+Plugin hooks run only when the config names them; installing a plugin never changes a build on
+its own. At each event plugin hooks run first, in plugin load order, then command hooks in
+cascade order (the repository root's first). `build_hooks` cascades **per event and per name**: a
+deeper level adds its hooks after its parent's, replaces a hook of the same name in place, and
+`name: false` turns one off. `build_hooks: null` drops everything inherited.
+
+**Failures.** A failing `pre_build` or `before_*` hook fails that document: nothing after it
+runs and no output is recorded as up to date. A failing `after_*` or `post_build` hook is a
+warning (the output already exists) unless it sets `required: true`. A command hook fails when
+it exits non-zero, cannot start, or runs past its timeout; the last line it printed to stderr is
+in the message. `md-doc lint` reports an invalid `build_hooks` value or a plugin hook no
+installed plugin provides.
+
+**Command hooks and trust.** A command hook runs any program, so command hooks are off until you
+trust the workspace. Trust is yours, never the project's: list the workspace folders in your own
+settings file, `~/.config/md-doc/hooks.yml` (or the file `MD_DOC_HOOKS_CONFIG` names):
+
+```yaml
+# ~/.config/md-doc/hooks.yml
+trusted_workspaces:
+  - ~/work/acme-docs
+  - /srv/docs/blueshift
+```
+
+A document inside one of those folders runs its command hooks. Elsewhere they are skipped with a
+warning naming the file, and the build carries on; `md-doc build --allow-command-hooks` runs them
+for one run. `trusted_workspaces` or `allow_command_hooks` in a `_meta.yml` or frontmatter is an
+error, so a workspace you cloned or synced can never trust itself. Command hooks run only in a
+build (`md-doc build`, and the editor's **Export workspace**); previews and in-editor exports
+never run them, and they are reported as skipped there. The editor does not yet show or confirm a
+workspace's hooks.
+
+A command hook runs in the document's folder and only observes the build. It is told what is
+happening through environment variables:
+
+| Variable | Value |
+|----------|-------|
+| `MD_DOC_HOOK` | The entry's name. |
+| `MD_DOC_EVENT` | The event, e.g. `after_write`. |
+| `MD_DOC_STAGE` | The stage (`write`), empty for `pre_build` and `post_build`. |
+| `MD_DOC_FORMAT` | `pdf`, `docx`, `dotx` or `pptx`; empty for the document-wide events. |
+| `MD_DOC_MODE` | `build`. |
+| `MD_DOC_DOCUMENT` | The source file's absolute path. |
+| `MD_DOC_ROOT` | The repository root. |
+| `MD_DOC_OUTPUT` | `after_write`: the file just written. |
+| `MD_DOC_OUTPUTS` | The files written so far, separated by `:` (`;` on Windows); every output at `post_build`. |
+| `MD_DOC_TITLE`, `MD_DOC_VERSION` | The document's `title` and `version`. |
+
+**In the build view.** Each hook is a stage called `hook:<event>`, under the plugin's name or
+`command`, so `md-doc build --stages` and `--debug` show what ran, how long it took and what
+failed:
+
+```
+      ✓ config                           0.9 ms
+      ✓ hook:pre_build [tools]           0.2 ms
+      ✓ render                           1.0 ms
+      …
+      ✓ pdf/write                        1.3 ms
+      – pdf/hook:after_write [command] skipped
+      – hook:post_build [command]    skipped
+```
+
+A workspace you have not trusted gets one warning per document, above its stages.
+
+Hooks run in the process that builds the document, so with `-j` they run in parallel, one
+document per worker. `md-doc export` does not run hooks yet.
 
 <a id="commands-lint"></a>
 
@@ -7326,6 +7446,7 @@ workspace*: `md-doc build -w acme products/nova`.
 | `MD_DOC_NO_COLOR` | all commands | Any non-empty value disables coloured output. |
 | `MD_DOC_DATA_DIR` | browser editor, `doctor`, `editor-state` | Folder for the editor state database instead of the user data folder. |
 | `MD_DOC_CACHE_DIR` | browser editor, `doctor` | Folder for preview scratch files instead of the user cache folder. |
+| `MD_DOC_HOOKS_CONFIG` | `build` | Path of the user settings file that lists [trusted workspaces](#commands-build-hooks) for command hooks (default `~/.config/md-doc/hooks.yml`). |
 | `UV` | `setup`, `plugins` | The `uv` executable to run (`uv run` sets it); otherwise `uv` on `PATH`. |
 | `MD_DOC_PLUGINS_DISABLE` | all commands | Comma-separated [plugin](#plugins) names to skip, built-in ones included (`charts,mermaid,swatches`). Their fences stay code blocks. |
 | `AZURE_STORAGE_CONNECTION_STRING` | `sync` (azure) | Connection string when `sync_config.connection_string` is not set. |
@@ -8129,12 +8250,13 @@ plugin = Plugin(
     jinja_globals={"shout": shout},                     # {{ shout("hi") }}
     directives={"todo": Directive(todo, block=True)},   # <!-- todo: … -->
     doctor=doctor,                                      # lines in md-doc doctor
+    build_hooks={"stamp": stamp},                       # build_hooks: {pre_build: {stamp: true}}
     editor=EditorExtension(...),                        # browser editor panel and routes
 )
 ```
 
 **Names are first come, first served.** Plugins load in entry-point name order. A command,
-build option, Jinja function or directive that an earlier plugin registered is refused with a
+build option, Jinja function, directive or build hook that an earlier plugin registered is refused with a
 warning, and so is one that clashes with the core: a core command or `build` option, Jinja's own
 globals (`range`, `dict`, `lipsum`, `cycler`, `joiner`, `namespace`) and the core's comment
 directives (`pagebreak`, `sectionbreak`, `slide`, `notes`, `columns`, `col`, `grid`,
@@ -8297,6 +8419,55 @@ def doctor(report):
 ```
 
 A doctor hook that raises is shown as a warning. Plugin lines never make `doctor` fail.
+
+<a id="plugins-build-hooks"></a>
+
+#### Build hooks
+
+`Plugin.build_hooks` maps a name to a function, or to a `BuildHook` that also says where it may
+be used. A document runs it only when its [`build_hooks`](#commands-build-hooks) config names it:
+
+```python
+from md_doc.api import BuildHook, HookContext, Plugin
+
+def stamp(ctx: HookContext) -> None:
+    ctx.set_config("version", ctx.config.get("version", "draft") + "+review")
+    ctx.set_source(ctx.source.replace("DRAFT", "REVIEW"))
+
+def announce(ctx: HookContext) -> None:
+    if ctx.allow_side_effects:           # a build, not an editor preview
+        send_message(f"{ctx.doc_path.name} built: {[str(p) for p in ctx.outputs]}")
+
+plugin = Plugin(
+    name="notes",
+    build_hooks={
+        "stamp": BuildHook(stamp, events=frozenset({"pre_build"}), doc="Stamp the version"),
+        "announce": announce,            # any event
+    },
+)
+```
+
+The function gets a `HookContext`, which is a `DocumentContext` (`plugin`, `doc_path`,
+`repo_root`, `config`, `mode`, `options`, `state`) plus `event`, `stage`, `fmt`, `outputs`
+(the file at `after_write`, every file at `post_build`), `source` (at `pre_build` and
+`before_render`), `markdown` (the Markdown after Jinja, from `after_render` on) and `html` (at
+`after_html`). `md_doc.api.HOOK_EVENTS` lists the events in order.
+
+Only three events may change the build, and `ctx.changes` says what:
+
+- `pre_build` and `before_render`: `ctx.set_config(key, value)` and `ctx.set_source(text)`. The
+  change is for this build only: the file on disk is not touched, and the document's up-to-date
+  check still uses the config as written.
+- `after_html`: `ctx.set_html(html)` for PDF (the whole page WeasyPrint lays out) and Word (the
+  HTML the Word builder reads). Slides can only read it.
+
+Anywhere else `set_*` raises `HookError`, which counts as the hook failing. Raising any exception
+fails the hook, with the [failure rules](#commands-build-hooks) of its event. Plugin hooks run in
+every [render mode](#plugins-render-modes), editor previews included, so a hook with side effects
+checks `ctx.allow_side_effects`. `ctx.state` is shared by the plugin's hooks, Jinja functions and
+directives for one document, so a `pre_build` hook can leave something for `post_build`. Hooks
+run in the worker that builds the document (`-j`), and each is reported as a `hook:<event>` build
+stage under the plugin's name. `md-doc doctor` lists them as `hook NAME`.
 
 <a id="plugins-editor-extensions"></a>
 

@@ -84,6 +84,7 @@ uv run md-doc build workspace/               # incremental: skips docs whose out
 uv run md-doc build workspace/ --force       # rebuild everything, ignoring the freshness check
 uv run md-doc build workspace/ -j 8          # build up to 8 documents in parallel
 uv run md-doc build workspace/acme/ --stages  # per-stage status, time, plugin, warnings
+uv run md-doc build workspace/acme/ --allow-command-hooks  # run build_hooks commands this once
 uv run md-doc build workspace/ --skip diagrams  # turn a stage off (lint, diagrams); --no-lint = --skip lint
 
 # Scaffold
@@ -217,6 +218,30 @@ and close stages with `stages.begin(name)` / `.end()`; `fences.py` times each pl
 events as `result["stages"]`. `--stages`, `--skip`, `build_stages` and `--debug` timing all read
 that one stream (`md_doc.api.subscribe_stages` for other tools). Only `lint` and `diagrams` are
 skippable (`stages.SKIPPABLE`). Full mapping per format: `docs/handbook.md#commands-build-stages`.
+
+**Build hooks** (`md_doc/hooks.py`; guide: `docs/handbook.md#commands-build-hooks`). The
+`build_hooks` config key (event → hook name → `true` | `false` | `{hook: NAME}` |
+`{run: COMMAND, shell, timeout, required}`; `config.py` merges it per event and per name via
+`hooks.merge_levels`) names what runs at `pre_build`, `before_`/`after_` each stage from `render`
+to `write` (not `config`/`lint`), and `post_build`, once per document. `cli._build_document`
+builds a `HookRunner` in the `config` stage (`HookConfigError` fails the document), puts it on
+the stage run (`Run.hooks`) only for stale documents, and runs `pre_build`/`before_render`
+(which may change a copy of the config, passed to `render(config=…)`, and the source, via
+`source_transform`; the up-to-date signature keeps the written config), `after_render`, one
+`begin_format`/`end_format` per output, and `post_build`. Format events need no builder code:
+`StageHandle.__init__` calls `run.hooks.stage_begins(name)`, which runs the `after_` hooks of
+earlier entered stages and the stage's `before_` hook; `stages.skipped` marks a stage skipped.
+The one builder call is `hooks.after_html(html)` (PDF: the whole page; Word: the walker's HTML;
+pptx observes only). Plugin hooks (`Plugin.build_hooks`, a function or `BuildHook(run, events=)`,
+given a `HookContext(DocumentContext)` with `set_config`/`set_source`/`set_html` allowed only at
+`hooks.CHANGE_POINTS`) run only when named, in plugin load order, then command hooks in cascade
+order. Before/pre failures raise `HookError` (the document fails); after/post failures warn
+unless `required`. Command hooks run via `subprocess` (`shlex.split`, no shell unless `shell:
+true`, cwd = the document's folder, `MD_DOC_*` env, 60 s timeout) only in `build` mode and only
+under a root in the user file `~/.config/md-doc/hooks.yml` (`MD_DOC_HOOKS_CONFIG`,
+`trusted_workspaces`) or with `--allow-command-hooks`; `trusted_workspaces`/`allow_command_hooks`
+in project config is an error (`hooks.USER_ONLY_KEYS`). Each hook is a `hook:<event>` stage.
+`md-doc export` runs no hooks yet. Tests: `tests/test_build_hooks.py`.
 
 1. **Config resolution** (`config.py`) — walks filesystem from repo root to document directory, shallow-merging each `_meta.yml` encountered; document YAML frontmatter has highest precedence. Repo root is auto-detected via `.git/` or `pyproject.toml`.
 

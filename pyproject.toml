@@ -199,6 +199,7 @@ forbidden_modules = [
     "md_doc.extractors",
     "md_doc.fences",
     "md_doc.footnotes",
+    "md_doc.hooks",
     "md_doc.forms",
     "md_doc.linebreaks",
     "md_doc.linter",

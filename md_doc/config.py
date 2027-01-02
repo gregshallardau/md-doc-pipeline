@@ -116,7 +116,13 @@ def _merge_config(base: dict[str, Any], override: dict[str, Any]) -> dict[str, A
     """Merge one cascade level: override wins, except plugin keys that ``append``."""
     result = dict(base)
     for key, value in override.items():
-        if key in result and _merge_strategy(key) == "append":
+        if key == "build_hooks" and key in result:
+            # Two levels deep: per event, then per hook name (``name: false`` turns
+            # an inherited hook off; see md_doc.hooks.merge_levels).
+            from .hooks import merge_levels
+
+            result[key] = merge_levels(result[key], value)
+        elif key in result and _merge_strategy(key) == "append":
             result[key] = _append(result[key], value)
         else:
             result[key] = value

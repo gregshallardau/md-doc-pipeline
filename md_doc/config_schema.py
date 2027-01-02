@@ -252,6 +252,7 @@ KNOWN_KEYS: frozenset[str] = frozenset(
         "review_exports",
         # build pipeline
         "build_stages",
+        "build_hooks",
     }
     | BOOL_KEYS
 )
@@ -277,6 +278,9 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
     from .plugins import registry
 
     plugin_keys = registry().config_keys
+    from .hooks import user_only_problems
+
+    issues.extend(("error", problem) for problem in user_only_problems(config))
     for key, value in config.items():
         if key not in KNOWN_KEYS and key in plugin_keys:
             if not (isinstance(value, str) and "{{" in value):
@@ -365,6 +369,11 @@ def validate_config(config: dict[str, Any]) -> list[Issue]:
             from .stages import config_problems
 
             issues.extend(("error", problem) for problem in config_problems(value))
+        elif key == "build_hooks":
+            from .hooks import config_problems as hook_problems, plugin_problems
+
+            problems = hook_problems(value)
+            issues.extend(("error", problem) for problem in problems or plugin_problems(value))
         elif key in {"pdf_attachments", "pdf_xmp"}:
             if not all(isinstance(item, str) for item in _norm_list(value)):
                 issues.append(("error", f"'{key}' must be a path or a list of paths"))

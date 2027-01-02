@@ -304,6 +304,7 @@ def render(
     mode: str = "preview",
     options: Mapping[str, Any] | None = None,
     plugin_state: dict[str, dict[str, Any]] | None = None,
+    config: Mapping[str, Any] | None = None,
 ) -> str:
     """
     Render a Markdown file through Jinja2.
@@ -342,7 +343,10 @@ def render(
         as ``DocumentContext.options``.
     plugin_state:
         Optional dict that receives each used plugin's ``DocumentContext.state``,
-        keyed by plugin name.
+        keyed by plugin name. A state already in it for a plugin is reused.
+    config:
+        The document's resolved config, when the caller already has it (build
+        hooks may have changed it); otherwise it is loaded from the cascade.
 
     Returns
     -------
@@ -351,7 +355,7 @@ def render(
     """
     doc_path = Path(doc_path).resolve()
 
-    config = load_config(doc_path, repo_root=repo_root)
+    config = dict(config) if config is not None else load_config(doc_path, repo_root=repo_root)
 
     if repo_root is None:
         from .config import _find_repo_root

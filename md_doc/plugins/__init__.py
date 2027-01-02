@@ -28,6 +28,8 @@ Extension points (additive to API 1, all optional):
 - **directives** -- :class:`Directive`, a ``<!-- name: ... -->`` comment
   expanded after Jinja and before Markdown;
 - **doctor** -- lines and sections in ``md-doc doctor`` (:class:`DoctorReport`);
+- **build hooks** -- :class:`BuildHook`, a function a document's ``build_hooks``
+  config runs before or after a build stage (:class:`HookContext`);
 - **editor** -- :class:`EditorExtension`: routes, scripts and styles for the
   browser editor (``md-doc-web-editor``).
 
@@ -245,6 +247,103 @@ class DocumentContext:
         return default if value is None else value
 
 
+class HookError(RuntimeError):
+    """A build hook failed, or tried to change what its event does not allow."""
+
+
+@dataclass(frozen=True)
+class HookContext(DocumentContext):
+    """What a build hook knows: the document, the event, and what it may change.
+
+    ``event`` is the hook event (``pre_build``, ``before_render``, ``after_html``,
+    ``post_build`` ...), ``stage`` the stage it sits on (``None`` for ``pre_build``
+    and ``post_build``) and ``fmt`` the output format (``None`` for the document-wide
+    events). ``outputs`` are the files written so far: the one file for
+    ``after_write``, every file for ``post_build``, otherwise empty.
+
+    ``source`` is the document's source text, ``markdown`` the Markdown after Jinja
+    and ``html`` the HTML the builder lays out, where the event has them. Only the
+    events in :attr:`changes` may change anything: ``pre_build`` and
+    ``before_render`` change the config (:meth:`set_config`) and the source
+    (:meth:`set_source`); ``after_html`` changes the HTML of a PDF or Word build
+    (:meth:`set_html`). Every other hook only observes, and a change raises
+    :class:`HookError`.
+
+    ``state`` is shared by the plugin's hooks, Jinja functions and directives for
+    one document, so ``pre_build`` can hand something to ``post_build``.
+    """
+
+    event: str = ""
+    stage: str | None = None
+    fmt: str | None = None
+    outputs: tuple[Path, ...] = ()
+    changes: frozenset[str] = frozenset()
+    values: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def source(self) -> str | None:
+        """The document source (frontmatter and body) at ``pre_build``/``before_render``."""
+        return self.values.get("source")
+
+    @property
+    def markdown(self) -> str | None:
+        """The Markdown after Jinja: ``after_render`` and every format event."""
+        return self.values.get("markdown")
+
+    @property
+    def html(self) -> str | None:
+        """The builder's HTML at ``after_html`` (the whole page for a PDF)."""
+        return self.values.get("html")
+
+    def _change(self, what: str) -> None:
+        if what not in self.changes:
+            allowed = ", ".join(sorted(self.changes)) or "nothing"
+            raise HookError(
+                f"a {self.event} hook cannot change the {what} (it may change: {allowed})"
+            )
+
+    def set_config(self, key: str, value: Any) -> None:
+        """Set a config key for the rest of this document's build."""
+        self._change("config")
+        target = self.values.get("config")
+        if not isinstance(target, dict):  # pragma: no cover - set up by md_doc.hooks
+            raise HookError("this hook has no config to change")
+        target[key] = value
+
+    def set_source(self, text: str) -> None:
+        """Replace the source Jinja renders (the file on disk is not touched)."""
+        self._change("source")
+        if not isinstance(text, str):
+            raise TypeError("the source must be a string")
+        self.values["source"] = text
+
+    def set_html(self, html: str) -> None:
+        """Replace the HTML the builder lays out."""
+        self._change("html")
+        if not isinstance(html, str):
+            raise TypeError("the HTML must be a string")
+        self.values["html"] = html
+
+
+#: ``hook(ctx)``: one build hook; raising fails it.
+HookFunction = Callable[[HookContext], None]
+
+
+@dataclass(frozen=True)
+class BuildHook:
+    """A function a document's ``build_hooks`` config can run at a hook event.
+
+    Registered under a name in :attr:`Plugin.build_hooks`; a document runs it only
+    when its config names it (``build_hooks: {pre_build: {stamp: true}}``).
+    ``events`` limits where it may be used (``None``: any event). A hook that makes
+    network calls or writes files checks ``ctx.allow_side_effects`` first.
+    """
+
+    run: HookFunction
+    events: frozenset[str] | None = None
+    doc: str = ""  # one line, shown by tooling
+
+
 #: ``fn(ctx, *args, **kwargs)``: a Jinja global; the template calls it without ``ctx``.
 JinjaFunction = Callable[..., Any]
 
@@ -410,6 +509,7 @@ class Plugin:
     directives: Mapping[str, Directive] = field(default_factory=dict)
     doctor: DoctorHook | None = None
     editor: EditorExtension | None = None
+    build_hooks: Mapping[str, BuildHook | HookFunction] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +534,7 @@ class Registry:
     directives: dict[str, tuple[str, Directive]] = field(default_factory=dict)
     doctor_hooks: list[tuple[str, DoctorHook]] = field(default_factory=list)
     editor: dict[str, EditorExtension] = field(default_factory=dict)
+    build_hooks: dict[str, tuple[str, BuildHook]] = field(default_factory=dict)
 
     def _claim(self, kind: str, table: dict[str, Any], key: str, plugin: str, value: Any) -> None:
         """First plugin to register *key* keeps it; a later one is refused with a warning."""
@@ -509,6 +610,9 @@ class Registry:
             self._claim("directive", self.directives, directive_name, plugin.name, directive)
         if plugin.doctor is not None:
             self.doctor_hooks.append((plugin.name, plugin.doctor))
+        for hook_name, hook in plugin.build_hooks.items():
+            spec = hook if isinstance(hook, BuildHook) else BuildHook(run=hook)
+            self._claim("build hook", self.build_hooks, hook_name, plugin.name, spec)
         if plugin.editor is not None:
             self.editor[plugin.name] = plugin.editor
 
@@ -585,6 +689,7 @@ def install_hint(language: str) -> str:
 
 __all__ = [
     "API_VERSION",
+    "BuildHook",
     "BuildOption",
     "ConfigKey",
     "DISABLE_ENV",
@@ -599,6 +704,9 @@ __all__ = [
     "EditorExtension",
     "FenceRenderer",
     "Figure",
+    "HookContext",
+    "HookError",
+    "HookFunction",
     "INSTALL_HINTS",
     "JinjaFunction",
     "KNOWN_FENCES",

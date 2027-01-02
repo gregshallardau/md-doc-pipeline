@@ -7,6 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Build hooks** (#93, part 2). A new `build_hooks` config key runs plugin hooks or commands
+  at `pre_build`, `before_<stage>` / `after_<stage>` (from `render` to `write`) and
+  `post_build`, once per document, cascading per event and per hook name (`name: false` turns an
+  inherited hook off). Plugins register hooks with `Plugin.build_hooks` (`BuildHook`,
+  `HookContext`, `HookError` and `HOOK_EVENTS` in `md_doc.api`); they run only when the config
+  names them. `pre_build` and `before_render` may change the config and the source, and
+  `after_html` the HTML of a PDF or Word build; every other hook only observes. A failing
+  `pre_build`/`before_*` hook fails the document; a failing `after_*`/`post_build` hook warns
+  unless `required: true`. Command hooks (`run:`, with `MD_DOC_*` environment variables, a 60 s
+  default timeout and no shell unless `shell: true`) run only in builds, and only in workspaces
+  trusted in `~/.config/md-doc/hooks.yml` or with the new `md-doc build --allow-command-hooks`;
+  trust settings in a project's config are an error. Each hook shows as a `hook:<event>` build
+  stage. Guide: docs/handbook.md#commands-build-hooks.
 - **Guided setup: `md-doc setup`, `md-doc plugins` and the editor's Plugins menu** (#102).
   `md-doc plugins list|status|install|remove` lists every plugin and optional feature the
   checkout offers (from `plugins/*/pyproject.toml` and `[tool.md-doc.setup]` in the root
@@ -282,6 +295,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `callouts: {must: {label: MUST, color: "#c0392b"}, should: {label: SHOULD, color: "#e07b00"}, may: {label: MAY, color: "#2e9e5b"}}`.
 
 ### Fixed
+- Editor: `md-doc-edit` rejects requests whose `Host` header is not the address it listens on
+  (or `localhost` / `127.0.0.1`), which blocks DNS-rebinding pages from reading the session token
+  and the workspace. Listening on all interfaces (`--host 0.0.0.0`) prints a warning that the
+  editor has no sign-in (#74, by Tim Lok).
 - `md-doc refactor` and the editor's Shared content panel ignore a document that is a link to a
   file outside the scanned folder. Before, its text was read in as if it were part of the folder,
   and applying a match would replace the link with a file (#77, by Tim Lok).
